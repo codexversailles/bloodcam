@@ -6,17 +6,19 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use schannel::tls_stream::TlsStream;
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HLOCAL, LocalFree};
+use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, FILETIME, GetLastError, HANDLE, HLOCAL, LocalFree};
 use windows::Win32::Security::Cryptography::{
     CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
 };
-use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+use windows::Win32::System::Threading::{CreateMutexW, GetSystemTimes};
 use windows::core::PCWSTR;
 
 static LAST_ERROR: Mutex<String> = Mutex::new(String::new());
 static NEXT_TLS_HANDLE: AtomicU64 = AtomicU64::new(1);
 static TLS_STREAMS: Mutex<Option<HashMap<u64, TlsStream<TcpStream>>>> = Mutex::new(None);
 static INSTANCE_MUTEX: Mutex<Option<usize>> = Mutex::new(None);
+static PREV_CPU: Mutex<Option<(u64, u64)>> = Mutex::new(None);
 
 pub fn set_last_error(msg: impl Into<String>) {
     *LAST_ERROR.lock() = msg.into();
@@ -156,4 +158,38 @@ pub fn open_folder(path: &str) -> bool {
         .arg(path)
         .spawn()
         .is_ok()
+}
+
+fn ft_to_u64(ft: FILETIME) -> u64 {
+    ((ft.dwHighDateTime as u64) << 32) | (ft.dwLowDateTime as u64)
+}
+
+pub fn query_telemetry() -> (u64, u32) {
+    let mut free_avail: u64 = 0;
+    unsafe {
+        let _ = GetDiskFreeSpaceExW(PCWSTR::null(), Some(&mut free_avail), None, None);
+    }
+    let disk_free_mb = free_avail / (1024 * 1024);
+
+    let mut idle = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut user = FILETIME::default();
+    let mut cpu_tenths: u32 = 0;
+    unsafe {
+        if GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)).is_ok() {
+            let idle_u = ft_to_u64(idle);
+            let total_u = ft_to_u64(kernel).saturating_add(ft_to_u64(user));
+            let mut prev = PREV_CPU.lock();
+            if let Some((p_idle, p_total)) = *prev {
+                let d_idle = idle_u.saturating_sub(p_idle);
+                let d_total = total_u.saturating_sub(p_total);
+                if d_total > 0 {
+                    let busy = d_total.saturating_sub(d_idle);
+                    cpu_tenths = ((busy * 1000) / d_total).min(1000) as u32;
+                }
+            }
+            *prev = Some((idle_u, total_u));
+        }
+    }
+    (disk_free_mb, cpu_tenths)
 }

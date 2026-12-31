@@ -35,21 +35,80 @@ pub fn scale_rgba_bilinear(
     let dh = (dst_h & !1).max(2);
     dst.resize((dw as usize) * (dh as usize) * 4, 255);
     let n = dst.len();
-    if src_w == dw && src_h == dh && src.len() >= n {
+    if src_w == 0 || src_h == 0 || src.len() < (src_w as usize) * (src_h as usize) * 4 {
+        return;
+    }
+    if src_w == dw && src_h == dh {
         dst.copy_from_slice(&src[..n]);
         return;
     }
-    let sx_ratio = (src_w as f32) / (dw as f32);
-    let sy_ratio = (src_h as f32) / (dh as f32);
-    for dy in 0..dh {
-        let sy = ((dy as f32) * sy_ratio).min((src_h - 1) as f32) as u32;
-        let src_row = (sy * src_w * 4) as usize;
-        let dst_row = (dy * dw * 4) as usize;
-        for dx in 0..dw {
-            let sx = ((dx as f32) * sx_ratio).min((src_w - 1) as f32) as u32;
-            let si = src_row + (sx * 4) as usize;
-            let di = dst_row + (dx * 4) as usize;
-            dst[di..di + 4].copy_from_slice(&src[si..si + 4]);
+    let sw = src_w as usize;
+    let sh = src_h as usize;
+    let dw_u = dw as usize;
+    let dh_u = dh as usize;
+
+    if dw <= src_w && dh <= src_h {
+        for dy in 0..dh_u {
+            let y0 = (dy * sh) / dh_u;
+            let y1 = (((dy + 1) * sh) / dh_u).max(y0 + 1).min(sh);
+            let dst_row = dy * dw_u * 4;
+            for dx in 0..dw_u {
+                let x0 = (dx * sw) / dw_u;
+                let x1 = (((dx + 1) * sw) / dw_u).max(x0 + 1).min(sw);
+                let mut r_sum: u32 = 0;
+                let mut g_sum: u32 = 0;
+                let mut b_sum: u32 = 0;
+                let mut count: u32 = 0;
+                for sy in y0..y1 {
+                    let srow = sy * sw * 4;
+                    for sx in x0..x1 {
+                        let si = srow + sx * 4;
+                        r_sum += src[si] as u32;
+                        g_sum += src[si + 1] as u32;
+                        b_sum += src[si + 2] as u32;
+                        count += 1;
+                    }
+                }
+                let di = dst_row + dx * 4;
+                dst[di] = (r_sum / count) as u8;
+                dst[di + 1] = (g_sum / count) as u8;
+                dst[di + 2] = (b_sum / count) as u8;
+                dst[di + 3] = 255;
+            }
+        }
+    } else {
+        let sx_ratio = (src_w as f32) / (dw as f32);
+        let sy_ratio = (src_h as f32) / (dh as f32);
+        for dy in 0..dh_u {
+            let fy = ((dy as f32 + 0.5) * sy_ratio - 0.5).clamp(0.0, (src_h - 1) as f32);
+            let y0 = fy.floor() as usize;
+            let y1 = (y0 + 1).min(sh - 1);
+            let wy = fy - (y0 as f32);
+            let dst_row = dy * dw_u * 4;
+            for dx in 0..dw_u {
+                let fx = ((dx as f32 + 0.5) * sx_ratio - 0.5).clamp(0.0, (src_w - 1) as f32);
+                let x0 = fx.floor() as usize;
+                let x1 = (x0 + 1).min(sw - 1);
+                let wx = fx - (x0 as f32);
+
+                let i00 = (y0 * sw + x0) * 4;
+                let i10 = (y0 * sw + x1) * 4;
+                let i01 = (y1 * sw + x0) * 4;
+                let i11 = (y1 * sw + x1) * 4;
+                let w00 = (1.0 - wx) * (1.0 - wy);
+                let w10 = wx * (1.0 - wy);
+                let w01 = (1.0 - wx) * wy;
+                let w11 = wx * wy;
+                let di = dst_row + dx * 4;
+                for c in 0..3 {
+                    let v = src[i00 + c] as f32 * w00
+                        + src[i10 + c] as f32 * w10
+                        + src[i01 + c] as f32 * w01
+                        + src[i11 + c] as f32 * w11;
+                    dst[di + c] = v.round().clamp(0.0, 255.0) as u8;
+                }
+                dst[di + 3] = 255;
+            }
         }
     }
 }

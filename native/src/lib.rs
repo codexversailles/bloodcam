@@ -56,6 +56,7 @@ pub struct BcSessionConfig {
     pub audio_tracks: u32,
     pub preview_fps: u32,
     pub webcam_overlay: bool,
+    pub preview_only: bool,
 }
 
 #[repr(C)]
@@ -86,6 +87,13 @@ pub struct BcAudioMeters {
     pub rms_r_db: f32,
     pub comp_reduction_db: f32,
     pub gate_open: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct BcTelemetry {
+    pub disk_free_mb: u64,
+    pub cpu_tenths_pct: u32,
 }
 
 struct QueuedPacket {
@@ -281,6 +289,41 @@ pub extern "C" fn bc_session_start(cfg: *const BcSessionConfig, out_handle: *mut
 
     let shared_bg = shared.clone();
     let worker = thread::spawn(move || {
+        let mut cap_rgba = Vec::new();
+        let mut scaled_rgba = Vec::new();
+        let frame_dur = Duration::from_secs_f64(1.0 / (fps as f64));
+        let mut preview_seq: u64 = 0;
+
+        if cfg.preview_only {
+            while !shared_bg.stop.load(Ordering::Relaxed) {
+                let t0 = Instant::now();
+                capture::capture_rect_rgba(cap_x, cap_y, cap_w, cap_h, &mut cap_rgba);
+                compositor::scale_rgba_bilinear(&cap_rgba, cap_w, cap_h, out_w, out_h, &mut scaled_rgba);
+                {
+                    let mut prev = shared_bg.preview_rgba.lock();
+                    preview_seq += 1;
+                    prev.0 = out_w;
+                    prev.1 = out_h;
+                    prev.2 = preview_seq;
+                    prev.3.clear();
+                    prev.3.extend_from_slice(&scaled_rgba);
+                }
+                {
+                    let mut snap = shared_bg.snapshot_rgba.lock();
+                    snap.0 = out_w;
+                    snap.1 = out_h;
+                    snap.2 = preview_seq;
+                    snap.3.clear();
+                    snap.3.extend_from_slice(&scaled_rgba);
+                }
+                let elapsed = t0.elapsed();
+                if elapsed < frame_dur {
+                    thread::sleep(frame_dur - elapsed);
+                }
+            }
+            return;
+        }
+
         let mut venc = match mf::VideoEncoder::open(out_w, out_h, fps, cfg.bitrate_bps.max(2_000_000), cfg.codec) {
             Ok(v) => v,
             Err(e) => {
@@ -297,22 +340,18 @@ pub extern "C" fn bc_session_start(cfg: *const BcSessionConfig, out_handle: *mut
 
         let mut dsp = audio::ChannelDsp::new();
         let dsp_cfg = audio::DspConfig::default();
-        let mut cap_rgba = Vec::new();
-        let mut scaled_rgba = Vec::new();
         let mut nv12 = Vec::new();
         let mut preview_buf = Vec::new();
         let mut pcm_f32 = vec![0.0f32; 1024 * 2];
         let mut pcm_i16 = Vec::new();
         let webcam_rgba: Vec<u8> = [255u8, 0, 255, 255].repeat(320 * 240);
 
-        let frame_dur = Duration::from_secs_f64(1.0 / (fps as f64));
         let preview_step = if cfg.preview_fps > 0 {
             (fps / cfg.preview_fps.clamp(1, fps)).max(1)
         } else {
             0
         };
         let mut frame_no: u64 = 0;
-        let mut preview_seq: u64 = 0;
         let mut snap_seq: u64 = 0;
         let mut audio_accum: f64 = 0.0;
         let mut phase: f32 = 0.0;
@@ -683,6 +722,21 @@ pub extern "C" fn bc_shell_open_folder(path_ptr: *const u8, path_len: u32) -> bo
         return false;
     };
     os::open_folder(path)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bc_query_telemetry(out: *mut BcTelemetry) -> i32 {
+    if out.is_null() {
+        return BC_ERR_NULL;
+    }
+    let (disk_free_mb, cpu_tenths_pct) = os::query_telemetry();
+    unsafe {
+        *out = BcTelemetry {
+            disk_free_mb,
+            cpu_tenths_pct,
+        };
+    }
+    0
 }
 
 #[unsafe(no_mangle)]

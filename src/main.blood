@@ -91,6 +91,7 @@ fn run_selftest(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Cl
         audio_tracks: tracks,
         preview_fps: preview_fps,
         webcam_overlay: webcam,
+        preview_only: false,
     }
 
     let handle: u64 = 0

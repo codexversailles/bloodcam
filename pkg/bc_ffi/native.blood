@@ -41,6 +41,7 @@ pub struct BcSessionConfig {
     pub audio_tracks: u32,
     pub preview_fps: u32,
     pub webcam_overlay: bool,
+    pub preview_only: bool,
 }
 
 @repr(C)
@@ -73,6 +74,13 @@ pub struct BcAudioMeters {
     pub gate_open: bool,
 }
 
+@repr(C)
+@derive(Copy, Eq)
+pub struct BcTelemetry {
+    pub disk_free_mb: u64,
+    pub cpu_tenths_pct: u32,
+}
+
 pub shareable extern service BcNative {
     fn abi_version() -> u32 = "bc_abi_version";
     fn query_version(mut out: BcVersion) -> i32 = "bc_query_version";
@@ -95,6 +103,7 @@ pub shareable extern service BcNative {
     fn shell_single_instance(name: [u8], name_len: u32) -> bool = "bc_shell_single_instance";
     fn shell_release_instance() = "bc_shell_release_instance";
     fn shell_open_folder(path: [u8], path_len: u32) -> bool = "bc_shell_open_folder";
+    fn query_telemetry(mut out: BcTelemetry) -> i32 = "bc_query_telemetry";
     fn tls_connect(host: [u8], host_len: u32, port: u16, mut out_handle: u64) -> i32 = "bc_tls_connect";
     fn tls_write(handle: u64, data: [u8], len: u32) -> i32 = "bc_tls_write";
     fn tls_read(handle: u64, mut out: [u8], cap: u32) -> i32 = "bc_tls_read";
