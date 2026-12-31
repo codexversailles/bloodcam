@@ -1,0 +1,323 @@
+namespace bc_proto;
+
+@derive(Copy, Eq)
+pub enum IngestPhase {
+    AwaitHandshake,
+    AwaitC2,
+    AwaitConnect,
+    AwaitPublish,
+    Publishing,
+    Closed,
+}
+
+@derive(Eq)
+pub struct IngestConfig {
+    pub bind_port: u16 = 1935,
+    pub required_key: str = "",
+    pub max_buffered_frames: u32 = 120,
+}
+
+@derive(Eq)
+pub struct IngestFrame {
+    pub kind: MediaKind,
+    pub timestamp_ms: u32,
+    pub keyframe: bool,
+    pub is_seq_header: bool,
+    pub payload: Vec<u8>,
+}
+
+pub struct IngestSession {
+    pub phase: IngestPhase,
+    pub config: IngestConfig,
+    pub chunk_size: u32,
+    pub app: str,
+    pub stream_key: str,
+    pub rx_buf: Vec<u8>,
+    pub tx_buf: Vec<u8>,
+    pub frames: Vec<IngestFrame>,
+    pub video_frames_rx: u64,
+    pub audio_frames_rx: u64,
+}
+
+pub fn ingest_session_new(move cfg: IngestConfig) -> IngestSession {
+    IngestSession {
+        phase: IngestPhase.AwaitHandshake,
+        config: move cfg,
+        chunk_size: RTMP_DEFAULT_CHUNK_SIZE,
+        app: "",
+        stream_key: "",
+        rx_buf: [],
+        tx_buf: [],
+        frames: [],
+        video_frames_rx: 0,
+        audio_frames_rx: 0,
+    }
+}
+
+fn ingest_consume_prefix(mut s: IngestSession, count: u64) {
+    let remain: Vec<u8> = []
+    let i = count
+    while i < s.rx_buf.len() {
+        remain.push(s.rx_buf[i])
+        i += 1
+    }
+    s.rx_buf = move remain
+}
+
+fn ingest_push_tx(mut s: IngestSession, bytes: [u8]) {
+    for i in 0..bytes.len() {
+        s.tx_buf.push(bytes[i])
+    }
+}
+
+fn build_ingest_result_connect(txn_id: f64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    encode_amf0(Amf0Value.String("_result"), mut out)
+    encode_amf0(Amf0Value.Number(txn_id), mut out)
+    let props: Vec<Amf0Prop> = []
+    props.push(Amf0Prop { key: "fmsVer", value: Amf0Value.String("FMS/3,0,1,123") })
+    props.push(Amf0Prop { key: "capabilities", value: Amf0Value.Number(31.0) })
+    encode_amf0(Amf0Value.Object(move props), mut out)
+    let info: Vec<Amf0Prop> = []
+    info.push(Amf0Prop { key: "level", value: Amf0Value.String("status") })
+    info.push(Amf0Prop { key: "code", value: Amf0Value.String("NetConnection.Connect.Success") })
+    encode_amf0(Amf0Value.Object(move info), mut out)
+    out
+}
+
+fn build_ingest_result_create_stream(txn_id: f64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    encode_amf0(Amf0Value.String("_result"), mut out)
+    encode_amf0(Amf0Value.Number(txn_id), mut out)
+    encode_amf0(Amf0Value.Null, mut out)
+    encode_amf0(Amf0Value.Number(1.0), mut out)
+    out
+}
+
+fn build_ingest_publish_status(accepted: bool) -> Vec<u8> {
+    let out: Vec<u8> = []
+    encode_amf0(Amf0Value.String("onStatus"), mut out)
+    encode_amf0(Amf0Value.Number(0.0), mut out)
+    encode_amf0(Amf0Value.Null, mut out)
+    let info: Vec<Amf0Prop> = []
+    info.push(Amf0Prop { key: "level", value: Amf0Value.String(if accepted { "status" } else { "error" }) })
+    info.push(Amf0Prop {
+        key: "code",
+        value: Amf0Value.String(if accepted { "NetStream.Publish.Start" } else { "NetStream.Publish.BadName" }),
+    })
+    encode_amf0(Amf0Value.Object(move info), mut out)
+    out
+}
+
+fn handle_ingest_command(mut s: IngestSession, payload: [u8]) {
+    let vals = decode_amf0_all(payload)
+    if vals.len() == 0 {
+        return
+    }
+    let cmd = match vals[0] {
+        Amf0Value.String(name) => name,
+        _ => return,
+    }
+    let txn = if vals.len() > 1 {
+        match vals[1] {
+            Amf0Value.Number(n) => n,
+            _ => 0.0,
+        }
+    } else {
+        0.0
+    }
+
+    if cmd == "connect" {
+        if vals.len() > 2 {
+            match vals[2] {
+                Amf0Value.Object(props) => {
+                    for i in 0..props.len() {
+                        if props[i].key == "app" {
+                            match props[i].value {
+                                Amf0Value.String(a) => s.app = a.clone(),
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let body = build_ingest_result_connect(txn)
+        let msg = encode_chunked_message(
+            RtmpMessageHeader {
+                csid: RTMP_CSID_COMMAND,
+                timestamp: 0,
+                msg_len: body.len().to_u32(),
+                msg_type: RTMP_MSG_COMMAND_AMF0,
+                stream_id: 0,
+            },
+            body.view_of(),
+            s.chunk_size,
+        )
+        ingest_push_tx(mut s, msg.view_of())
+        s.phase = IngestPhase.AwaitPublish
+    } else if cmd == "createStream" {
+        let body = build_ingest_result_create_stream(txn)
+        let msg = encode_chunked_message(
+            RtmpMessageHeader {
+                csid: RTMP_CSID_COMMAND,
+                timestamp: 0,
+                msg_len: body.len().to_u32(),
+                msg_type: RTMP_MSG_COMMAND_AMF0,
+                stream_id: 0,
+            },
+            body.view_of(),
+            s.chunk_size,
+        )
+        ingest_push_tx(mut s, msg.view_of())
+    } else if cmd == "publish" {
+        let key = if vals.len() > 3 {
+            match vals[3] {
+                Amf0Value.String(k) => k.clone(),
+                _ => "",
+            }
+        } else {
+            ""
+        }
+        let ok = s.config.required_key.len() == 0 || s.config.required_key == key
+        let body = build_ingest_publish_status(ok)
+        let msg = encode_chunked_message(
+            RtmpMessageHeader {
+                csid: RTMP_CSID_COMMAND,
+                timestamp: 0,
+                msg_len: body.len().to_u32(),
+                msg_type: RTMP_MSG_COMMAND_AMF0,
+                stream_id: 1,
+            },
+            body.view_of(),
+            s.chunk_size,
+        )
+        ingest_push_tx(mut s, msg.view_of())
+        if ok {
+            s.stream_key = key
+            s.phase = IngestPhase.Publishing
+        } else {
+            s.phase = IngestPhase.Closed
+        }
+    }
+}
+
+fn handle_ingest_media(mut s: IngestSession, msg: RtmpMessage) {
+    if s.phase != IngestPhase.Publishing || msg.payload.len() < 2 {
+        return
+    }
+    if msg.header.msg_type == RTMP_MSG_VIDEO {
+        let b0 = msg.payload[0]
+        let is_ex = (b0 & 0x80) != 0
+        let keyframe = if is_ex {
+            ((b0 >> 4) & 0x07) == 1
+        } else {
+            ((b0 >> 4) & 0x0F) == 1
+        }
+        let is_seq = if is_ex {
+            (b0 & 0x0F) == 0
+        } else {
+            msg.payload[1] == 0
+        }
+        if s.frames.len() < s.config.max_buffered_frames.to_u64() {
+            s.frames.push(IngestFrame {
+                kind: MediaKind.Video,
+                timestamp_ms: msg.header.timestamp,
+                keyframe,
+                is_seq_header: is_seq,
+                payload: msg.payload.clone(),
+            })
+        }
+        s.video_frames_rx += 1
+    } else if msg.header.msg_type == RTMP_MSG_AUDIO {
+        let is_seq = msg.payload[1] == 0
+        if s.frames.len() < s.config.max_buffered_frames.to_u64() {
+            s.frames.push(IngestFrame {
+                kind: MediaKind.Audio,
+                timestamp_ms: msg.header.timestamp,
+                keyframe: true,
+                is_seq_header: is_seq,
+                payload: msg.payload.clone(),
+            })
+        }
+        s.audio_frames_rx += 1
+    }
+}
+
+pub fn ingest_feed_bytes(mut s: IngestSession, incoming: [u8]) {
+    if s.phase == IngestPhase.Closed {
+        return
+    }
+    for i in 0..incoming.len() {
+        s.rx_buf.push(incoming[i])
+    }
+
+    if s.phase == IngestPhase.AwaitHandshake {
+        if s.rx_buf.len() < 1 + RTMP_HANDSHAKE_SIZE {
+            return
+        }
+        if s.rx_buf[0] != RTMP_VERSION {
+            s.phase = IngestPhase.Closed
+            return
+        }
+        let s0s1 = build_c0_c1(0, 777)
+        ingest_push_tx(mut s, s0s1.view_of())
+        let c1: Vec<u8> = []
+        for i in 1..(1 + RTMP_HANDSHAKE_SIZE) {
+            c1.push(s.rx_buf[i])
+        }
+        let s2 = build_c2(c1.view_of(), 0)
+        ingest_push_tx(mut s, s2.view_of())
+        ingest_consume_prefix(mut s, 1 + RTMP_HANDSHAKE_SIZE)
+        s.phase = IngestPhase.AwaitC2
+    }
+
+    if s.phase == IngestPhase.AwaitC2 {
+        if s.rx_buf.len() < RTMP_HANDSHAKE_SIZE {
+            return
+        }
+        ingest_consume_prefix(mut s, RTMP_HANDSHAKE_SIZE)
+        s.phase = IngestPhase.AwaitConnect
+    }
+
+    while s.phase != IngestPhase.Closed {
+        match decode_type0_message(s.rx_buf.view_of(), s.chunk_size) {
+            .Some(parsed) => {
+                ingest_consume_prefix(mut s, parsed.bytes_consumed)
+                if parsed.msg.header.msg_type == RTMP_MSG_SET_CHUNK_SIZE && parsed.msg.payload.len() >= 4 {
+                    let cs = rtmp_read_u32_be(parsed.msg.payload.view_of(), 0) & 0x7FFFFFFF
+                    if cs > 0 {
+                        s.chunk_size = cs
+                    }
+                } else if parsed.msg.header.msg_type == RTMP_MSG_COMMAND_AMF0 {
+                    handle_ingest_command(mut s, parsed.msg.payload.view_of())
+                } else if parsed.msg.header.msg_type == RTMP_MSG_VIDEO || parsed.msg.header.msg_type == RTMP_MSG_AUDIO {
+                    handle_ingest_media(mut s, parsed.msg)
+                }
+            }
+            .None => break,
+        }
+    }
+}
+
+pub fn ingest_take_tx(mut s: IngestSession) -> Vec<u8> {
+    let out = s.tx_buf.clone()
+    s.tx_buf = []
+    out
+}
+
+pub fn ingest_drain_frames(mut s: IngestSession) -> Vec<IngestFrame> {
+    let out: Vec<IngestFrame> = []
+    for i in 0..s.frames.len() {
+        out.push(IngestFrame {
+            kind: s.frames[i].kind,
+            timestamp_ms: s.frames[i].timestamp_ms,
+            keyframe: s.frames[i].keyframe,
+            is_seq_header: s.frames[i].is_seq_header,
+            payload: s.frames[i].payload.clone(),
+        })
+    }
+    s.frames = []
+    out
+}

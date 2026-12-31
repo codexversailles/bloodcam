@@ -1,0 +1,88 @@
+namespace bc_proto;
+
+test "rtmp ingest completes handshake publish and receives video and audio frames" {
+    let srv = ingest_session_new(IngestConfig { bind_port: 1935, required_key: "studio_key" })
+    let c0c1 = build_c0_c1(100, 99)
+    ingest_feed_bytes(mut srv, c0c1.view_of())
+    let s0s1s2 = ingest_take_tx(mut srv)
+    assert s0s1s2.len() == 1 + 1536 + 1536
+    assert srv.phase == IngestPhase.AwaitC2
+
+    let s1: Vec<u8> = []
+    for i in 1..1537 {
+        s1.push(s0s1s2[i])
+    }
+    let c2 = build_c2(s1.view_of(), 200)
+    ingest_feed_bytes(mut srv, c2.view_of())
+    assert srv.phase == IngestPhase.AwaitConnect
+
+    let set_cs = build_set_chunk_size_msg(RTMP_PUBLISH_CHUNK_SIZE)
+    ingest_feed_bytes(mut srv, set_cs.view_of())
+    assert srv.chunk_size == RTMP_PUBLISH_CHUNK_SIZE
+
+    let ep = parse_rtmp_url("rtmp://127.0.0.1/live", "studio_key")
+    match ep {
+        .Some(e) => {
+            let conn = build_connect_command(e)
+            let conn_wire = encode_chunked_message(
+                RtmpMessageHeader { csid: RTMP_CSID_COMMAND, timestamp: 0, msg_len: conn.len().to_u32(), msg_type: RTMP_MSG_COMMAND_AMF0, stream_id: 0 },
+                conn.view_of(),
+                RTMP_PUBLISH_CHUNK_SIZE,
+            )
+            ingest_feed_bytes(mut srv, conn_wire.view_of())
+            assert srv.phase == IngestPhase.AwaitPublish
+            assert srv.app == "live"
+            let _ = ingest_take_tx(mut srv)
+        }
+        .None => assert false,
+    }
+
+    let pub_cmd = build_publish_command("studio_key")
+    let pub_wire = encode_chunked_message(
+        RtmpMessageHeader { csid: RTMP_CSID_COMMAND, timestamp: 0, msg_len: pub_cmd.len().to_u32(), msg_type: RTMP_MSG_COMMAND_AMF0, stream_id: 1 },
+        pub_cmd.view_of(),
+        RTMP_PUBLISH_CHUNK_SIZE,
+    )
+    ingest_feed_bytes(mut srv, pub_wire.view_of())
+    assert srv.phase == IngestPhase.Publishing
+    assert srv.stream_key == "studio_key"
+
+    let v_flv = build_flv_video_frame(bc_core.VideoCodec.H264, true, 0, [0x00, 0x00, 0x00, 0x02, 0x65, 0x88])
+    let v_wire = encode_chunked_message(
+        RtmpMessageHeader { csid: RTMP_CSID_VIDEO, timestamp: 33, msg_len: v_flv.len().to_u32(), msg_type: RTMP_MSG_VIDEO, stream_id: 1 },
+        v_flv.view_of(),
+        RTMP_PUBLISH_CHUNK_SIZE,
+    )
+    let a_flv = build_flv_audio_frame([0x21, 0x10])
+    let a_wire = encode_chunked_message(
+        RtmpMessageHeader { csid: RTMP_CSID_AUDIO, timestamp: 33, msg_len: a_flv.len().to_u32(), msg_type: RTMP_MSG_AUDIO, stream_id: 1 },
+        a_flv.view_of(),
+        RTMP_PUBLISH_CHUNK_SIZE,
+    )
+    ingest_feed_bytes(mut srv, v_wire.view_of())
+    ingest_feed_bytes(mut srv, a_wire.view_of())
+
+    let frames = ingest_drain_frames(mut srv)
+    assert frames.len() == 2
+    assert frames[0].kind == MediaKind.Video
+    assert frames[0].keyframe
+    assert frames[1].kind == MediaKind.Audio
+}
+
+test "rtmp ingest rejects wrong stream key" {
+    let srv = ingest_session_new(IngestConfig { bind_port: 1935, required_key: "expected" })
+    let c0c1 = build_c0_c1(1, 2)
+    ingest_feed_bytes(mut srv, c0c1.view_of())
+    let _ = ingest_take_tx(mut srv)
+    let c2 = build_c2(c0c1.view_of(), 2)
+    ingest_feed_bytes(mut srv, c2.view_of())
+
+    let pub_cmd = build_publish_command("wrong")
+    let pub_wire = encode_chunked_message(
+        RtmpMessageHeader { csid: RTMP_CSID_COMMAND, timestamp: 0, msg_len: pub_cmd.len().to_u32(), msg_type: RTMP_MSG_COMMAND_AMF0, stream_id: 1 },
+        pub_cmd.view_of(),
+        RTMP_DEFAULT_CHUNK_SIZE,
+    )
+    ingest_feed_bytes(mut srv, pub_wire.view_of())
+    assert srv.phase == IngestPhase.Closed
+}
