@@ -1,0 +1,528 @@
+namespace bs_core;
+
+@derive(Copy, Eq, std.Json)
+pub enum Language {
+    En,
+    Es,
+    De,
+    Fr,
+    Id,
+    It,
+    Ja,
+    Pl,
+    PtBr,
+    Ru,
+    ZhHans,
+    ZhHant,
+}
+
+@derive(Copy, Eq)
+pub enum UiKey {
+    MenuFile,
+    MenuTools,
+    DockScenes,
+    DockSources,
+    DockAudioMixer,
+    DockControls,
+    BtnStartStreaming,
+    BtnStopStreaming,
+    BtnStartRecording,
+    BtnStopRecording,
+    BtnReplayBuffer,
+    BtnStats,
+    BtnSettings,
+    BtnExit,
+    StatusStandby,
+    StatusLive,
+    StatusRec,
+    StatusPaused,
+    TabGeneral,
+    TabStream,
+    TabOutput,
+    TabAudio,
+    TabVideo,
+    TabHotkeys,
+    FmtDropped,
+}
+
+pub fn all_languages() -> [Language; 12] {
+    [
+        Language.En,
+        Language.Es,
+        Language.De,
+        Language.Fr,
+        Language.Id,
+        Language.It,
+        Language.Ja,
+        Language.Pl,
+        Language.PtBr,
+        Language.Ru,
+        Language.ZhHans,
+        Language.ZhHant,
+    ]
+}
+
+pub fn all_ui_keys() -> [UiKey; 25] {
+    [
+        UiKey.MenuFile,
+        UiKey.MenuTools,
+        UiKey.DockScenes,
+        UiKey.DockSources,
+        UiKey.DockAudioMixer,
+        UiKey.DockControls,
+        UiKey.BtnStartStreaming,
+        UiKey.BtnStopStreaming,
+        UiKey.BtnStartRecording,
+        UiKey.BtnStopRecording,
+        UiKey.BtnReplayBuffer,
+        UiKey.BtnStats,
+        UiKey.BtnSettings,
+        UiKey.BtnExit,
+        UiKey.StatusStandby,
+        UiKey.StatusLive,
+        UiKey.StatusRec,
+        UiKey.StatusPaused,
+        UiKey.TabGeneral,
+        UiKey.TabStream,
+        UiKey.TabOutput,
+        UiKey.TabAudio,
+        UiKey.TabVideo,
+        UiKey.TabHotkeys,
+        UiKey.FmtDropped,
+    ]
+}
+
+pub fn language_code(l: Language) -> str {
+    match l {
+        Language.En => "en",
+        Language.Es => "es",
+        Language.De => "de",
+        Language.Fr => "fr",
+        Language.Id => "id",
+        Language.It => "it",
+        Language.Ja => "ja",
+        Language.Pl => "pl",
+        Language.PtBr => "pt_br",
+        Language.Ru => "ru",
+        Language.ZhHans => "zh_hans",
+        Language.ZhHant => "zh_hant",
+    }
+}
+
+pub fn language_from_code(code: str) -> Language {
+    match code {
+        "es" => Language.Es,
+        "de" => Language.De,
+        "fr" => Language.Fr,
+        "id" => Language.Id,
+        "it" => Language.It,
+        "ja" => Language.Ja,
+        "pl" => Language.Pl,
+        "pt_br" => Language.PtBr,
+        "ru" => Language.Ru,
+        "zh_hans" => Language.ZhHans,
+        "zh_hant" => Language.ZhHant,
+        _ => Language.En,
+    }
+}
+
+pub fn language_needs_cjk_font(l: Language) -> bool {
+    match l {
+        Language.Ja | Language.ZhHans | Language.ZhHant => true,
+        _ => false,
+    }
+}
+
+pub fn tr(lang: Language, key: UiKey) -> str {
+    match lang {
+        Language.En => tr_en(key),
+        Language.Es => tr_es(key),
+        Language.De => tr_de(key),
+        Language.Fr => tr_fr(key),
+        Language.Id => tr_id(key),
+        Language.It => tr_it(key),
+        Language.Ja => tr_ja(key),
+        Language.Pl => tr_pl(key),
+        Language.PtBr => tr_pt_br(key),
+        Language.Ru => tr_ru(key),
+        Language.ZhHans => tr_zh_hans(key),
+        Language.ZhHant => tr_zh_hant(key),
+    }
+}
+
+fn tr_en(k: UiKey) -> str {
+    match k {
+        UiKey.MenuFile => "File",
+        UiKey.MenuTools => "Tools",
+        UiKey.DockScenes => "Scenes",
+        UiKey.DockSources => "Sources",
+        UiKey.DockAudioMixer => "Audio Mixer",
+        UiKey.DockControls => "Controls",
+        UiKey.BtnStartStreaming => "Start Streaming",
+        UiKey.BtnStopStreaming => "Stop Streaming",
+        UiKey.BtnStartRecording => "Start Recording",
+        UiKey.BtnStopRecording => "Stop Recording",
+        UiKey.BtnReplayBuffer => "Replay Buffer",
+        UiKey.BtnStats => "Stats",
+        UiKey.BtnSettings => "Settings",
+        UiKey.BtnExit => "Exit",
+        UiKey.StatusStandby => "Standby",
+        UiKey.StatusLive => "LIVE",
+        UiKey.StatusRec => "REC",
+        UiKey.StatusPaused => "Paused",
+        UiKey.TabGeneral => "General",
+        UiKey.TabStream => "Stream",
+        UiKey.TabOutput => "Output",
+        UiKey.TabAudio => "Audio",
+        UiKey.TabVideo => "Video",
+        UiKey.TabHotkeys => "Hotkeys",
+        UiKey.FmtDropped => "Dropped: {}",
+    }
+}
+
+fn tr_es(k: UiKey) -> str {
+    match k {
+        UiKey.MenuFile => "Archivo",
+        UiKey.MenuTools => "Herramientas",
+        UiKey.DockScenes => "Escenas",
+        UiKey.DockSources => "Fuentes",
+        UiKey.DockAudioMixer => "Mezclador de audio",
+        UiKey.DockControls => "Controles",
+        UiKey.BtnStartStreaming => "Iniciar transmisión",
+        UiKey.BtnStopStreaming => "Detener transmisión",
+        UiKey.BtnStartRecording => "Iniciar grabación",
+        UiKey.BtnStopRecording => "Detener grabación",
+        UiKey.BtnReplayBuffer => "Búfer de repetición",
+        UiKey.BtnStats => "Estadísticas",
+        UiKey.BtnSettings => "Ajustes",
+        UiKey.BtnExit => "Salir",
+        UiKey.StatusStandby => "En espera",
+        UiKey.StatusLive => "EN VIVO",
+        UiKey.StatusRec => "GRAB",
+        UiKey.StatusPaused => "En pausa",
+        UiKey.TabGeneral => "General",
+        UiKey.TabStream => "Emisión",
+        UiKey.TabOutput => "Salida",
+        UiKey.TabAudio => "Audio",
+        UiKey.TabVideo => "Vídeo",
+        UiKey.TabHotkeys => "Atajos",
+        UiKey.FmtDropped => "Perdidos: {}",
+    }
+}
+
+fn tr_de(k: UiKey) -> str {
+    match k {
+        UiKey.MenuFile => "Datei",
+        UiKey.MenuTools => "Werkzeuge",
+        UiKey.DockScenes => "Szenen",
+        UiKey.DockSources => "Quellen",
+        UiKey.DockAudioMixer => "Audiomixer",
+        UiKey.DockControls => "Steuerung",
+        UiKey.BtnStartStreaming => "Stream starten",
+        UiKey.BtnStopStreaming => "Stream stoppen",
+        UiKey.BtnStartRecording => "Aufnahme starten",
+        UiKey.BtnStopRecording => "Aufnahme stoppen",
+        UiKey.BtnReplayBuffer => "Wiederholungspuffer",
+        UiKey.BtnStats => "Statistik",
+        UiKey.BtnSettings => "Einstellungen",
+        UiKey.BtnExit => "Beenden",
+        UiKey.StatusStandby => "Bereit",
+        UiKey.StatusLive => "LIVE",
+        UiKey.StatusRec => "REC",
+        UiKey.StatusPaused => "Pausiert",
+        UiKey.TabGeneral => "Allgemein",
+        UiKey.TabStream => "Stream",
+        UiKey.TabOutput => "Ausgabe",
+        UiKey.TabAudio => "Audio",
+        UiKey.TabVideo => "Video",
+        UiKey.TabHotkeys => "Hotkeys",
+        UiKey.FmtDropped => "Ausgelassen: {}",
+    }
+}
+
+fn tr_fr(k: UiKey) -> str {
+    match k {
+        UiKey.MenuFile => "Fichier",
+        UiKey.MenuTools => "Outils",
+        UiKey.DockScenes => "Scènes",
+        UiKey.DockSources => "Sources",
+        UiKey.DockAudioMixer => "Mélangeur audio",
+        UiKey.DockControls => "Commandes",
+        UiKey.BtnStartStreaming => "Démarrer le stream",
+        UiKey.BtnStopStreaming => "Arrêter le stream",
+        UiKey.BtnStartRecording => "Démarrer l'enregistrement",
+        UiKey.BtnStopRecording => "Arrêter l'enregistrement",
+        UiKey.BtnReplayBuffer => "Tampon de replay",
+        UiKey.BtnStats => "Statistiques",
+        UiKey.BtnSettings => "Paramètres",
+        UiKey.BtnExit => "Quitter",
+        UiKey.StatusStandby => "Veille",
+        UiKey.StatusLive => "DIRECT",
+        UiKey.StatusRec => "ENR",
+        UiKey.StatusPaused => "En pause",
+        UiKey.TabGeneral => "Général",
+        UiKey.TabStream => "Stream",
+        UiKey.TabOutput => "Sortie",
+        UiKey.TabAudio => "Audio",
+        UiKey.TabVideo => "Vidéo",
+        UiKey.TabHotkeys => "Raccourcis",
+        UiKey.FmtDropped => "Perdues : {}",
+    }
+}
+
+fn tr_id(k: UiKey) -> str {
+    match k {
+        UiKey.MenuFile => "Berkas",
+        UiKey.MenuTools => "Alat",
+        UiKey.DockScenes => "Adegan",
+        UiKey.DockSources => "Sumber",
+        UiKey.DockAudioMixer => "Mixer Audio",
+        UiKey.DockControls => "Kontrol",
+        UiKey.BtnStartStreaming => "Mulai Siaran",
+        UiKey.BtnStopStreaming => "Hentikan Siaran",
+        UiKey.BtnStartRecording => "Mulai Rekam",
+        UiKey.BtnStopRecording => "Hentikan Rekam",
+        UiKey.BtnReplayBuffer => "Buffer Replay",
+        UiKey.BtnStats => "Statistik",
+        UiKey.BtnSettings => "Pengaturan",
+        UiKey.BtnExit => "Keluar",
+        UiKey.StatusStandby => "Siaga",
+        UiKey.StatusLive => "LIVE",
+        UiKey.StatusRec => "REKAM",
+        UiKey.StatusPaused => "Jeda",
+        UiKey.TabGeneral => "Umum",
+        UiKey.TabStream => "Siaran",
+        UiKey.TabOutput => "Keluaran",
+        UiKey.TabAudio => "Audio",
+        UiKey.TabVideo => "Video",
+        UiKey.TabHotkeys => "Pintasan",
+        UiKey.FmtDropped => "Terlewat: {}",
+    }
+}
+
+fn tr_it(k: UiKey) -> str {
+    match k {
+        UiKey.MenuFile => "File",
+        UiKey.MenuTools => "Strumenti",
+        UiKey.DockScenes => "Scene",
+        UiKey.DockSources => "Fonti",
+        UiKey.DockAudioMixer => "Mixer audio",
+        UiKey.DockControls => "Controlli",
+        UiKey.BtnStartStreaming => "Avvia diretta",
+        UiKey.BtnStopStreaming => "Ferma diretta",
+        UiKey.BtnStartRecording => "Avvia registrazione",
+        UiKey.BtnStopRecording => "Ferma registrazione",
+        UiKey.BtnReplayBuffer => "Buffer replay",
+        UiKey.BtnStats => "Statistiche",
+        UiKey.BtnSettings => "Impostazioni",
+        UiKey.BtnExit => "Esci",
+        UiKey.StatusStandby => "In attesa",
+        UiKey.StatusLive => "LIVE",
+        UiKey.StatusRec => "REC",
+        UiKey.StatusPaused => "In pausa",
+        UiKey.TabGeneral => "Generali",
+        UiKey.TabStream => "Diretta",
+        UiKey.TabOutput => "Uscita",
+        UiKey.TabAudio => "Audio",
+        UiKey.TabVideo => "Video",
+        UiKey.TabHotkeys => "Scorciatoie",
+        UiKey.FmtDropped => "Persi: {}",
+    }
+}
+
+fn tr_ja(k: UiKey) -> str {
+    match k {
+        UiKey.MenuFile => "ファイル",
+        UiKey.MenuTools => "ツール",
+        UiKey.DockScenes => "シーン",
+        UiKey.DockSources => "ソース",
+        UiKey.DockAudioMixer => "音声ミキサー",
+        UiKey.DockControls => "コントロール",
+        UiKey.BtnStartStreaming => "配信開始",
+        UiKey.BtnStopStreaming => "配信終了",
+        UiKey.BtnStartRecording => "録画開始",
+        UiKey.BtnStopRecording => "録画終了",
+        UiKey.BtnReplayBuffer => "リプレイバッファ",
+        UiKey.BtnStats => "統計",
+        UiKey.BtnSettings => "設定",
+        UiKey.BtnExit => "終了",
+        UiKey.StatusStandby => "待機中",
+        UiKey.StatusLive => "LIVE",
+        UiKey.StatusRec => "REC",
+        UiKey.StatusPaused => "一時停止",
+        UiKey.TabGeneral => "一般",
+        UiKey.TabStream => "配信",
+        UiKey.TabOutput => "出力",
+        UiKey.TabAudio => "音声",
+        UiKey.TabVideo => "映像",
+        UiKey.TabHotkeys => "ホットキー",
+        UiKey.FmtDropped => "ドロップ: {}",
+    }
+}
+
+fn tr_pl(k: UiKey) -> str {
+    match k {
+        UiKey.MenuFile => "Plik",
+        UiKey.MenuTools => "Narzędzia",
+        UiKey.DockScenes => "Sceny",
+        UiKey.DockSources => "Źródła",
+        UiKey.DockAudioMixer => "Mikser dźwięku",
+        UiKey.DockControls => "Sterowanie",
+        UiKey.BtnStartStreaming => "Rozpocznij transmisję",
+        UiKey.BtnStopStreaming => "Zatrzymaj transmisję",
+        UiKey.BtnStartRecording => "Rozpocznij nagrywanie",
+        UiKey.BtnStopRecording => "Zatrzymaj nagrywanie",
+        UiKey.BtnReplayBuffer => "Bufor powtórek",
+        UiKey.BtnStats => "Statystyki",
+        UiKey.BtnSettings => "Ustawienia",
+        UiKey.BtnExit => "Zakończ",
+        UiKey.StatusStandby => "Gotowy",
+        UiKey.StatusLive => "NA ŻYWO",
+        UiKey.StatusRec => "NAG",
+        UiKey.StatusPaused => "Wstrzymano",
+        UiKey.TabGeneral => "Ogólne",
+        UiKey.TabStream => "Transmisja",
+        UiKey.TabOutput => "Wyjście",
+        UiKey.TabAudio => "Dźwięk",
+        UiKey.TabVideo => "Obraz",
+        UiKey.TabHotkeys => "Skróty",
+        UiKey.FmtDropped => "Pominięte: {}",
+    }
+}
+
+fn tr_pt_br(k: UiKey) -> str {
+    match k {
+        UiKey.MenuFile => "Arquivo",
+        UiKey.MenuTools => "Ferramentas",
+        UiKey.DockScenes => "Cenas",
+        UiKey.DockSources => "Fontes",
+        UiKey.DockAudioMixer => "Mixer de áudio",
+        UiKey.DockControls => "Controles",
+        UiKey.BtnStartStreaming => "Iniciar transmissão",
+        UiKey.BtnStopStreaming => "Parar transmissão",
+        UiKey.BtnStartRecording => "Iniciar gravação",
+        UiKey.BtnStopRecording => "Parar gravação",
+        UiKey.BtnReplayBuffer => "Buffer de replay",
+        UiKey.BtnStats => "Estatísticas",
+        UiKey.BtnSettings => "Configurações",
+        UiKey.BtnExit => "Sair",
+        UiKey.StatusStandby => "Em espera",
+        UiKey.StatusLive => "AO VIVO",
+        UiKey.StatusRec => "GRAV",
+        UiKey.StatusPaused => "Pausado",
+        UiKey.TabGeneral => "Geral",
+        UiKey.TabStream => "Transmissão",
+        UiKey.TabOutput => "Saída",
+        UiKey.TabAudio => "Áudio",
+        UiKey.TabVideo => "Vídeo",
+        UiKey.TabHotkeys => "Atalhos",
+        UiKey.FmtDropped => "Perdidos: {}",
+    }
+}
+
+fn tr_ru(k: UiKey) -> str {
+    match k {
+        UiKey.MenuFile => "Файл",
+        UiKey.MenuTools => "Инструменты",
+        UiKey.DockScenes => "Сцены",
+        UiKey.DockSources => "Источники",
+        UiKey.DockAudioMixer => "Микшер звука",
+        UiKey.DockControls => "Управление",
+        UiKey.BtnStartStreaming => "Начать эфир",
+        UiKey.BtnStopStreaming => "Остановить эфир",
+        UiKey.BtnStartRecording => "Начать запись",
+        UiKey.BtnStopRecording => "Остановить запись",
+        UiKey.BtnReplayBuffer => "Буфер повтора",
+        UiKey.BtnStats => "Статистика",
+        UiKey.BtnSettings => "Настройки",
+        UiKey.BtnExit => "Выход",
+        UiKey.StatusStandby => "Ожидание",
+        UiKey.StatusLive => "ЭФИР",
+        UiKey.StatusRec => "ЗАП",
+        UiKey.StatusPaused => "Пауза",
+        UiKey.TabGeneral => "Общие",
+        UiKey.TabStream => "Эфир",
+        UiKey.TabOutput => "Вывод",
+        UiKey.TabAudio => "Звук",
+        UiKey.TabVideo => "Видео",
+        UiKey.TabHotkeys => "Горячие клавиши",
+        UiKey.FmtDropped => "Пропущено: {}",
+    }
+}
+
+fn tr_zh_hans(k: UiKey) -> str {
+    match k {
+        UiKey.MenuFile => "文件",
+        UiKey.MenuTools => "工具",
+        UiKey.DockScenes => "场景",
+        UiKey.DockSources => "来源",
+        UiKey.DockAudioMixer => "混音器",
+        UiKey.DockControls => "控制",
+        UiKey.BtnStartStreaming => "开始推流",
+        UiKey.BtnStopStreaming => "停止推流",
+        UiKey.BtnStartRecording => "开始录制",
+        UiKey.BtnStopRecording => "停止录制",
+        UiKey.BtnReplayBuffer => "回放缓存",
+        UiKey.BtnStats => "统计",
+        UiKey.BtnSettings => "设置",
+        UiKey.BtnExit => "退出",
+        UiKey.StatusStandby => "待机",
+        UiKey.StatusLive => "直播中",
+        UiKey.StatusRec => "录制中",
+        UiKey.StatusPaused => "已暂停",
+        UiKey.TabGeneral => "常规",
+        UiKey.TabStream => "推流",
+        UiKey.TabOutput => "输出",
+        UiKey.TabAudio => "音频",
+        UiKey.TabVideo => "视频",
+        UiKey.TabHotkeys => "快捷键",
+        UiKey.FmtDropped => "丢帧：{}",
+    }
+}
+
+fn tr_zh_hant(k: UiKey) -> str {
+    match k {
+        UiKey.MenuFile => "檔案",
+        UiKey.MenuTools => "工具",
+        UiKey.DockScenes => "場景",
+        UiKey.DockSources => "來源",
+        UiKey.DockAudioMixer => "混音器",
+        UiKey.DockControls => "控制",
+        UiKey.BtnStartStreaming => "開始串流",
+        UiKey.BtnStopStreaming => "停止串流",
+        UiKey.BtnStartRecording => "開始錄影",
+        UiKey.BtnStopRecording => "停止錄影",
+        UiKey.BtnReplayBuffer => "重播緩衝",
+        UiKey.BtnStats => "統計",
+        UiKey.BtnSettings => "設定",
+        UiKey.BtnExit => "結束",
+        UiKey.StatusStandby => "待機",
+        UiKey.StatusLive => "直播中",
+        UiKey.StatusRec => "錄影中",
+        UiKey.StatusPaused => "已暫停",
+        UiKey.TabGeneral => "一般",
+        UiKey.TabStream => "串流",
+        UiKey.TabOutput => "輸出",
+        UiKey.TabAudio => "音訊",
+        UiKey.TabVideo => "視訊",
+        UiKey.TabHotkeys => "快捷鍵",
+        UiKey.FmtDropped => "掉幀：{}",
+    }
+}
+
+pub fn count_placeholders(s: str) -> u32 {
+    let n: u32 = 0
+    if s.len() < 2 {
+        return 0
+    }
+    let i: u64 = 0
+    while i + 1 < s.len() {
+        if s.byte(i) == 123 && s.byte(i + 1) == 125 {
+            n += 1
+            i += 2
+        } else {
+            i += 1
+        }
+    }
+    n
+}

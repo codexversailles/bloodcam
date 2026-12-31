@@ -1,0 +1,22 @@
+namespace bs_core;
+
+test "all 12 languages translate every UI key with matching placeholders" {
+    let langs = all_languages()
+    let keys = all_ui_keys()
+    for li in 0..12 {
+        let lang = langs[li]
+        let code = language_code(lang)
+        assert language_from_code(code) == lang
+        for ki in 0..25 {
+            let key = keys[ki]
+            let en = tr(Language.En, key)
+            let loc = tr(lang, key)
+            assert !loc.is_empty()
+            assert count_placeholders(loc) == count_placeholders(en)
+        }
+    }
+    assert language_needs_cjk_font(Language.Ja)
+    assert language_needs_cjk_font(Language.ZhHans)
+    assert language_needs_cjk_font(Language.ZhHant)
+    assert !language_needs_cjk_font(Language.En)
+}
