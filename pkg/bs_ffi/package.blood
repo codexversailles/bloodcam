@@ -9,6 +9,10 @@ Package {
             lib_dirs: ["lib"]
             libs: [
                 "bs_native",
+                "d3d11",
+                "dxgi",
+                "mfplat",
+                "mfuuid",
                 "user32",
                 "gdi32",
                 "ole32",
