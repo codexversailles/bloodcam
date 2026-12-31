@@ -69,6 +69,8 @@ pub enum StudioMsg {
     ToggleCompressor(u32),
     ToggleDucking(u32),
     CycleMonitor(u32),
+    CycleProcessLoopback,
+    ToggleProcessExclude,
     OpenModal(StudioModal),
     CloseModal,
     SetLanguage(bc_core.Language),
@@ -122,6 +124,14 @@ pub struct StudioState {
     pub pending_rec_toggle: bool,
     pub pending_pause_toggle: bool,
     pub pending_screenshot: bool,
+    pub audio_dirty: bool,
+    pub pending_loopback_refresh: bool,
+    pub loopback_win_idx: u32,
+    pub loopback_pid: u32,
+    pub loopback_include_tree: bool,
+    pub loopback_label: str,
+    pub default_render_name: str,
+    pub default_capture_name: str,
     pub preview_enabled: bool,
     pub preview_ready: bool,
     pub preview_seq: u64,
@@ -179,12 +189,18 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         displays: move displays,
         windows_count,
         meters: bc_ffi.BcAudioMeters {
-            peak_l_db: -60.0,
-            peak_r_db: -60.0,
-            rms_l_db: -60.0,
-            rms_r_db: -60.0,
-            comp_reduction_db: 0.0,
-            gate_open: true,
+            sys_peak_l_db: -100.0,
+            sys_peak_r_db: -100.0,
+            sys_rms_l_db: -100.0,
+            sys_rms_r_db: -100.0,
+            mic_peak_l_db: -100.0,
+            mic_peak_r_db: -100.0,
+            mic_rms_l_db: -100.0,
+            mic_rms_r_db: -100.0,
+            sys_comp_reduction_db: 0.0,
+            mic_comp_reduction_db: 0.0,
+            sys_gate_open: true,
+            mic_gate_open: true,
         },
         telemetry: bc_ffi.BcTelemetry {
             disk_free_mb: 0,
@@ -205,6 +221,14 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         pending_rec_toggle: false,
         pending_pause_toggle: false,
         pending_screenshot: false,
+        audio_dirty: true,
+        pending_loopback_refresh: false,
+        loopback_win_idx: 0,
+        loopback_pid: 0,
+        loopback_include_tree: true,
+        loopback_label: "All System Audio",
+        default_render_name: "System Default",
+        default_capture_name: "System Default",
         preview_enabled: true,
         preview_ready: false,
         preview_seq: 0,
@@ -517,6 +541,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             } else {
                 s.config.mic_audio.muted = !s.config.mic_audio.muted
             }
+            s.audio_dirty = true
         }
         StudioMsg.SetGainTenths(ch, v) => {
             if ch == 0 {
@@ -526,6 +551,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 s.config.mic_audio.volume_tenths_db = clamp_gain_tenths(v)
                 s.config.mic_audio.muted = false
             }
+            s.audio_dirty = true
         }
         StudioMsg.AdjustGain(ch, delta) => {
             if ch == 0 {
@@ -533,6 +559,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             } else {
                 s.config.mic_audio.volume_tenths_db = clamp_gain_tenths(s.config.mic_audio.volume_tenths_db + delta)
             }
+            s.audio_dirty = true
         }
         StudioMsg.ToggleRnnoise(ch) => {
             if ch == 0 {
@@ -540,6 +567,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             } else {
                 s.config.mic_audio.filters.rnnoise = !s.config.mic_audio.filters.rnnoise
             }
+            s.audio_dirty = true
         }
         StudioMsg.ToggleGate(ch) => {
             if ch == 0 {
@@ -547,6 +575,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             } else {
                 s.config.mic_audio.filters.gate.enabled = !s.config.mic_audio.filters.gate.enabled
             }
+            s.audio_dirty = true
         }
         StudioMsg.ToggleCompressor(ch) => {
             if ch == 0 {
@@ -554,6 +583,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             } else {
                 s.config.mic_audio.filters.compressor.enabled = !s.config.mic_audio.filters.compressor.enabled
             }
+            s.audio_dirty = true
         }
         StudioMsg.ToggleDucking(ch) => {
             if ch == 0 {
@@ -561,6 +591,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             } else {
                 s.config.mic_audio.filters.ducking.enabled = !s.config.mic_audio.filters.ducking.enabled
             }
+            s.audio_dirty = true
         }
         StudioMsg.CycleMonitor(ch) => {
             if ch == 0 {
@@ -568,6 +599,23 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             } else {
                 s.config.mic_audio.monitor = cycle_monitor_mode(s.config.mic_audio.monitor)
             }
+            s.audio_dirty = true
+        }
+        StudioMsg.CycleProcessLoopback => {
+            let max_slots = if s.windows_count > 8 { 8 } else { s.windows_count }
+            if max_slots == 0 || s.loopback_win_idx >= max_slots {
+                s.loopback_win_idx = 0
+                s.loopback_pid = 0
+                s.loopback_label = "All System Audio"
+            } else {
+                s.loopback_win_idx += 1
+            }
+            s.pending_loopback_refresh = true
+            s.audio_dirty = true
+        }
+        StudioMsg.ToggleProcessExclude => {
+            s.loopback_include_tree = !s.loopback_include_tree
+            s.audio_dirty = true
         }
         StudioMsg.OpenModal(m) => {
             s.open_menu = TopMenu.None

@@ -147,6 +147,24 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                         v.text("out_fmt_t", "Fragmented MP4 (crash-safe ISO-BMFF, 1–4 AAC tracks)", st_sec)
                     }
                     SettingsTab.Audio => {
+                        draw_section_title(mut v, "sec_aud_dev", "WASAPI Devices & Loopback")
+                        v.row("aud_dev_out", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                            v.text("ad_o_l", "Desktop Output", st_sec)
+                            v.text("ad_o_v", s.default_render_name, st_txt)
+                        }
+                        v.row("aud_dev_in", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                            v.text("ad_i_l", "Microphone", st_sec)
+                            v.text("ad_i_v", s.default_capture_name, st_txt)
+                        }
+                        v.row("aud_lp_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                            v.text("ad_lp_l", "Loopback Target", st_sec)
+                            v.row("ad_lp_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                                v.button_styled("ad_lp_btn", s.loopback_label, st_btn, StudioMsg.CycleProcessLoopback)
+                                if s.loopback_pid > 0 {
+                                    v.button_styled("ad_lp_ex", if s.loopback_include_tree { "Only App" } else { "Exclude App" }, st_btn, StudioMsg.ToggleProcessExclude)
+                                }
+                            }
+                        }
                         draw_section_title(mut v, "sec_aud_tr", "Multi-Track Recording")
                         v.row("aud_tr_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
                             v.text("aud_tr_l", "AAC Audio Tracks", st_sec)
@@ -236,6 +254,10 @@ fn draw_filters_modal(s: StudioState, ch_idx: u32, mut v: ui.View<StudioMsg>) {
 
     let ch = if ch_idx == 0 { s.config.system_audio } else { s.config.mic_audio }
     let title = if ch_idx == 0 { "Audio Filters · Desktop Audio" } else { "Audio Filters · Mic/Aux" }
+    let gate_open = if ch_idx == 0 { s.meters.sys_gate_open } else { s.meters.mic_gate_open }
+    let comp_gr = if ch_idx == 0 { s.meters.sys_comp_reduction_db } else { s.meters.mic_comp_reduction_db }
+    let comp_gr_i = comp_gr.to_i32()
+    let st_sec = v.style(style_text_secondary())
 
     v.col("modal_filters", ui.Box { w: .Fixed(460.0), gap: 0.0, style: st_card }) { mut v =>
         v.row("flt_hdr", ui.Box { w: .Fill, h: .Fixed(32.0), justify: .SpaceBetween, align: .Center, style: st_hdr }) { mut v =>
@@ -248,6 +270,7 @@ fn draw_filters_modal(s: StudioState, ch_idx: u32, mut v: ui.View<StudioMsg>) {
             draw_choice_pill(mut v, "flt_gt", if ch.filters.gate.enabled { "Noise Gate: ON" } else { "Noise Gate: OFF" }, ch.filters.gate.enabled, StudioMsg.ToggleGate(ch_idx))
             draw_choice_pill(mut v, "flt_cp", if ch.filters.compressor.enabled { "Compressor: ON" } else { "Compressor: OFF" }, ch.filters.compressor.enabled, StudioMsg.ToggleCompressor(ch_idx))
             draw_choice_pill(mut v, "flt_dk", if ch.filters.ducking.enabled { "Sidechain Ducking: ON" } else { "Sidechain Ducking: OFF" }, ch.filters.ducking.enabled, StudioMsg.ToggleDucking(ch_idx))
+            v.text("flt_live", "Gate: ${if gate_open { "OPEN" } else { "CLOSED" }}  ·  Compressor GR: -${comp_gr_i} dB", st_sec)
         }
     }
 }

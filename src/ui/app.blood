@@ -55,6 +55,76 @@ fn stop_native_session(mut s: StudioState) needs { bc_ffi.BcNative } {
     }
 }
 
+fn monitor_to_u32(m: bc_core.MonitorMode) -> u32 {
+    match m {
+        bc_core.MonitorMode.Off => 0,
+        bc_core.MonitorMode.MonitorOnly => 1,
+        bc_core.MonitorMode.MonitorAndOutput => 2,
+    }
+}
+
+fn build_audio_cfg(ch: bc_core.ChannelSettings, pid: u32, include_tree: bool) -> bc_ffi.BcAudioChannelConfig {
+    bc_ffi.BcAudioChannelConfig {
+        gain_db: ch.volume_tenths_db.to_f32() / 10.0,
+        gate_open_db: ch.filters.gate.open_threshold_db.to_f32(),
+        gate_close_db: ch.filters.gate.close_threshold_db.to_f32(),
+        comp_threshold_db: ch.filters.compressor.threshold_db.to_f32(),
+        comp_ratio: ch.filters.compressor.ratio_tenths.to_f32() / 10.0,
+        comp_makeup_db: ch.filters.compressor.makeup_db.to_f32(),
+        monitor_mode: monitor_to_u32(ch.monitor),
+        process_pid: pid,
+        muted: ch.muted,
+        rnnoise: ch.filters.rnnoise,
+        gate_enabled: ch.filters.gate.enabled,
+        comp_enabled: ch.filters.compressor.enabled,
+        ducking_enabled: ch.filters.ducking.enabled,
+        include_process_tree: include_tree,
+    }
+}
+
+fn sync_audio_channels(s: StudioState) needs { bc_ffi.BcNative } {
+    if s.active_handle == 0 {
+        return
+    }
+    let sys_cfg = build_audio_cfg(s.config.system_audio, s.loopback_pid, s.loopback_include_tree)
+    let mic_cfg = build_audio_cfg(s.config.mic_audio, 0, true)
+    let _ = bc_ffi.BcNative.session_set_audio_channel(s.active_handle, 0, sys_cfg)
+    let _ = bc_ffi.BcNative.session_set_audio_channel(s.active_handle, 1, mic_cfg)
+}
+
+fn query_audio_device_label(capture: bool) -> str needs { bc_ffi.BcNative } {
+    let buf: Vec<u8> = []
+    for _ in 0..128 {
+        buf.push(0)
+    }
+    let n = bc_ffi.BcNative.audio_device_name(capture, 0, mut buf.items.slice_mut(0, 128), 128)
+    if n == 0 {
+        return "None Detected"
+    }
+    let slice: Vec<u8> = []
+    for i in 0..n.to_u64() {
+        slice.push(buf[i])
+    }
+    std.text.from_utf8(slice) ?? "System Default"
+}
+
+fn query_window_label(idx: u32) -> str needs { bc_ffi.BcNative } {
+    let buf: Vec<u8> = []
+    for _ in 0..128 {
+        buf.push(0)
+    }
+    let n = bc_ffi.BcNative.source_window_title(idx, mut buf.items.slice_mut(0, 128), 128)
+    if n == 0 {
+        return "Window ${idx}"
+    }
+    let lim = if n > 28 { 28 } else { n }
+    let slice: Vec<u8> = []
+    for i in 0..lim.to_u64() {
+        slice.push(buf[i])
+    }
+    std.text.from_utf8(slice) ?? "Window ${idx}"
+}
+
 fn start_preview_session(mut s: StudioState) needs { bc_ffi.BcNative } {
     stop_native_session(mut s)
     let cfg = bc_ffi.BcSessionConfig {
@@ -77,12 +147,16 @@ fn start_preview_session(mut s: StudioState) needs { bc_ffi.BcNative } {
     if bc_ffi.BcNative.session_start(cfg, mut handle) == 0 {
         s.active_handle = handle
         s.preview_seq = 0
+        sync_audio_channels(s)
+        s.audio_dirty = false
     }
 }
 
 pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u32) -> u8 needs { ui.WindowHost, bc_ffi.BcNative, std.sys.Fs, std.sys.Clock } {
     let state = studio_state_new(has_d3d11, move displays, windows_count)
     let _ = bc_ffi.BcNative.query_telemetry(mut state.telemetry)
+    state.default_render_name = query_audio_device_label(false)
+    state.default_capture_name = query_audio_device_label(true)
     try {
         std.sys.Fs.make_dir_all(state.recordings_dir)?
     } catch {
@@ -160,6 +234,8 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                 if bc_ffi.BcNative.session_start(rec_cfg, mut h) == 0 {
                     state.active_handle = h
                     state.preview_seq = 0
+                    sync_audio_channels(state)
+                    state.audio_dirty = false
                     is_rec_session = true
                     vcfg_set = false
                     last_v_dts = 0
@@ -284,8 +360,45 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             }
         }
 
+        if state.pending_loopback_refresh {
+            state.pending_loopback_refresh = false
+            if state.loopback_win_idx == 0 {
+                state.loopback_pid = 0
+                state.loopback_label = "All System Audio"
+            } else {
+                let wix = state.loopback_win_idx - 1
+                let pid = bc_ffi.BcNative.source_window_pid(wix)
+                if pid > 0 {
+                    state.loopback_pid = pid
+                    let wname = query_window_label(wix)
+                    state.loopback_label = "${wname} (PID ${pid})"
+                } else {
+                    state.loopback_win_idx = 0
+                    state.loopback_pid = 0
+                    state.loopback_label = "All System Audio"
+                }
+            }
+            state.audio_dirty = true
+        }
+
+        if state.audio_dirty && state.active_handle != 0 {
+            sync_audio_channels(state)
+            state.audio_dirty = false
+        }
+
         if state.tick_count % 30 == 0 {
             let _ = bc_ffi.BcNative.query_telemetry(mut state.telemetry)
+        }
+        if state.active_handle != 0 {
+            let prev_sys = state.meters.sys_peak_l_db
+            let prev_mic = state.meters.mic_peak_l_db
+            if bc_ffi.BcNative.session_audio_meters(state.active_handle, mut state.meters) == 0 {
+                let ds = state.meters.sys_peak_l_db - prev_sys
+                let dm = state.meters.mic_peak_l_db - prev_mic
+                if ds > 0.5 || ds < -0.5 || dm > 0.5 || dm < -0.5 {
+                    r.invalidate(ui.app.MAIN)
+                }
+            }
         }
         if state.preview_enabled && state.active_handle != 0 {
             let info = bc_ffi.BcFrameInfo { width: 0, height: 0, byte_len: 0, seq: 0 }
@@ -315,14 +428,6 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                     )
                 }
                 r.invalidate(ui.app.MAIN)
-            }
-            if is_rec_session {
-                let _ = bc_ffi.BcNative.session_audio_meters(state.active_handle, mut state.meters)
-            } else {
-                state.meters.peak_l_db = -60.0
-                state.meters.peak_r_db = -60.0
-                state.meters.rms_l_db = -60.0
-                state.meters.rms_r_db = -60.0
             }
         }
     }

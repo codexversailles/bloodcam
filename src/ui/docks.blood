@@ -386,9 +386,9 @@ fn draw_mixer_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
         }
         v.rect("mixer_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
         v.col("mixer_body", ui.Box { h: .Fill, gap: 8.0 }.with_pad_all(8.0)) { mut v =>
-            draw_mixer_strip(mut v, "mix_sys", "Desktop Audio", 0, s.config.system_audio, s.meters.peak_l_db, s.meters.peak_r_db)
+            draw_mixer_strip(mut v, "mix_sys", "Desktop Audio", 0, s.config.system_audio, s.meters.sys_peak_l_db, s.meters.sys_peak_r_db)
             v.rect("mixer_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-            draw_mixer_strip(mut v, "mix_mic", "Mic/Aux", 1, s.config.mic_audio, s.meters.rms_l_db, s.meters.rms_r_db)
+            draw_mixer_strip(mut v, "mix_mic", "Mic/Aux", 1, s.config.mic_audio, s.meters.mic_peak_l_db, s.meters.mic_peak_r_db)
         }
     }
 }
