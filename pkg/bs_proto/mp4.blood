@@ -1,0 +1,10 @@
+namespace bs_proto;
+
+@derive(Copy, Eq)
+pub enum ContainerState {
+    Idle,
+    Writing,
+    Paused,
+    Finalized,
+    NeedsRepair,
+}

@@ -1,0 +1,41 @@
+namespace bloodshot;
+
+pub const APP_NAME: str = "BloodShot";
+pub const APP_VERSION: str = "0.1.0";
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { bs_ffi.BsNative } {
+        let abi = bs_ffi.BsNative.abi_version()
+        if abi != bs_ffi.ABI_VERSION {
+            std.sys.Stdio.eprintln("bs_native ABI mismatch: expected ${bs_ffi.ABI_VERSION}, got ${abi}")
+            return 1
+        }
+        let ver = bs_ffi.BsVersion { abi: 0, major: 0, minor: 0, patch: 0 }
+        let rc = bs_ffi.BsNative.query_version(mut ver)
+        if rc != 0 {
+            std.sys.Stdio.eprintln("bs_query_version failed: ${rc}")
+            return 2
+        }
+        let caps = bs_ffi.BsCapabilities {
+            has_d3d11: false,
+            has_wgc: false,
+            has_dxgi_dup: false,
+            has_nvenc: false,
+            has_qsv: false,
+            has_amf: false,
+            has_wasapi_process_loopback: false,
+            reserved: false,
+        }
+        let cap_rc = bs_ffi.BsNative.probe_capabilities(mut caps)
+        if cap_rc != 0 {
+            std.sys.Stdio.eprintln("bs_probe_capabilities failed: ${cap_rc}")
+            return 3
+        }
+        try {
+            std.sys.Stdio.write_out("${APP_NAME} ${APP_VERSION} (native ABI v${ver.abi}, engine ${ver.major}.${ver.minor}.${ver.patch}, d3d11=${caps.has_d3d11})\n")?
+        } catch {
+            std.sys.IoError { .. } => return 4,
+        }
+        0
+    }
+}

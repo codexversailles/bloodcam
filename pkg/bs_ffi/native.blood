@@ -1,0 +1,31 @@
+namespace bs_ffi;
+
+pub const ABI_VERSION: u32 = 1;
+
+@repr(C)
+@derive(Copy, Eq)
+pub struct BsVersion {
+    pub abi: u32,
+    pub major: u32,
+    pub minor: u32,
+    pub patch: u32,
+}
+
+@repr(C)
+@derive(Copy, Eq)
+pub struct BsCapabilities {
+    pub has_d3d11: bool,
+    pub has_wgc: bool,
+    pub has_dxgi_dup: bool,
+    pub has_nvenc: bool,
+    pub has_qsv: bool,
+    pub has_amf: bool,
+    pub has_wasapi_process_loopback: bool,
+    pub reserved: bool,
+}
+
+pub shareable extern service BsNative {
+    fn abi_version() -> u32 = "bs_abi_version";
+    fn query_version(mut out: BsVersion) -> i32 = "bs_query_version";
+    fn probe_capabilities(mut out: BsCapabilities) -> i32 = "bs_probe_capabilities";
+}

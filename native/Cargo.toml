@@ -1,0 +1,20 @@
+[package]
+name = "bs_native"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Windows COM, Direct3D 11, Media Foundation, WASAPI, DSP, and OS shell C-ABI engine for BloodShot"
+
+[lib]
+name = "bs_native"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = []
+win-media = []
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

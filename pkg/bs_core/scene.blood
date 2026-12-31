@@ -1,0 +1,29 @@
+namespace bs_core;
+
+@derive(Copy, Eq)
+pub enum VideoCodec {
+    H264,
+    Hevc,
+    Av1,
+}
+
+@derive(Copy, Eq)
+pub struct CanvasSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+@derive(Copy, Eq)
+pub struct Region {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+pub fn fits_canvas(canvas: CanvasSize, crop: Region) -> bool {
+    crop.width > 0
+        && crop.height > 0
+        && crop.x + crop.width <= canvas.width
+        && crop.y + crop.height <= canvas.height
+}

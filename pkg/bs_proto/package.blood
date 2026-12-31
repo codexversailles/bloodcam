@@ -1,0 +1,9 @@
+Package {
+    name: "bs_proto"
+    src: "."
+    caps: [.Fs, .Net, .Clock, .Random]
+    test_caps: [.Fs, .Net, .Clock, .Random]
+    deps: [
+        Dep { name: "bs_core", caps: [] },
+    ]
+}

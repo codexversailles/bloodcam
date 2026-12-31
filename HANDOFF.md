@@ -1,0 +1,144 @@
+# BloodShot — Engineering Handoff (`HANDOFF.md`)
+
+## 1. Workspace Status
+
+The project lives at:
+`C:\Users\eijoj\.gemini\antigravity\scratch\bloodshot`
+
+Open `bloodshot.code-workspace` (or set `C:\Users\eijoj\.gemini\antigravity\scratch\bloodshot` as your active workspace) for multi-root navigation across the Blood packages and the Rust `bs_native` engine plus preconfigured build/test tasks.
+
+### Files Created
+- `bloodshot.code-workspace` — VS Code / Antigravity workspace project file with 5 build/test tasks (task #1 builds `bs_native` and stages `bs_native.lib` into `pkg/bs_ffi/lib/`) and `*.blood` syntax association.
+- `workspace.blood` — Root Blood `0.0.29` workspace (`members: [".", "pkg/*"]`).
+- `package.blood`, `package.lock`, `src/main.blood`, & `src/ui_smoke.blood` — Root `bloodshot` executable manifest (with Windows PE `VERSIONINFO`, locked `ui` + `ui.app` `v0.0.29` deps), ABI v1 CLI entrypoint, and verified Windows D3D12/DirectWrite `pkg/ui` smoke test.
+- `pkg/bs_core/{package.blood,scene.blood,scene_tests.blood}` — Zero-capability (`caps: []`) core domain package and passing unit test.
+- `pkg/bs_proto/{package.blood,mp4.blood}` — Container and network protocol package (`caps: [.Fs, .Net, .Clock, .Random]`).
+- `pkg/bs_ffi/{package.blood,native.blood}` — `@repr(C)` ABI types and `shareable extern service BsNative` linking `pkg/bs_ffi/lib/bs_native.lib` (staged from `native/target/release/bs_native.lib`, gitignored) and required Win32 system libraries.
+- `native/{Cargo.toml,src/lib.rs}` — Rust `bs_native` (`staticlib` + `cdylib` + `rlib`) C-ABI crate with layout and handshake unit tests.
+- `PROJECT.md` — Full architecture specification, C-ABI design, UX token spec, and Phases 0–6 roadmap.
+
+---
+
+## 2. Host Machine Environment Snapshot (Audited 2027-01-01)
+
+| Tool / Component | Status on Host | Details |
+|---|---|---|
+| OS | Ready | Windows 10/11 x86-64 |
+| Rust (`rustc` / `cargo`) | **Installed** | `1.100.1` (`C:\Users\eijoj\.cargo\bin\cargo.exe`) — Rust 2024 edition ready |
+| Visual Studio C++ Build Tools | **Installed** | VS 2022 Community (`C:\Program Files\Microsoft Visual Studio\2022\Community`) |
+| Git | **Installed** | `git 2.55.0.windows.5` (`core.autocrlf=false`, `core.eol=lf`) |
+| LLVM (`clang.exe` / `lld-link.exe`) | **Installed (per-user)** | `clang 23.1.7` unpacked via `msiexec /a` to `C:\Users\eijoj\.llvm\LLVM\bin` (no UAC needed); set `$env:BLOOD_CC = "C:\Users\eijoj\.llvm\LLVM\bin\clang.exe"` |
+| Blood Compiler (`blood.exe`) | **Installed** | `blood 0.0.29 (#1d5852f2)` at `C:\Users\eijoj\.blood\0.0.29\bin\blood.exe` |
+| GitHub CLI (`gh`) | **Authenticated** | Logged in as `codexversailles`, remote `https://github.com/codexversailles/bloodshot` |
+| PowerShell 7 (`pwsh`) | Optional | Windows PowerShell 5.1 is present |
+
+---
+
+## 3. Phase 0 Execution Results (Completed 2027-01-01)
+
+### Gate B — Blood ↔ Rust FFI & MSVC CRT Linkage: **PASSED**
+- **Tests:** `cargo test --manifest-path native/Cargo.toml` passed (1/1); `blood test` passed (`executed=1 passed=1 failed=0`).
+- **Link & Run:** `blood build bloodshot.main -o dist/bloodshot.exe` produced a **121.5 KB** (`124,416 bytes`) native executable. Running `.\dist\bloodshot.exe` exited `0` with:
+  `BloodShot 0.1.0 (native ABI v1, engine 0.1.0, d3d11=true)`.
+- **CRT Decision (Locked):** `llvm-objdump -p dist/bloodshot.exe` confirmed Blood `v0.0.29` links the **dynamic MSVC CRT (`/MD`)** (`VCRUNTIME140.dll` + Universal CRT `api-ms-win-crt-*.dll`). Keep `native/Cargo.toml` on Rust's default dynamic CRT (do **not** enable `+crt-static`); handle VC++ runtime checks in Phase 6 packaging (`installer/check-runtime.ps1`).
+
+### Gate A — Windows `pkg/ui` (D3D12 + DirectWrite + DirectComposition): **PASSED**
+- **Package Lock:** `blood pkg add ui --allow-ffi --allow-callback blood_ui_live_relayout_cb` and `blood pkg add ui.app --allow-ffi` resolved cleanly into `package.lock` (11 packages at `v0.0.29` commit `e81cbcb1b714`).
+- **Build & Runtime:** `blood build bloodshot.ui_smoke.main -o dist/ui_smoke.exe` compiled Blood's C23 Windows shell (`d3d12_win.c`, `text_win.c`, `shell_win.c`, `uia_win.c`) with Clang 23.1.7 into a **1.48 MB** (`1,550,336 bytes`) standalone binary. A live 3-second launch verified real Win32 HWND creation (`title='BloodShot Gate A'`, `WINDOW_ALIVE`, clean stop, zero crashes).
+- **UI Host Decision (Locked):** Studio UI will be built natively in Blood `pkg/ui` (`src/ui/`).
+
+### Empirical Blood `v0.0.29` Findings Fixed During Phase 0
+1. **`lib_dirs` containment:** Blood rejects `../../native/target/release` in `pkg/bs_ffi/package.blood` (`a path stays inside its package`). Fixed by using `lib_dirs: ["lib"]` and staging `native/target/release/bs_native.lib` → `pkg/bs_ffi/lib/bs_native.lib` (gitignored, automated in `bloodshot.code-workspace` task #1).
+2. **Keywords & syntax:** `region` is a reserved keyword (use `r#region` or another name like `crop`); `let mut` was removed (all `let` locals are mutable until borrowed); `std.sys.Stdio.write_out` raises `std.sys.IoError` and must be caught or propagated; `ui.View.label(text)` takes 1 argument while `ui.View.text(key, text, style)` requires an explicit `ui.StyleId`.
+
+---
+
+## 4. Build & Test Commands
+
+Run from `C:\Users\eijoj\.gemini\antigravity\scratch\bloodshot`:
+
+```powershell
+$env:PATH = "C:\Users\eijoj\.blood\0.0.29\bin;C:\Users\eijoj\.llvm\LLVM\bin;$env:PATH"
+$env:BLOOD_CC = "C:\Users\eijoj\.llvm\LLVM\bin\clang.exe"
+
+cargo test --manifest-path native/Cargo.toml
+cargo build --release --manifest-path native/Cargo.toml
+New-Item -ItemType Directory -Force -Path pkg/bs_ffi/lib | Out-Null
+Copy-Item native/target/release/bs_native.lib pkg/bs_ffi/lib/bs_native.lib -Force
+
+blood check
+blood test
+New-Item -ItemType Directory -Force -Path dist | Out-Null
+blood build bloodshot.main -o dist/bloodshot.exe
+.\dist\bloodshot.exe
+```
+
+---
+
+## 5. Subsystem Implementation Map
+
+### A. Pure Blood Domain & Localization (`pkg/bs_core`, `caps: []`) — Phase 1
+
+| Target Module | Responsibilities |
+|---|---|
+| `pkg/bs_core/config.blood` | Settings schema, defaults, portable vs `%APPDATA%\bloodshot\settings.json` resolution, JSON serialization |
+| `pkg/bs_core/scene.blood` | `Scene`, `Item`, `Composition`, crop/stretch/transform math, transition interpolation, 8-handle hit-testing + `std.Tape` property tests |
+| `pkg/bs_core/profiles.blood` | Named profile CRUD, switching, import/export validation |
+| `pkg/bs_core/qr.blood` | Pure algorithmic QR matrix encoder for phone camera pairing |
+| `pkg/bs_core/hotkeys.blood` | Action enum, dual key-chord representation, push-to-talk state transitions |
+| `pkg/bs_core/i18n/*.blood` | 12-language static lookup tables (`en`, `es`, `de`, `fr`, `id`, `it`, `ja`, `pl`, `pt_br`, `ru`, `zh_hans`, `zh_hant`) with CJK fallback |
+
+### B. Blood Containers, Streaming & Background Jobs (`pkg/bs_proto`) — Phases 2, 4 & 6
+
+| Target Module | Responsibilities |
+|---|---|
+| `pkg/bs_proto/mp4.blood` | Regular & fragmented ISO-BMFF writer, H.264/HEVC/AV1 sample descriptions, 1–4 AAC tracks, crash-cut repair (`std.sys.Fs` + `std.sys.MemFs` tests) |
+| `pkg/bs_proto/outputs.blood` & `replay.blood` | Encoded packet router (file MP4, pause/resume timestamp shifting, keyframe-aligned replay buffer ring, multistream fan-out) |
+| `pkg/bs_proto/rtmp.blood` | RTMP handshake, chunking, AMF0, FLV / Enhanced-RTMP (HEVC/AV1), stream delay queue, concurrent multistream workers (`std.tasks`) over `bs_tls_*` |
+| `pkg/bs_proto/rtmp_ingest.blood` | Local TCP/RTMP ingest server over `std.sys.Net` + `std.tasks` |
+| `pkg/bs_proto/tiktok.blood` | TikTok LIVE auth (`std.ws` to local Edge CDP `ws://`), room lifecycle, category/game tag search (`std.json` + Schannel HTTPS) |
+| `pkg/bs_proto/phone.blood` | Phone companion signaling & framing; hands compressed H.264/HEVC NALs to `bs_decode_*` |
+| `pkg/bs_proto/fonts.blood` | On-demand font catalog search, `.ttf`/`.otf` fetch, local cache indexing |
+| `pkg/bs_proto/overlay.blood` | PNG/JPEG/WebP/BMP & text overlay layer management for compositor upload |
+| `pkg/bs_proto/upscale.blood` | Background `ffmpeg.exe` runner (`std.sys.Process`) for post-record 1440p/4K Lanczos + CAS sharpening |
+| `pkg/bs_proto/update.blood` | Release check, MSI verification, pending-install spawn on exit |
+
+### C. Rust Windows Hardware, Audio & OS Engine (`native/` + `pkg/bs_ffi`) — Phases 3, 5 & 6
+
+| Target Module | Responsibilities |
+|---|---|
+| `native/src/compositor.rs` | Direct3D 11 device/context, multi-scene layer composition, HLSL smooth motion blur, NV12/P010 pass, preview frame export |
+| `native/src/mf.rs` | Media Foundation hardware MFT discovery & encoding (NVENC, QSV, AMF, SW fallback for H.264/HEVC/AV1 + AAC) + hardware phone H.264/HEVC decode |
+| `native/src/capture.rs` | `Windows.Graphics.Capture`, DXGI Desktop Duplication, and Media Foundation webcam capture |
+| `native/src/audio.rs` | Real-time WASAPI capture (system loopback, per-app process loopback, mic), monitoring output, 4-track PCM mixer, per-channel DSP filters + `nnnoiseless` RNNoise |
+| `native/src/browser.rs` | Isolated headless Microsoft Edge browser-source lifecycle (`JobObject`-bound) & frame capture |
+| `native/src/os.rs` | Single-instance mutex, Windows DPAPI (`CryptProtectData`), Schannel TLS wrapper, Win32 global hotkeys + push-to-talk, tray icon, native file dialogs |
+
+### D. Entrypoint, Self-Test & Studio UI (`src/`) — Phases 3 & 5
+
+| Target Module | Responsibilities |
+|---|---|
+| `src/main.blood` | Single-instance check, headless `--selftest` CLI harness (Phase 3), main studio window startup, pending update handoff on exit |
+| `src/ui/*.blood` | Native Blood `pkg/ui` studio interface (Menu Bar, 8-handle Preview Canvas, Scenes/Sources/Audio Mixer/Controls docks, Status Bar, Settings, Properties, Audio Filters, Stats, Font Browser, Profiles, TikTok, Phone/Phone Pro) |
+
+---
+
+## 6. Blood `v0.0.29` Engineering Guardrails
+
+1. **Root Binary Entry Rule:** Only a package at `.` (or whose package name prefixes root `package.blood`'s `entry`) may `provide { std.sys.Host }` or `provide` FFI services in a binary `main`. Keep `package.blood` at the repository root with `name: "bloodshot"` and `entry: "bloodshot.main"`.
+2. **Zero-Capability Core:** Keep `caps: []` and `test_caps: []` in `pkg/bs_core/package.blood`. The compiler statically guarantees no ambient I/O leaks into core state/geometry/config logic.
+3. **LF Line Endings:** Blood expects LF (`\n`) line endings and no symlinks on Windows (`bloodshot.code-workspace` sets `"files.eol": "\n"`).
+4. **FFI Slice & Out-Param Lifetimes:** In Blood `extern service` calls, `mut x: BsStruct` passes a non-null `BsStruct *`. Always initialize booleans as `0`/`1` and valid enum tags, and never retain a borrowed Blood slice pointer inside `bs_native` after a call returns.
+5. **Fast Incremental TDD:** Put sibling `*_tests.blood` files next to every module and use `provide { std.sys.MemFs, std.tasks.Tasks.Deterministic }` so container and protocol tests run in milliseconds without touching disk or real timers.
+
+---
+
+## 7. Next Tasks (Phase 1 Ready)
+
+- [x] Install `LLVM 23.1.7` (`C:\Users\eijoj\.llvm\LLVM\bin`) and `blood 0.0.29` (`C:\Users\eijoj\.blood\0.0.29\bin`).
+- [x] Close **Decision Gate B** (`dist/bloodshot.exe` 121.5 KB linked against `bs_native.lib`; `/MD` dynamic CRT locked).
+- [x] Close **Decision Gate A** (`dist/ui_smoke.exe` 1.48 MB opened live Windows D3D12 + DirectWrite window; native `pkg/ui` locked).
+- [ ] **Phase 1.1:** Implement `pkg/bs_core/{config,profiles}.blood` with JSON round-trip tests.
+- [ ] **Phase 1.2:** Implement `pkg/bs_core/scene.blood` (scene graph, `Composition`, 8-handle resize/crop/snap math) with `std.Tape` property tests.
+- [ ] **Phase 1.3:** Implement `qr.blood`, `hotkeys.blood`, and the 12-language `i18n` tables in `pkg/bs_core/` (`caps: []`).
+- [ ] **Phase 2:** Implement `pkg/bs_proto/mp4.blood` (regular/fragmented muxer, 1–4 tracks, crash-cut repair) under `std.sys.MemFs` with randomized truncation property tests.

@@ -1,0 +1,12 @@
+namespace bs_core;
+
+test "region fits inside canvas bounds" {
+    let canvas = CanvasSize { width: 1920, height: 1080 }
+    let valid = Region { x: 480, y: 270, width: 960, height: 540 }
+    let overflow = Region { x: 1200, y: 270, width: 960, height: 540 }
+    let empty = Region { x: 0, y: 0, width: 0, height: 540 }
+
+    assert fits_canvas(canvas, valid)
+    assert !fits_canvas(canvas, overflow)
+    assert !fits_canvas(canvas, empty)
+}

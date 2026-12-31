@@ -1,0 +1,9 @@
+/native/target/
+/pkg/bs_ffi/lib/
+/dist/
+/vendor/
+*.exe
+*.pdb
+*.mp4
+*.png
+settings.json

@@ -1,0 +1,62 @@
+{
+  "folders": [
+    {
+      "name": "bloodshot (root)",
+      "path": "."
+    },
+    {
+      "name": "bs_native (rust)",
+      "path": "native"
+    }
+  ],
+  "settings": {
+    "files.eol": "\n",
+    "files.associations": {
+      "*.blood": "rust"
+    },
+    "rust-analyzer.linkedProjects": [
+      "native/Cargo.toml"
+    ]
+  },
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "1. Build Rust Native Engine (release)",
+        "type": "shell",
+        "command": "cargo build --release --manifest-path native/Cargo.toml; if ($LASTEXITCODE -eq 0) { New-Item -ItemType Directory -Force -Path pkg/bs_ffi/lib | Out-Null; Copy-Item native/target/release/bs_native.lib pkg/bs_ffi/lib/bs_native.lib -Force }",
+        "group": "build"
+      },
+      {
+        "label": "2. Test Rust Native Engine",
+        "type": "shell",
+        "command": "cargo test --manifest-path native/Cargo.toml",
+        "group": "test"
+      },
+      {
+        "label": "3. Blood Check Workspace",
+        "type": "shell",
+        "command": "blood check",
+        "group": "build"
+      },
+      {
+        "label": "4. Blood Test Workspace",
+        "type": "shell",
+        "command": "blood test",
+        "group": "test"
+      },
+      {
+        "label": "5. Build BloodShot Executable",
+        "type": "shell",
+        "command": "blood build bloodshot.main -o dist/bloodshot.exe",
+        "dependsOn": [
+          "1. Build Rust Native Engine (release)"
+        ],
+        "group": {
+          "kind": "build",
+          "isDefault": true
+        }
+      }
+    ]
+  }
+}
