@@ -7,7 +7,7 @@
 ### Product Targets
 - **Single portable Windows x86-64 executable (`bloodcam.exe`):** No administrator rights required, no bundled browser engine, portable `settings.json` support alongside `%APPDATA%\bloodcam`.
 - **Low-overhead GPU-resident pipeline:** Captured desktop and window textures stay on the GPU across Direct3D 11 scene composition, HLSL motion blur, color conversion, and hardware encoding (NVENC, Intel Quick Sync, AMD AMF).
-- **Familiar studio layout & matte-charcoal identity:** Clean broadcast control-room UI designed for compact side-by-side use (`900×620` minimum window), dark matte-charcoal palette, clear LIVE/REC status at a glance, and 12 interface languages.
+- **Familiar studio layout & red-and-black identity:** Clean broadcast control-room UI designed for compact side-by-side use (`900×620` minimum window), deep obsidian/carbon black surfaces paired with crimson accents, clear LIVE/REC status at a glance, and 12 interface languages.
 - **Full creator workflow:** Multi-scene compositor, 8-handle interactive preview canvas, H.264/HEVC/AV1 recording, crash-cut MP4 repair, replay buffer, RTMP/RTMPS multistreaming with stream delay, TikTok LIVE integration, phone camera companion, headless Microsoft Edge browser sources, on-demand Font Browser, per-channel DSP + RNNoise, 4-track audio, global hotkeys + push-to-talk, system tray, DPAPI stream-key encryption, and post-record FFmpeg 1440p/4K upscale.
 
 ---
@@ -122,11 +122,12 @@ bloodcam/
 
 ## 4. Design & UX Specification
 
-### Color Tokens
-- **Surfaces:** `void #1E1F22`, `base #26272C`, `surface #2C2D31`, `raised #33343A`, `overlay #3B3D45`, `selected #3B3E48`
-- **Borders:** `hairline #43454E`, `hairline-strong #555863`
-- **Text:** `text #F2F3F5`, `text-secondary #B5BAC1`, `text-faint #80848E`, `on-fill #FFFFFF`
-- **Accents & Status:** `primary-fill #3175C5` (`hover #4289DB`, `pressed #2762A8`), `slate-blue #4782D6` (`bright #639AF0`, `wash #2E3A4D`), `tally-red #C93B46` (`hover #DA4A55`, `pressed #A82E38`, `bright #ED5E68`, `wash #47262B`), `caution-amber #E5B021` (`wash #463A1D`), `meter-green #43B581` (`dim #243D31`, `amber-dim #463A1D`, `red-dim #47262B`)
+### Color Tokens (Red & Black Control Room — `src/ui/theme.blood`)
+- **Black / Carbon Surfaces:** `void #0A0A0C`, `base #111114`, `surface #17171B`, `raised #1F1F25`, `overlay #282830`, `selected #24171A`
+- **Borders:** `hairline #2A2A32`, `hairline-strong #3C3C47`
+- **Text:** `text #F4F4F6`, `text-secondary #A9ABB5`, `text-faint #6F717C`, `on-fill #FFFFFF`
+- **Blood Red Primary & Accents:** `primary-fill #C81E2B` (`hover #DC2B38`, `pressed #9F1520`), `accent-red #E0313F` (`bright #FF5C67`, `wash #381419`), `tally-red #E11D2E`
+- **Semantic Status & Meters:** `caution-amber #E5B021` (`wash #3B3014`), `meter-green #3FB978` (`dim #193124`, `amber-dim #3B3014`, `red-dim #381419`)
 - **Geometry & Type:** Radii `0 / 2 / 4 / 6 / 9 px`; spacing `2 / 4 / 6 / 8 / 12 / 16 px`; proportional UI `10.5–16 px` with system CJK fallback; monospace telemetry `11.5 px`.
 
 ### Layout & Interactions
@@ -175,7 +176,7 @@ bloodcam/
 - **Exit Evidence:** Deterministic mock-socket RTMP tests in `blood test`, plus live loopback streaming from `bc_proto.rtmp` into `bc_proto.rtmp_ingest`.
 
 ### Phase 5 — Studio Desktop UI & Windows Shell Integration
-- Build the complete matte-charcoal studio UI in `pkg/ui`: Menu Bar, 8-handle interactive Preview Canvas, Scenes/Sources/Audio Mixer/Controls docks, Status Bar, and Settings/Properties/Filters/Stats/Profiles/TikTok dialogs.
+- Build the complete red-and-black studio UI in `pkg/ui`: Menu Bar, 8-handle interactive Preview Canvas, Scenes/Sources/Audio Mixer/Controls docks, Status Bar, and Settings/Properties/Filters/Stats/Profiles/TikTok dialogs.
 - Integrate `bc_shell_*` (single-instance activation, global hotkeys + push-to-talk, system tray `REC`/`LIVE` badge, native file dialogs, DPAPI stream-key encryption).
 - **Exit Evidence:** Full interactive studio session at `900×620` and `1180×800`, headless UI tests via `ui.FakeShell`, <1% idle CPU, zero dropped frames during 60 fps recording + streaming.
 

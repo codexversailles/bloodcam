@@ -11,10 +11,21 @@ pub struct SmokeState {
 }
 
 fn draw(s: SmokeState, mut v: ui.View<SmokeMsg>) {
-    v.col("root", ui.Box { gap: 12.0 }) { mut v =>
-        v.label("BloodCam Gate A — D3D12 / DirectWrite / 日本語 / 中文")
-        v.label(if s.live { "LIVE" } else { "READY" })
-        v.button("toggle", "Toggle", SmokeMsg.ToggleLive)
+    let st_void = v.style(bloodcam.ui.style_void())
+    let st_dock = v.style(bloodcam.ui.style_dock())
+    let st_hdr = v.style(bloodcam.ui.style_dock_header())
+    let st_text = v.style(bloodcam.ui.style_text_primary())
+    let st_tally = v.style(if s.live { bloodcam.ui.style_tally_live() } else { bloodcam.ui.style_tally_standby() })
+    let st_btn = v.style(if s.live { bloodcam.ui.style_button_live() } else { bloodcam.ui.style_button_primary() })
+
+    v.col("root", ui.Box { h: .Fill, gap: 12.0, style: st_void }.with_pad_all(16.0)) { mut v =>
+        v.col("hdr", ui.Box { style: st_hdr }) { mut v =>
+            v.text("title", "BloodCam Studio — Red & Black / 日本語 / 中文", st_text)
+        }
+        v.col("dock", ui.Box { gap: 10.0, style: st_dock }) { mut v =>
+            v.text("status", if s.live { "LIVE" } else { "Standby" }, st_tally)
+            v.button_styled("toggle", if s.live { "Stop Streaming" } else { "Start Streaming" }, st_btn, SmokeMsg.ToggleLive)
+        }
     }
 }
 
@@ -26,6 +37,6 @@ fn on(mut s: SmokeState, move msg: SmokeMsg, mut _cmds: ui.Cmds<SmokeMsg>) {
 
 pub fn main() -> u8 {
     provide { ui.WindowHost } {
-        ui.app.run("BloodCam Gate A", 900.0, 620.0, SmokeState {}, draw, on)
+        ui.app.run("BloodCam", 900.0, 620.0, SmokeState {}, draw, on)
     }
 }

@@ -1,0 +1,129 @@
+namespace bloodcam.ui;
+
+pub const HEX_VOID: u32 = 0x0A0A0C;
+pub const HEX_BASE: u32 = 0x111114;
+pub const HEX_SURFACE: u32 = 0x17171B;
+pub const HEX_RAISED: u32 = 0x1F1F25;
+pub const HEX_OVERLAY: u32 = 0x282830;
+pub const HEX_SELECTED: u32 = 0x24171A;
+
+pub const HEX_HAIRLINE: u32 = 0x2A2A32;
+pub const HEX_HAIRLINE_STRONG: u32 = 0x3C3C47;
+
+pub const HEX_TEXT: u32 = 0xF4F4F6;
+pub const HEX_TEXT_SECONDARY: u32 = 0xA9ABB5;
+pub const HEX_TEXT_FAINT: u32 = 0x6F717C;
+pub const HEX_ON_FILL: u32 = 0xFFFFFF;
+
+pub const HEX_PRIMARY: u32 = 0xC81E2B;
+pub const HEX_PRIMARY_HOVER: u32 = 0xDC2B38;
+pub const HEX_PRIMARY_PRESSED: u32 = 0x9F1520;
+
+pub const HEX_ACCENT_RED: u32 = 0xE0313F;
+pub const HEX_ACCENT_RED_BRIGHT: u32 = 0xFF5C67;
+pub const HEX_ACCENT_RED_WASH: u32 = 0x381419;
+
+pub const HEX_TALLY_RED: u32 = 0xE11D2E;
+pub const HEX_CAUTION_AMBER: u32 = 0xE5B021;
+pub const HEX_CAUTION_AMBER_WASH: u32 = 0x3B3014;
+pub const HEX_METER_GREEN: u32 = 0x3FB978;
+pub const HEX_METER_GREEN_DIM: u32 = 0x193124;
+
+pub fn rgb(hex: u32) -> ui.Color {
+    ui.Color.from_rgb(hex, 1.0)
+}
+
+pub fn style_void() -> ui.Style {
+    ui.Style.plain().with_bg(rgb(HEX_VOID)).with_color(rgb(HEX_TEXT))
+}
+
+pub fn style_bar() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_BASE))
+        .with_border(1.0, rgb(HEX_HAIRLINE))
+        .with_color(rgb(HEX_TEXT_SECONDARY))
+        .with_pad_xy(8.0, 4.0)
+}
+
+pub fn style_dock() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_SURFACE))
+        .with_border(1.0, rgb(HEX_HAIRLINE))
+        .with_radius(4.0)
+        .with_color(rgb(HEX_TEXT))
+        .with_pad_all(8.0)
+}
+
+pub fn style_dock_header() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_RAISED))
+        .with_border(1.0, rgb(HEX_HAIRLINE))
+        .with_color(rgb(HEX_TEXT_SECONDARY))
+        .with_pad_xy(8.0, 4.0)
+}
+
+pub fn style_row_selected() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_SELECTED))
+        .with_border(1.0, rgb(HEX_ACCENT_RED))
+        .with_radius(2.0)
+        .with_color(rgb(HEX_TEXT))
+        .with_pad_xy(8.0, 4.0)
+}
+
+pub fn style_button_primary() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_PRIMARY))
+        .with_hover_bg(rgb(HEX_PRIMARY_HOVER))
+        .with_pressed_bg(rgb(HEX_PRIMARY_PRESSED))
+        .with_color(rgb(HEX_ON_FILL))
+        .with_radius(4.0)
+        .with_pad_xy(14.0, 8.0)
+}
+
+pub fn style_button_live() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_TALLY_RED))
+        .with_hover_bg(rgb(HEX_PRIMARY_HOVER))
+        .with_pressed_bg(rgb(HEX_PRIMARY_PRESSED))
+        .with_color(rgb(HEX_ON_FILL))
+        .with_radius(4.0)
+        .with_pad_xy(14.0, 8.0)
+}
+
+pub fn style_button_secondary() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_RAISED))
+        .with_hover_bg(rgb(HEX_OVERLAY))
+        .with_pressed_bg(rgb(HEX_BASE))
+        .with_border(1.0, rgb(HEX_HAIRLINE))
+        .with_hover_border(rgb(HEX_HAIRLINE_STRONG))
+        .with_color(rgb(HEX_TEXT))
+        .with_radius(4.0)
+        .with_pad_xy(12.0, 6.0)
+}
+
+pub fn style_tally_standby() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_RAISED))
+        .with_border(1.0, rgb(HEX_HAIRLINE))
+        .with_color(rgb(HEX_TEXT_SECONDARY))
+        .with_radius(9.0)
+        .with_pad_xy(10.0, 2.0)
+}
+
+pub fn style_tally_live() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_TALLY_RED))
+        .with_color(rgb(HEX_ON_FILL))
+        .with_radius(9.0)
+        .with_pad_xy(10.0, 2.0)
+}
+
+pub fn style_text_primary() -> ui.Style {
+    ui.Style.plain().with_color(rgb(HEX_TEXT))
+}
+
+pub fn style_text_secondary() -> ui.Style {
+    ui.Style.plain().with_color(rgb(HEX_TEXT_SECONDARY))
+}

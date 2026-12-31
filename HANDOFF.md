@@ -161,5 +161,5 @@ blood build bloodcam.main -o dist/bloodcam.exe
 
 ### Upcoming Phases
 - [ ] **Phase 4:** Implement `pkg/bc_proto/{rtmp,rtmp_ingest,tiktok}.blood` (RTMP/RTMPS over Schannel `bc_tls_*`, multistream fan-out, stream delay, local RTMP ingest, TikTok LIVE Edge CDP).
-- [ ] **Phase 5:** Build native Blood `pkg/ui` Studio UI (`src/ui/*.blood`, matte-charcoal Control Room theme, 8-handle Preview Canvas, 4 bottom docks, dialogs, 12-language layout contract tests).
+- [ ] **Phase 5:** Build native Blood `pkg/ui` Studio UI (`src/ui/*.blood`, red-and-black Control Room theme via `src/ui/theme.blood`, 8-handle Preview Canvas, 4 bottom docks, dialogs, 12-language layout contract tests).
 - [ ] **Phase 6:** Companion phone sources, headless Edge browser source, Font Browser, FFmpeg 1440p/4K upscaler, updater, and WiX v6 per-user MSI packaging.
