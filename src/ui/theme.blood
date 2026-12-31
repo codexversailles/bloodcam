@@ -127,3 +127,125 @@ pub fn style_text_primary() -> ui.Style {
 pub fn style_text_secondary() -> ui.Style {
     ui.Style.plain().with_color(rgb(HEX_TEXT_SECONDARY))
 }
+
+pub fn style_text_faint() -> ui.Style {
+    ui.Style.plain().with_color(rgb(HEX_TEXT_FAINT))
+}
+
+pub fn style_text_red() -> ui.Style {
+    ui.Style.plain().with_color(rgb(HEX_ACCENT_RED_BRIGHT))
+}
+
+pub fn style_stage() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_VOID))
+        .with_border(1.0, rgb(HEX_HAIRLINE))
+        .with_radius(4.0)
+        .with_color(rgb(HEX_TEXT))
+        .with_pad_all(12.0)
+}
+
+pub fn style_stage_canvas() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_BASE))
+        .with_border(1.0, rgb(HEX_ACCENT_RED))
+        .with_radius(2.0)
+        .with_color(rgb(HEX_TEXT))
+        .with_pad_all(10.0)
+}
+
+pub fn style_row() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_SURFACE))
+        .with_hover_bg(rgb(HEX_RAISED))
+        .with_pressed_bg(rgb(HEX_SELECTED))
+        .with_radius(2.0)
+        .with_color(rgb(HEX_TEXT))
+        .with_pad_xy(8.0, 4.0)
+}
+
+pub fn style_menu_btn() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_BASE))
+        .with_hover_bg(rgb(HEX_RAISED))
+        .with_pressed_bg(rgb(HEX_SELECTED))
+        .with_color(rgb(HEX_TEXT))
+        .with_radius(3.0)
+        .with_pad_xy(8.0, 4.0)
+}
+
+pub fn style_icon_btn() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_RAISED))
+        .with_hover_bg(rgb(HEX_OVERLAY))
+        .with_pressed_bg(rgb(HEX_SELECTED))
+        .with_border(1.0, rgb(HEX_HAIRLINE))
+        .with_color(rgb(HEX_TEXT))
+        .with_radius(3.0)
+        .with_pad_xy(7.0, 3.0)
+}
+
+pub fn style_badge_amber() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_CAUTION_AMBER_WASH))
+        .with_border(1.0, rgb(HEX_CAUTION_AMBER))
+        .with_color(rgb(HEX_CAUTION_AMBER))
+        .with_radius(9.0)
+        .with_pad_xy(10.0, 2.0)
+}
+
+pub fn style_badge_green() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_METER_GREEN_DIM))
+        .with_border(1.0, rgb(HEX_METER_GREEN))
+        .with_color(rgb(HEX_METER_GREEN))
+        .with_radius(9.0)
+        .with_pad_xy(8.0, 2.0)
+}
+
+pub fn style_meter_track() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_VOID))
+        .with_border(1.0, rgb(HEX_HAIRLINE))
+        .with_radius(2.0)
+        .with_pad_all(2.0)
+}
+
+pub fn style_meter_green() -> ui.Style {
+    ui.Style.plain().with_bg(rgb(HEX_METER_GREEN)).with_radius(1.0)
+}
+
+pub fn style_meter_amber() -> ui.Style {
+    ui.Style.plain().with_bg(rgb(HEX_CAUTION_AMBER)).with_radius(1.0)
+}
+
+pub fn style_meter_red() -> ui.Style {
+    ui.Style.plain().with_bg(rgb(HEX_TALLY_RED)).with_radius(1.0)
+}
+
+pub fn style_modal_card() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_SURFACE))
+        .with_border(1.0, rgb(HEX_ACCENT_RED))
+        .with_radius(6.0)
+        .with_color(rgb(HEX_TEXT))
+        .with_pad_all(14.0)
+}
+
+pub fn style_tab_active() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_PRIMARY))
+        .with_color(rgb(HEX_ON_FILL))
+        .with_radius(3.0)
+        .with_pad_xy(10.0, 5.0)
+}
+
+pub fn style_tab_idle() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_RAISED))
+        .with_hover_bg(rgb(HEX_OVERLAY))
+        .with_border(1.0, rgb(HEX_HAIRLINE))
+        .with_color(rgb(HEX_TEXT_SECONDARY))
+        .with_radius(3.0)
+        .with_pad_xy(10.0, 5.0)
+}

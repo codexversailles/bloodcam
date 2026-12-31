@@ -1,0 +1,589 @@
+namespace bloodcam.ui;
+
+@derive(Copy, Eq)
+pub enum SettingsTab {
+    General,
+    Output,
+    Video,
+    Audio,
+    Stream,
+    Hotkeys,
+}
+
+@derive(Copy, Eq)
+pub enum StudioModal {
+    None,
+    Settings(SettingsTab),
+    AudioFilters(u32),
+    Stats,
+    Profiles,
+    TikTok,
+}
+
+@derive(Copy, Eq)
+pub enum SourceAddKind {
+    Display,
+    Window,
+    Webcam,
+    Text,
+}
+
+@derive(Copy, Eq)
+pub enum StudioMsg {
+    ToggleRecord,
+    TogglePause,
+    ToggleStream,
+    ToggleReplay,
+    SaveReplay,
+    TakeScreenshot,
+    OpenRecordingsFolder,
+    SelectScene(u64),
+    AddScene,
+    RemoveScene,
+    SelectSource(u64),
+    AddSource(SourceAddKind),
+    RemoveSource,
+    ToggleSourceVisible(u64),
+    ToggleSourceLock(u64),
+    MoveSourceUp,
+    MoveSourceDown,
+    SetTransition(bc_core.TransitionKind),
+    ToggleMute(u32),
+    AdjustGain(u32, i32),
+    ToggleRnnoise(u32),
+    ToggleGate(u32),
+    ToggleCompressor(u32),
+    ToggleDucking(u32),
+    CycleMonitor(u32),
+    OpenModal(StudioModal),
+    CloseModal,
+    SetLanguage(bc_core.Language),
+    CycleLanguage,
+    SetCodec(bc_core.VideoCodec),
+    SetResolutionPreset(u8),
+    SetFps(u32),
+    SetQuality(bc_core.Quality),
+    AdjustStreamBitrate(i32),
+    SetStreamService(bc_core.StreamService),
+    AdjustStreamDelay(i32),
+    SetAudioTracks(u8),
+    SelectProfile(u64),
+    CreateProfile,
+    TikTokToggleAuth,
+    TikTokToggleRoom,
+    TikTokSelectCategory(u64),
+    QuitApp,
+}
+
+pub struct StudioState {
+    pub config: bc_core.Config,
+    pub lang: bc_core.Language,
+    pub profiles: bc_core.ProfileStore,
+    pub scenes: Vec<bc_core.Scene>,
+    pub active_scene: u64,
+    pub selected_source: u64,
+    pub next_item_id: u64,
+    pub transition: bc_core.TransitionKind,
+    pub is_recording: bool,
+    pub is_paused: bool,
+    pub is_streaming: bool,
+    pub replay_active: bool,
+    pub has_d3d11: bool,
+    pub displays: Vec<str>,
+    pub windows_count: u32,
+    pub meters: bc_ffi.BcAudioMeters,
+    pub modal: StudioModal,
+    pub tiktok: bc_proto.TikTokSession,
+    pub tiktok_selected_cat: u64,
+    pub status_notice: str,
+    pub rec_seconds: u64,
+    pub stream_seconds: u64,
+    pub dropped_frames: u64,
+    pub stream_kbps: u32,
+    pub active_handle: u64,
+}
+
+pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count: u32) -> StudioState {
+    let cfg = bc_core.Config {}
+    let default_profile = bc_core.capture_profile("Default", cfg)
+    let stream_profile = bc_core.capture_profile("1080p60 Stream", cfg)
+    let store = bc_core.ProfileStore {
+        profiles: [move default_profile, move stream_profile],
+    }
+
+    let disp_label = if displays.len() > 0 { displays[0].clone() } else { "Display 1 (1920x1080)".clone() }
+    let main_scene = bc_core.Scene {
+        name: "Main Scene",
+        items: [
+            bc_core.SceneItem {
+                id: 1,
+                name: move disp_label,
+                kind: bc_core.LayerKind.DisplayCapture { display_ix: 0, cursor: true },
+                visible: true,
+                locked: false,
+            },
+            bc_core.SceneItem {
+                id: 2,
+                name: "Webcam Overlay",
+                kind: bc_core.LayerKind.Webcam { device_id: "default" },
+                visible: true,
+                locked: false,
+                transform: bc_core.Transform { x: 1480.0, y: 780.0, width: 400.0, height: 260.0 },
+            },
+        ],
+    }
+    let brb_scene = bc_core.Scene {
+        name: "Be Right Back",
+        items: [
+            bc_core.SceneItem {
+                id: 3,
+                name: "BRB Banner",
+                kind: bc_core.LayerKind.Text {
+                    content: "Starting Soon — BloodCam",
+                    font_family: "Segoe UI",
+                    font_size_px: 48,
+                    color_rgba: 0xF4F4F6FF,
+                },
+                visible: true,
+                locked: false,
+            },
+        ],
+    }
+
+    let tt = bc_proto.tiktok_session_new()
+    tt.categories = [
+        bc_proto.TikTokCategory { id: "1", name: "Just Chatting", game_tag_id: "" },
+        bc_proto.TikTokCategory { id: "2", name: "Valorant", game_tag_id: "g_val" },
+        bc_proto.TikTokCategory { id: "3", name: "Counter-Strike 2", game_tag_id: "g_cs2" },
+        bc_proto.TikTokCategory { id: "4", name: "Minecraft", game_tag_id: "g_mc" },
+    ]
+
+    StudioState {
+        config: move cfg,
+        lang: bc_core.Language.En,
+        profiles: move store,
+        scenes: [move main_scene, move brb_scene],
+        active_scene: 0,
+        selected_source: 0,
+        next_item_id: 4,
+        transition: bc_core.TransitionKind.Fade,
+        is_recording: false,
+        is_paused: false,
+        is_streaming: false,
+        replay_active: false,
+        has_d3d11,
+        displays: move displays,
+        windows_count,
+        meters: bc_ffi.BcAudioMeters {
+            peak_l_db: -24.0,
+            peak_r_db: -26.0,
+            rms_l_db: -30.0,
+            rms_r_db: -31.0,
+            comp_reduction_db: 0.0,
+            gate_open: true,
+        },
+        modal: StudioModal.None,
+        tiktok: move tt,
+        tiktok_selected_cat: 0,
+        status_notice: "Ready",
+        rec_seconds: 0,
+        stream_seconds: 0,
+        dropped_frames: 0,
+        stream_kbps: 0,
+        active_handle: 0,
+    }
+}
+
+pub fn format_hms(total_secs: u64) -> str {
+    let h = total_secs / 3600
+    let m = (total_secs % 3600) / 60
+    let s = total_secs % 60
+    let hs = if h < 10 { "0${h}" } else { "${h}" }
+    let ms = if m < 10 { "0${m}" } else { "${m}" }
+    let ss = if s < 10 { "0${s}" } else { "${s}" }
+    "${hs}:${ms}:${ss}"
+}
+
+pub fn codec_label(c: bc_core.VideoCodec) -> str {
+    match c {
+        bc_core.VideoCodec.H264 => "H.264",
+        bc_core.VideoCodec.Hevc => "HEVC",
+        bc_core.VideoCodec.Av1 => "AV1",
+    }
+}
+
+pub fn resolution_label(r: bc_core.Resolution) -> str {
+    match r {
+        bc_core.Resolution.Native => "Native",
+        bc_core.Resolution.P1440 => "2560x1440",
+        bc_core.Resolution.P1080 => "1920x1080",
+        bc_core.Resolution.P936 => "1664x936",
+        bc_core.Resolution.P720 => "1280x720",
+        bc_core.Resolution.P480 => "854x480",
+        bc_core.Resolution.Custom { width, height } => "${width}x${height}",
+    }
+}
+
+pub fn quality_label(q: bc_core.Quality) -> str {
+    match q {
+        bc_core.Quality.Low => "Low",
+        bc_core.Quality.Medium => "Medium",
+        bc_core.Quality.High => "High",
+    }
+}
+
+pub fn service_label(s: bc_core.StreamService) -> str {
+    match s {
+        bc_core.StreamService.Twitch => "Twitch",
+        bc_core.StreamService.YouTube => "YouTube",
+        bc_core.StreamService.Kick => "Kick",
+        bc_core.StreamService.TikTok => "TikTok LIVE",
+        bc_core.StreamService.Custom => "Custom RTMP",
+    }
+}
+
+pub fn monitor_label(m: bc_core.MonitorMode) -> str {
+    match m {
+        bc_core.MonitorMode.Off => "Off",
+        bc_core.MonitorMode.MonitorOnly => "Monitor Only",
+        bc_core.MonitorMode.MonitorAndOutput => "Mon + Out",
+    }
+}
+
+fn next_language(l: bc_core.Language) -> bc_core.Language {
+    match l {
+        bc_core.Language.En => bc_core.Language.Es,
+        bc_core.Language.Es => bc_core.Language.De,
+        bc_core.Language.De => bc_core.Language.Fr,
+        bc_core.Language.Fr => bc_core.Language.Id,
+        bc_core.Language.Id => bc_core.Language.It,
+        bc_core.Language.It => bc_core.Language.Ja,
+        bc_core.Language.Ja => bc_core.Language.Pl,
+        bc_core.Language.Pl => bc_core.Language.PtBr,
+        bc_core.Language.PtBr => bc_core.Language.Ru,
+        bc_core.Language.Ru => bc_core.Language.ZhHans,
+        bc_core.Language.ZhHans => bc_core.Language.ZhHant,
+        bc_core.Language.ZhHant => bc_core.Language.En,
+    }
+}
+
+fn cycle_monitor_mode(m: bc_core.MonitorMode) -> bc_core.MonitorMode {
+    match m {
+        bc_core.MonitorMode.Off => bc_core.MonitorMode.MonitorOnly,
+        bc_core.MonitorMode.MonitorOnly => bc_core.MonitorMode.MonitorAndOutput,
+        bc_core.MonitorMode.MonitorAndOutput => bc_core.MonitorMode.Off,
+    }
+}
+
+fn clamp_gain_tenths(v: i32) -> i32 {
+    if v < -600 { -600 } else if v > 120 { 120 } else { v }
+}
+
+pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
+    match move msg {
+        StudioMsg.ToggleRecord => {
+            s.is_recording = !s.is_recording
+            if !s.is_recording {
+                s.is_paused = false
+                s.status_notice = "Recording saved"
+            } else {
+                s.rec_seconds = 0
+                s.status_notice = "Recording active"
+            }
+        }
+        StudioMsg.TogglePause => {
+            if s.is_recording {
+                s.is_paused = !s.is_paused
+                s.status_notice = if s.is_paused { "Recording paused" } else { "Recording resumed" }
+            }
+        }
+        StudioMsg.ToggleStream => {
+            s.is_streaming = !s.is_streaming
+            if s.is_streaming {
+                s.stream_seconds = 0
+                s.stream_kbps = s.config.stream.bitrate_kbps
+                s.status_notice = "Live stream connected"
+            } else {
+                s.stream_kbps = 0
+                s.status_notice = "Stream ended"
+            }
+        }
+        StudioMsg.ToggleReplay => {
+            s.replay_active = !s.replay_active
+            s.config.output.replay_enabled = s.replay_active
+            s.status_notice = if s.replay_active { "Replay buffer armed" } else { "Replay buffer stopped" }
+        }
+        StudioMsg.SaveReplay => {
+            if s.replay_active {
+                s.status_notice = "Saved last ${s.config.output.replay_seconds}s replay clip"
+            } else {
+                s.status_notice = "Enable Replay Buffer first"
+            }
+        }
+        StudioMsg.TakeScreenshot => {
+            s.status_notice = "Screenshot captured (PNG)"
+        }
+        StudioMsg.OpenRecordingsFolder => {
+            s.status_notice = "Opened recordings folder"
+        }
+        StudioMsg.SelectScene(idx) => {
+            if idx < s.scenes.len() {
+                s.active_scene = idx
+                s.selected_source = 0
+                s.config.active_scene = s.scenes[idx].name.clone()
+            }
+        }
+        StudioMsg.AddScene => {
+            let n = s.scenes.len() + 1
+            s.scenes.push(bc_core.Scene { name: "Scene ${n}", items: [] })
+            s.active_scene = s.scenes.len() - 1
+            s.selected_source = 0
+        }
+        StudioMsg.RemoveScene => {
+            if s.scenes.len() > 1 && s.active_scene < s.scenes.len() {
+                let kept: Vec<bc_core.Scene> = []
+                for i in 0..s.scenes.len() {
+                    if i != s.active_scene {
+                        kept.push(s.scenes[i].clone())
+                    }
+                }
+                s.scenes = move kept
+                if s.active_scene >= s.scenes.len() {
+                    s.active_scene = s.scenes.len() - 1
+                }
+                s.selected_source = 0
+            }
+        }
+        StudioMsg.SelectSource(idx) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                s.selected_source = idx
+            }
+        }
+        StudioMsg.AddSource(kind) => {
+            if s.active_scene < s.scenes.len() {
+                let id = s.next_item_id
+                s.next_item_id += 1
+                let item = match kind {
+                    SourceAddKind.Display => bc_core.SceneItem {
+                        id,
+                        name: "Display Capture ${id}",
+                        kind: bc_core.LayerKind.DisplayCapture { display_ix: 0, cursor: true },
+                    },
+                    SourceAddKind.Window => bc_core.SceneItem {
+                        id,
+                        name: "Window Capture ${id}",
+                        kind: bc_core.LayerKind.WindowCapture { title_hint: "Active Window", cursor: true },
+                    },
+                    SourceAddKind.Webcam => bc_core.SceneItem {
+                        id,
+                        name: "Webcam ${id}",
+                        kind: bc_core.LayerKind.Webcam { device_id: "default" },
+                    },
+                    SourceAddKind.Text => bc_core.SceneItem {
+                        id,
+                        name: "Text Overlay ${id}",
+                        kind: bc_core.LayerKind.Text {
+                            content: "BloodCam",
+                            font_family: "Segoe UI",
+                            font_size_px: 36,
+                            color_rgba: 0xF4F4F6FF,
+                        },
+                    },
+                }
+                s.scenes[s.active_scene].items.push(move item)
+                s.selected_source = s.scenes[s.active_scene].items.len() - 1
+            }
+        }
+        StudioMsg.RemoveSource => {
+            if s.active_scene < s.scenes.len() {
+                let count = s.scenes[s.active_scene].items.len()
+                if count > 0 && s.selected_source < count {
+                    let kept: Vec<bc_core.SceneItem> = []
+                    for i in 0..count {
+                        if i != s.selected_source {
+                            kept.push(s.scenes[s.active_scene].items[i].clone())
+                        }
+                    }
+                    s.scenes[s.active_scene].items = move kept
+                    if s.selected_source > 0 && s.selected_source >= s.scenes[s.active_scene].items.len() {
+                        s.selected_source = s.scenes[s.active_scene].items.len() - 1
+                    }
+                }
+            }
+        }
+        StudioMsg.ToggleSourceVisible(idx) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                s.scenes[s.active_scene].items[idx].visible = !s.scenes[s.active_scene].items[idx].visible
+            }
+        }
+        StudioMsg.ToggleSourceLock(idx) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                s.scenes[s.active_scene].items[idx].locked = !s.scenes[s.active_scene].items[idx].locked
+            }
+        }
+        StudioMsg.MoveSourceUp => {
+            if s.active_scene < s.scenes.len() && s.selected_source > 0 && s.selected_source < s.scenes[s.active_scene].items.len() {
+                let a = s.scenes[s.active_scene].items[s.selected_source - 1].clone()
+                let b = s.scenes[s.active_scene].items[s.selected_source].clone()
+                s.scenes[s.active_scene].items[s.selected_source - 1] = move b
+                s.scenes[s.active_scene].items[s.selected_source] = move a
+                s.selected_source -= 1
+            }
+        }
+        StudioMsg.MoveSourceDown => {
+            if s.active_scene < s.scenes.len() && s.selected_source + 1 < s.scenes[s.active_scene].items.len() {
+                let a = s.scenes[s.active_scene].items[s.selected_source].clone()
+                let b = s.scenes[s.active_scene].items[s.selected_source + 1].clone()
+                s.scenes[s.active_scene].items[s.selected_source] = move b
+                s.scenes[s.active_scene].items[s.selected_source + 1] = move a
+                s.selected_source += 1
+            }
+        }
+        StudioMsg.SetTransition(t) => {
+            s.transition = t
+        }
+        StudioMsg.ToggleMute(ch) => {
+            if ch == 0 {
+                s.config.system_audio.muted = !s.config.system_audio.muted
+            } else {
+                s.config.mic_audio.muted = !s.config.mic_audio.muted
+            }
+        }
+        StudioMsg.AdjustGain(ch, delta) => {
+            if ch == 0 {
+                s.config.system_audio.volume_tenths_db = clamp_gain_tenths(s.config.system_audio.volume_tenths_db + delta)
+            } else {
+                s.config.mic_audio.volume_tenths_db = clamp_gain_tenths(s.config.mic_audio.volume_tenths_db + delta)
+            }
+        }
+        StudioMsg.ToggleRnnoise(ch) => {
+            if ch == 0 {
+                s.config.system_audio.filters.rnnoise = !s.config.system_audio.filters.rnnoise
+            } else {
+                s.config.mic_audio.filters.rnnoise = !s.config.mic_audio.filters.rnnoise
+            }
+        }
+        StudioMsg.ToggleGate(ch) => {
+            if ch == 0 {
+                s.config.system_audio.filters.gate.enabled = !s.config.system_audio.filters.gate.enabled
+            } else {
+                s.config.mic_audio.filters.gate.enabled = !s.config.mic_audio.filters.gate.enabled
+            }
+        }
+        StudioMsg.ToggleCompressor(ch) => {
+            if ch == 0 {
+                s.config.system_audio.filters.compressor.enabled = !s.config.system_audio.filters.compressor.enabled
+            } else {
+                s.config.mic_audio.filters.compressor.enabled = !s.config.mic_audio.filters.compressor.enabled
+            }
+        }
+        StudioMsg.ToggleDucking(ch) => {
+            if ch == 0 {
+                s.config.system_audio.filters.ducking.enabled = !s.config.system_audio.filters.ducking.enabled
+            } else {
+                s.config.mic_audio.filters.ducking.enabled = !s.config.mic_audio.filters.ducking.enabled
+            }
+        }
+        StudioMsg.CycleMonitor(ch) => {
+            if ch == 0 {
+                s.config.system_audio.monitor = cycle_monitor_mode(s.config.system_audio.monitor)
+            } else {
+                s.config.mic_audio.monitor = cycle_monitor_mode(s.config.mic_audio.monitor)
+            }
+        }
+        StudioMsg.OpenModal(m) => {
+            s.modal = m
+        }
+        StudioMsg.CloseModal => {
+            s.modal = StudioModal.None
+        }
+        StudioMsg.SetLanguage(l) => {
+            s.lang = l
+            s.config.language = bc_core.language_code(l)
+        }
+        StudioMsg.CycleLanguage => {
+            let nl = next_language(s.lang)
+            s.lang = nl
+            s.config.language = bc_core.language_code(nl)
+        }
+        StudioMsg.SetCodec(c) => {
+            s.config.output.codec = c
+        }
+        StudioMsg.SetResolutionPreset(p) => {
+            s.config.output.resolution = match p {
+                0 => bc_core.Resolution.Native,
+                1 => bc_core.Resolution.P1440,
+                2 => bc_core.Resolution.P1080,
+                3 => bc_core.Resolution.P936,
+                4 => bc_core.Resolution.P720,
+                _ => bc_core.Resolution.P480,
+            }
+        }
+        StudioMsg.SetFps(fps) => {
+            s.config.output.fps = fps
+        }
+        StudioMsg.SetQuality(q) => {
+            s.config.output.quality = q
+        }
+        StudioMsg.AdjustStreamBitrate(delta) => {
+            let cur = s.config.stream.bitrate_kbps.to_i32() + delta
+            let clamped = if cur < 1500 { 1500 } else if cur > 25000 { 25000 } else { cur }
+            s.config.stream.bitrate_kbps = clamped.to_u32()
+        }
+        StudioMsg.SetStreamService(svc) => {
+            s.config.stream.primary.service = svc
+        }
+        StudioMsg.AdjustStreamDelay(delta) => {
+            let cur = s.config.stream.delay_secs.to_i32() + delta
+            let clamped = if cur < 0 { 0 } else if cur > 300 { 300 } else { cur }
+            s.config.stream.delay_secs = clamped.to_u32()
+        }
+        StudioMsg.SetAudioTracks(n) => {
+            s.config.output.audio_tracks = if n < 1 { 1 } else if n > 4 { 4 } else { n }
+        }
+        StudioMsg.SelectProfile(idx) => {
+            if idx < s.profiles.profiles.len() {
+                bc_core.apply_profile(mut s.config, s.profiles.profiles[idx])
+                s.status_notice = "Switched profile: ${s.config.active_profile}"
+            }
+        }
+        StudioMsg.CreateProfile => {
+            let n = s.profiles.profiles.len() + 1
+            let p = bc_core.capture_profile("Profile ${n}", s.config)
+            s.config.active_profile = p.name.clone()
+            s.profiles.profiles.push(move p)
+            s.status_notice = "Created profile: ${s.config.active_profile}"
+        }
+        StudioMsg.TikTokToggleAuth => {
+            if s.tiktok.state == bc_proto.TikTokAuthState.SignedOut {
+                s.tiktok.state = bc_proto.TikTokAuthState.SignedIn
+                s.tiktok.user_handle = "@bloodcam_studio"
+            } else {
+                s.tiktok.state = bc_proto.TikTokAuthState.SignedOut
+                s.tiktok.user_handle = ""
+                s.tiktok.active_room = .None
+            }
+        }
+        StudioMsg.TikTokToggleRoom => {
+            if s.tiktok.state == bc_proto.TikTokAuthState.SignedIn {
+                s.tiktok.state = bc_proto.TikTokAuthState.Live
+                s.tiktok.active_room = .Some(bc_proto.TikTokRoom {
+                    room_id: "74910022",
+                    title: "BloodCam Live Studio",
+                    rtmp_url: "rtmps://push-rtmp.tiktokcdn.com/game",
+                    stream_key: "stream-74910022",
+                    share_url: "https://www.tiktok.com/@bloodcam_studio/live",
+                })
+            } else if s.tiktok.state == bc_proto.TikTokAuthState.Live {
+                s.tiktok.state = bc_proto.TikTokAuthState.SignedIn
+                s.tiktok.active_room = .None
+            }
+        }
+        StudioMsg.TikTokSelectCategory(idx) => {
+            if idx < s.tiktok.categories.len() {
+                s.tiktok_selected_cat = idx
+            }
+        }
+        StudioMsg.QuitApp => {}
+    }
+}
