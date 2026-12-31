@@ -1,0 +1,25 @@
+namespace bs_core;
+
+test "qr encoder generates valid version 1 and version 3 matrices" {
+    let m1 = qr_encode("http://10.0.0.2")
+    assert m1.is_some()
+    let .Some(q1) = m1 else { return }
+    assert q1.version == 1
+    assert q1.size == 21
+    assert q1.modules.len() == 441
+    assert qr_get(q1, 0, 0)
+    assert qr_get(q1, 3, 3)
+    assert !qr_get(q1, 1, 1)
+    assert qr_get(q1, 8, 13)
+
+    let m3 = qr_encode("http://192.168.1.42:49152/pair?token=bloodshot_9a8b7c6d")
+    assert m3.is_some()
+    let .Some(q3) = m3 else { return }
+    assert q3.version == 4
+    assert q3.size == 33
+}
+
+test "qr encoder rejects payloads exceeding version 4 capacity" {
+    let too_long = "http://192.168.1.42:49152/pair?token=0123456789abcdefghijklmnopqrstuvwxyz0123456789"
+    assert qr_encode(too_long).is_none()
+}

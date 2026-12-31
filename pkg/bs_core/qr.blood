@@ -1,0 +1,258 @@
+namespace bs_core;
+
+@derive(Eq)
+pub struct QrMatrix {
+    pub version: u8,
+    pub size: u32,
+    pub modules: Vec<bool>,
+}
+
+pub fn qr_get(m: QrMatrix, x: u32, y: u32) -> bool {
+    if x >= m.size || y >= m.size {
+        return false
+    }
+    m.modules[(y * m.size + x).to_u64()]
+}
+
+fn gf_mul(a_in: u8, b_in: u8) -> u8 {
+    let a = a_in
+    let b = b_in
+    let p: u8 = 0
+    for _ in 0..8 {
+        if (b & 1) != 0 {
+            p = p ^ a
+        }
+        let hi = (a & 0x80) != 0
+        a = a << 1
+        if hi {
+            a = a ^ 0x1D
+        }
+        b = b >> 1
+    }
+    p
+}
+
+fn gf_pow2(exp: u32) -> u8 {
+    let v: u8 = 1
+    for _ in 0..exp {
+        v = gf_mul(v, 2)
+    }
+    v
+}
+
+fn rs_generator(degree: u32) -> Vec<u8> {
+    let poly: Vec<u8> = [1]
+    for i in 0..degree {
+        let factor = gf_pow2(i)
+        let next = Vec.filled<u8>(poly.len() + 1, 0)
+        for j in 0..poly.len() {
+            next[j] = next[j] ^ poly[j]
+            next[j + 1] = next[j + 1] ^ gf_mul(poly[j], factor)
+        }
+        poly = move next
+    }
+    poly
+}
+
+fn rs_remainder(data: [u8], ec_len: u32) -> Vec<u8> {
+    let gen = rs_generator(ec_len)
+    let rem = Vec.filled<u8>(ec_len.to_u64(), 0)
+    for i in 0..data.len() {
+        let factor = data[i] ^ rem[0]
+        for j in 0..(ec_len.to_u64() - 1) {
+            rem[j] = rem[j + 1]
+        }
+        rem[ec_len.to_u64() - 1] = 0
+        for j in 0..ec_len.to_u64() {
+            rem[j] = rem[j] ^ gf_mul(gen[j + 1], factor)
+        }
+    }
+    rem
+}
+
+fn select_version(byte_len: u64) -> Option<(u8, u32, u32)> {
+    if byte_len <= 17 {
+        .Some((1, 19, 7))
+    } else if byte_len <= 32 {
+        .Some((2, 34, 10))
+    } else if byte_len <= 53 {
+        .Some((3, 55, 15))
+    } else if byte_len <= 78 {
+        .Some((4, 80, 20))
+    } else {
+        .None
+    }
+}
+
+fn push_bits(mut bits: Vec<bool>, val: u32, count: u32) {
+    for i in 0..count {
+        let shift = count - 1 - i
+        bits.push(((val >> shift) & 1) != 0)
+    }
+}
+
+fn set_fn_module(mut mods: Vec<bool>, mut is_fn: Vec<bool>, size: u32, x: u32, y: u32, dark: bool) {
+    let idx = (y * size + x).to_u64()
+    mods[idx] = dark
+    is_fn[idx] = true
+}
+
+fn draw_finder(mut mods: Vec<bool>, mut is_fn: Vec<bool>, size: u32, ox: i32, oy: i32) {
+    for uy in 0..=8 {
+        let dy = uy.to_i32() - 1
+        for ux in 0..=8 {
+            let dx = ux.to_i32() - 1
+            let x = ox + dx
+            let y = oy + dy
+            if x >= 0 && y >= 0 && x < size.to_i32() && y < size.to_i32() {
+                let in_outer = dx >= 0 && dx <= 6 && dy >= 0 && dy <= 6
+                let on_border = dx == 0 || dx == 6 || dy == 0 || dy == 6
+                let in_inner = dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4
+                let dark = in_outer && (on_border || in_inner)
+                set_fn_module(mut mods, mut is_fn, size, x.to_u32(), y.to_u32(), dark)
+            }
+        }
+    }
+}
+
+fn draw_alignment(mut mods: Vec<bool>, mut is_fn: Vec<bool>, size: u32, cx: u32, cy: u32) {
+    for uy in 0..=4 {
+        let dy = uy.to_i32() - 2
+        for ux in 0..=4 {
+            let dx = ux.to_i32() - 2
+            let x = (cx.to_i32() + dx).to_u32()
+            let y = (cy.to_i32() + dy).to_u32()
+            let dark = dx == -2 || dx == 2 || dy == -2 || dy == 2 || (dx == 0 && dy == 0)
+            set_fn_module(mut mods, mut is_fn, size, x, y, dark)
+        }
+    }
+}
+
+pub fn qr_encode(data: str) -> Option<QrMatrix> {
+    let raw = std.bytes.of_str(data)
+    let .Some((ver, data_cw, ec_cw)) = select_version(raw.len()) else {
+        return .None
+    }
+
+    let bits: Vec<bool> = []
+    push_bits(mut bits, 4, 4)
+    push_bits(mut bits, raw.len().to_u32(), 8)
+    for i in 0..raw.len() {
+        push_bits(mut bits, raw[i].to_u32(), 8)
+    }
+
+    let cap_bits = data_cw.to_u64() * 8
+    let term = if cap_bits - bits.len() < 4 { cap_bits - bits.len() } else { 4 }
+    for _ in 0..term {
+        bits.push(false)
+    }
+    while bits.len() % 8 != 0 {
+        bits.push(false)
+    }
+
+    let codewords: Vec<u8> = []
+    let cw_i: u64 = 0
+    while cw_i < bits.len() {
+        let b: u8 = 0
+        for k in 0..8 {
+            b = (b << 1) | (if bits[cw_i + k] { 1 } else { 0 })
+        }
+        codewords.push(b)
+        cw_i += 8
+    }
+
+    let pad_toggle = true
+    while codewords.len() < data_cw.to_u64() {
+        codewords.push(if pad_toggle { 0xEC } else { 0x11 })
+        pad_toggle = !pad_toggle
+    }
+
+    let ec = rs_remainder(codewords.view_of(), ec_cw)
+    for i in 0..ec.len() {
+        codewords.push(ec[i])
+    }
+
+    let size: u32 = 17 + ver.to_u32() * 4
+    let total = (size * size).to_u64()
+    let mods = Vec.filled<bool>(total, false)
+    let is_fn = Vec.filled<bool>(total, false)
+
+    draw_finder(mut mods, mut is_fn, size, 0, 0)
+    draw_finder(mut mods, mut is_fn, size, (size - 7).to_i32(), 0)
+    draw_finder(mut mods, mut is_fn, size, 0, (size - 7).to_i32())
+
+    for i in 8..(size - 8) {
+        let dark = (i % 2) == 0
+        set_fn_module(mut mods, mut is_fn, size, i, 6, dark)
+        set_fn_module(mut mods, mut is_fn, size, 6, i, dark)
+    }
+
+    if ver >= 2 {
+        let align_pos: u32 = match ver {
+            2 => 18,
+            3 => 22,
+            _ => 26,
+        }
+        draw_alignment(mut mods, mut is_fn, size, align_pos, align_pos)
+    }
+
+    set_fn_module(mut mods, mut is_fn, size, 8, size - 8, true)
+
+    let fmt: u32 = 0x77C4
+    for i in 0..6 {
+        let iu = i.to_u32()
+        let bit = ((fmt >> iu) & 1) != 0
+        set_fn_module(mut mods, mut is_fn, size, 8, iu, bit)
+    }
+    set_fn_module(mut mods, mut is_fn, size, 8, 7, ((fmt >> 6) & 1) != 0)
+    set_fn_module(mut mods, mut is_fn, size, 8, 8, ((fmt >> 7) & 1) != 0)
+    set_fn_module(mut mods, mut is_fn, size, 7, 8, ((fmt >> 8) & 1) != 0)
+    for i in 9..15 {
+        let iu = i.to_u32()
+        let bit = ((fmt >> iu) & 1) != 0
+        set_fn_module(mut mods, mut is_fn, size, 14 - iu, 8, bit)
+    }
+    for i in 0..8 {
+        let iu = i.to_u32()
+        let bit = ((fmt >> iu) & 1) != 0
+        set_fn_module(mut mods, mut is_fn, size, size - 1 - iu, 8, bit)
+    }
+    for i in 8..15 {
+        let iu = i.to_u32()
+        let bit = ((fmt >> iu) & 1) != 0
+        set_fn_module(mut mods, mut is_fn, size, 8, size - 15 + iu, bit)
+    }
+
+    let bit_idx: u64 = 0
+    let total_bits = codewords.len() * 8
+    let right = size.to_i32() - 1
+    let upward = true
+    while right >= 1 {
+        if right == 6 {
+            right -= 1
+        }
+        for step in 0..size {
+            let y = if upward { size - 1 - step } else { step }
+            for dx in 0..2 {
+                let x = (right - dx.to_i32()).to_u32()
+                let idx = (y * size + x).to_u64()
+                if !is_fn[idx] {
+                    let raw_bit = if bit_idx < total_bits {
+                        let cw = codewords[bit_idx / 8]
+                        let sh = 7 - (bit_idx % 8).to_u8()
+                        ((cw >> sh) & 1) != 0
+                    } else {
+                        false
+                    }
+                    bit_idx += 1
+                    let mask = ((x + y) % 2) == 0
+                    mods[idx] = raw_bit != mask
+                }
+            }
+        }
+        upward = !upward
+        right -= 2
+    }
+
+    .Some(QrMatrix { version: ver, size: size, modules: move mods })
+}
