@@ -2,6 +2,7 @@ namespace bloodcam.ui;
 
 pub fn draw_studio(s: StudioState, mut v: ui.View<StudioMsg>) {
     let st_void = v.style(style_void())
+    let st_scrim = v.style(style_scrim())
 
     v.stack("studio_stack", ui.Box { h: .Fill, style: st_void }) { mut v =>
         v.col("studio_root", ui.Box { h: .Fill, gap: 4.0 }) { mut v =>
@@ -11,7 +12,7 @@ pub fn draw_studio(s: StudioState, mut v: ui.View<StudioMsg>) {
             draw_status_bar(s, mut v)
         }
         if s.modal != StudioModal.None {
-            v.col("modal_backdrop", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.col("modal_backdrop", ui.Box { h: .Fill, align: .Center, justify: .Center, style: st_scrim }) { mut v =>
                 draw_active_modal(s, mut v)
             }
         }
@@ -26,11 +27,37 @@ pub fn on_studio(mut s: StudioState, move msg: StudioMsg, mut cmds: ui.Cmds<Stud
     }
 }
 
-pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u32) -> u8 needs { ui.WindowHost, bc_ffi.BcNative } {
-    let state = studio_state_new(has_d3d11, move displays, windows_count)
-    let _ = bc_ffi.BcNative.query_telemetry(mut state.telemetry)
+fn codec_to_u32(c: bc_core.VideoCodec) -> u32 {
+    match c {
+        bc_core.VideoCodec.H264 => 0,
+        bc_core.VideoCodec.Hevc => 1,
+        bc_core.VideoCodec.Av1 => 2,
+    }
+}
 
-    let session_cfg = bc_ffi.BcSessionConfig {
+fn target_rec_size(r: bc_core.Resolution) -> (u32, u32) {
+    match r {
+        bc_core.Resolution.P1440 => (2560, 1440),
+        bc_core.Resolution.P1080 => (1920, 1080),
+        bc_core.Resolution.P936 => (1664, 936),
+        bc_core.Resolution.P720 => (1280, 720),
+        bc_core.Resolution.P480 => (854, 480),
+        bc_core.Resolution.Custom { width, height } => (bc_core.even_floor(width), bc_core.even_floor(height)),
+        bc_core.Resolution.Native => (1920, 1080),
+    }
+}
+
+fn stop_native_session(mut s: StudioState) needs { bc_ffi.BcNative } {
+    if s.active_handle != 0 {
+        let _ = bc_ffi.BcNative.session_stop(s.active_handle)
+        let _ = bc_ffi.BcNative.session_destroy(s.active_handle)
+        s.active_handle = 0
+    }
+}
+
+fn start_preview_session(mut s: StudioState) needs { bc_ffi.BcNative } {
+    stop_native_session(mut s)
+    let cfg = bc_ffi.BcSessionConfig {
         display_index: 0,
         fps: 30,
         out_width: 768,
@@ -47,21 +74,44 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
         preview_only: true,
     }
     let handle: u64 = 0
-    if bc_ffi.BcNative.session_start(session_cfg, mut handle) == 0 {
-        state.active_handle = handle
+    if bc_ffi.BcNative.session_start(cfg, mut handle) == 0 {
+        s.active_handle = handle
+        s.preview_seq = 0
     }
-    defer {
-        if state.active_handle != 0 {
-            let _ = bc_ffi.BcNative.session_stop(state.active_handle)
-            let _ = bc_ffi.BcNative.session_destroy(state.active_handle)
-            state.active_handle = 0
-        }
+}
+
+pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u32) -> u8 needs { ui.WindowHost, bc_ffi.BcNative, std.sys.Fs, std.sys.Clock } {
+    let state = studio_state_new(has_d3d11, move displays, windows_count)
+    let _ = bc_ffi.BcNative.query_telemetry(mut state.telemetry)
+    try {
+        std.sys.Fs.make_dir_all(state.recordings_dir)?
+    } catch {
+        std.sys.IoError { .. } => {}
     }
 
-    let preview_buf = Vec.with_capacity<u8>(1_350_000)
-    for _ in 0..1_350_000 {
+    start_preview_session(mut state)
+    defer {
+        stop_native_session(mut state)
+    }
+
+    let preview_buf = Vec.with_capacity<u8>(3_700_000)
+    for _ in 0..3_700_000 {
         preview_buf.push(0)
     }
+    let pkt_buf = Vec.with_capacity<u8>(1_048_576)
+    for _ in 0..1_048_576 {
+        pkt_buf.push(0)
+    }
+    let cfg_buf = Vec.with_capacity<u8>(512)
+    for _ in 0..512 {
+        cfg_buf.push(0)
+    }
+
+    let router = bc_proto.router_new(bc_proto.Mp4Config {})
+    let vcfg_set = false
+    let last_v_dts: u64 = 0
+    let last_a_dts: u64 = 0
+    let is_rec_session = false
 
     let r = ui.app.Runner.open<ui.app.Main, StudioMsg>()
     defer r.close()
@@ -78,12 +128,163 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             let open_dir = msg == StudioMsg.OpenRecordingsFolder
             on_studio(mut s, move msg, mut cmds)
             if open_dir {
-                let p = std.bytes.of_str(".")
+                let p = std.bytes.of_str(s.recordings_dir)
                 let _ = bc_ffi.BcNative.shell_open_folder(p.view_of(), p.len().to_u32())
             }
         },
     ) {
-        if state.tick_count % 24 == 0 {
+        if state.pending_rec_toggle {
+            state.pending_rec_toggle = false
+            if state.is_recording {
+                stop_native_session(mut state)
+                let (rw, rh) = target_rec_size(state.config.output.resolution)
+                let fps = state.config.output.fps
+                let br = bc_core.quality_bitrate(state.config.output.quality, rw, rh, fps)
+                let rec_cfg = bc_ffi.BcSessionConfig {
+                    display_index: 0,
+                    fps: fps,
+                    out_width: rw,
+                    out_height: rh,
+                    crop_x: 0,
+                    crop_y: 0,
+                    crop_w: 0,
+                    crop_h: 0,
+                    codec: codec_to_u32(state.config.output.codec),
+                    bitrate_bps: br,
+                    audio_tracks: state.config.output.audio_tracks.to_u32(),
+                    preview_fps: 20,
+                    webcam_overlay: false,
+                    preview_only: false,
+                }
+                let h: u64 = 0
+                if bc_ffi.BcNative.session_start(rec_cfg, mut h) == 0 {
+                    state.active_handle = h
+                    state.preview_seq = 0
+                    is_rec_session = true
+                    vcfg_set = false
+                    last_v_dts = 0
+                    last_a_dts = 0
+                    let ts = r.now_ns() / 1_000_000
+                    let out_path = "${state.recordings_dir}/bloodcam-${ts}.mp4"
+                    router = bc_proto.router_new(bc_proto.Mp4Config {
+                        codec: state.config.output.codec,
+                        width: rw,
+                        height: rh,
+                        audio_tracks: state.config.output.audio_tracks,
+                    })
+                    bc_proto.router_start_file(mut router, out_path.clone())
+                    state.last_saved_file = out_path.clone()
+                    state.status_notice = "Recording -> ${out_path}"
+                } else {
+                    state.is_recording = false
+                    state.status_notice = "Failed to start encoder"
+                    start_preview_session(mut state)
+                }
+            } else if is_rec_session {
+                let h = state.active_handle
+                if h != 0 {
+                    let _ = bc_ffi.BcNative.session_stop(h)
+                    let hdr = bc_ffi.BcPacketHeader { track_id: 0, dts: 0, duration: 0, payload_len: 0, keyframe: false }
+                    let pcap = pkt_buf.len().to_u32()
+                    while bc_ffi.BcNative.session_pop_packet(h, mut hdr, mut pkt_buf.items.slice_mut(0, pcap.to_u64()), pcap) == 0 {
+                        let plen = hdr.payload_len.to_u64()
+                        let data: Vec<u8> = []
+                        for k in 0..plen {
+                            data.push(pkt_buf[k])
+                        }
+                        bc_proto.router_push_sample(mut router, bc_proto.MediaSample {
+                            track_id: hdr.track_id,
+                            dts: hdr.dts,
+                            duration: hdr.duration,
+                            keyframe: hdr.keyframe,
+                            data: move data,
+                        })
+                    }
+                    let _ = bc_ffi.BcNative.session_destroy(h)
+                    state.active_handle = 0
+                }
+                is_rec_session = false
+                try {
+                    let saved = bc_proto.router_finish_file(mut router)?
+                    match saved {
+                        .Some(bytes) => {
+                            let kb = bytes / 1024
+                            state.status_notice = "Saved ${state.last_saved_file} (${kb} KB)"
+                        }
+                        .None => state.status_notice = "Recording stopped",
+                    }
+                } catch {
+                    std.sys.IoError { .. } => state.status_notice = "Failed to write MP4 file",
+                }
+                start_preview_session(mut state)
+            }
+        }
+
+        if state.pending_pause_toggle && is_rec_session {
+            state.pending_pause_toggle = false
+            bc_proto.router_set_paused(mut router, state.is_paused, last_v_dts, last_a_dts)
+        }
+
+        if is_rec_session && state.active_handle != 0 {
+            let h = state.active_handle
+            if !vcfg_set {
+                let ccap = cfg_buf.len().to_u32()
+                let clen = bc_ffi.BcNative.session_copy_video_config(h, mut cfg_buf.items.slice_mut(0, ccap.to_u64()), ccap)
+                if clen > 0 {
+                    let vc: Vec<u8> = []
+                    for k in 0..clen.to_u64() {
+                        vc.push(cfg_buf[k])
+                    }
+                    router.muxer.config.video_config = vc.clone()
+                    router.replay_cfg.video_config = move vc
+                    vcfg_set = true
+                }
+            }
+            let hdr = bc_ffi.BcPacketHeader { track_id: 0, dts: 0, duration: 0, payload_len: 0, keyframe: false }
+            let pcap = pkt_buf.len().to_u32()
+            for _ in 0..32 {
+                if bc_ffi.BcNative.session_pop_packet(h, mut hdr, mut pkt_buf.items.slice_mut(0, pcap.to_u64()), pcap) != 0 {
+                    break
+                }
+                if hdr.track_id == 1 {
+                    last_v_dts = hdr.dts
+                } else {
+                    last_a_dts = hdr.dts
+                }
+                let plen = hdr.payload_len.to_u64()
+                let data: Vec<u8> = []
+                for k in 0..plen {
+                    data.push(pkt_buf[k])
+                }
+                bc_proto.router_push_sample(mut router, bc_proto.MediaSample {
+                    track_id: hdr.track_id,
+                    dts: hdr.dts,
+                    duration: hdr.duration,
+                    keyframe: hdr.keyframe,
+                    data: move data,
+                })
+            }
+        }
+
+        if state.pending_screenshot && state.active_handle != 0 {
+            state.pending_screenshot = false
+            let info = bc_ffi.BcFrameInfo { width: 0, height: 0, byte_len: 0, seq: 0 }
+            let cap = preview_buf.len().to_u32()
+            if bc_ffi.BcNative.session_copy_snapshot(state.active_handle, mut info, mut preview_buf.items.slice_mut(0, cap.to_u64()), cap) == 0 && info.width > 0 && info.height > 0 {
+                let blen = info.byte_len.to_u64()
+                let ts = r.now_ns() / 1_000_000
+                let shot_path = "${state.recordings_dir}/shot-${ts}.png"
+                try {
+                    bc_proto.write_screenshot_png(shot_path, info.width, info.height, preview_buf.view_of()[0..blen])?
+                    state.status_notice = "Saved ${shot_path}"
+                } catch {
+                    std.sys.IoError { .. } => state.status_notice = "Screenshot write failed",
+                    image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => state.status_notice = "Screenshot encode failed",
+                }
+            }
+        }
+
+        if state.tick_count % 30 == 0 {
             let _ = bc_ffi.BcNative.query_telemetry(mut state.telemetry)
         }
         if state.preview_enabled && state.active_handle != 0 {
@@ -103,18 +304,26 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                 let blen = info.byte_len.to_u64()
                 let pw = info.width.to_u64()
                 let ph = info.height.to_u64()
+                let order = if is_rec_session { ui.PixelOrder.Rgba8 } else { ui.PixelOrder.Bgra8 }
                 let _ = r.with_window(ui.app.MAIN) { mut w =>
                     let _ = w.upload_external(
                         ui.ExternalSlot { raw: PREVIEW_SLOT },
                         preview_buf.view_of()[0..blen],
                         pw,
                         ph,
-                        ui.PixelOrder.Bgra8,
+                        order,
                     )
                 }
                 r.invalidate(ui.app.MAIN)
             }
-            let _ = bc_ffi.BcNative.session_audio_meters(state.active_handle, mut state.meters)
+            if is_rec_session {
+                let _ = bc_ffi.BcNative.session_audio_meters(state.active_handle, mut state.meters)
+            } else {
+                state.meters.peak_l_db = -60.0
+                state.meters.peak_r_db = -60.0
+                state.meters.rms_l_db = -60.0
+                state.meters.rms_r_db = -60.0
+            }
         }
     }
     0

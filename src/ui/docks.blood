@@ -327,7 +327,7 @@ fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32
     } else {
         let g = (ch.volume_tenths_db + 600).to_f32() / 720.0
         let c = if g < 0.0 { 0.0 } else if g > 1.0 { 1.0 } else { g }
-        (c * 12.0).to_u64()
+        (c * 24.0).to_u64()
     }
 
     v.col(key, ui.Box { gap: 4.0 }) { mut v =>
@@ -356,15 +356,15 @@ fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32
 
         v.row("${key}_ctl", ui.Box { gap: 6.0, align: .Center }) { mut v =>
             v.row("${key}_bar", ui.Box { w: .Fill, gap: 0.0, align: .Center }) { mut v =>
-                for i in 0..12 {
-                    let target_db = -600 + ((i + 1).to_i32() * 60)
+                for i in 0..24 {
+                    let target_db = -600 + ((i + 1).to_i32() * 30)
                     let is_fill = i < active_seg
-                    v.row("${key}_s_${i}", ui.Box { w: .Fill, h: .Fixed(14.0), align: .Center }) { mut v =>
+                    v.row("${key}_s_${i}", ui.Box { w: .Fill, h: .Fixed(16.0), align: .Center }) { mut v =>
                         v.on_click(StudioMsg.SetGainTenths(ch_idx, target_db))
                         v.rect("${key}_sb_${i}", ui.Box { w: .Fill, h: .Fixed(4.0), style: if is_fill { st_fill } else { st_rest } })
                     }
-                    if i + 1 == active_seg || (active_seg == 0 && i == 0) {
-                        v.rect("${key}_th", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: st_thumb })
+                    if (active_seg > 0 && i + 1 == active_seg) || (active_seg == 0 && i == 0) {
+                        v.rect("${key}_th", ui.Box { w: .Fixed(12.0), h: .Fixed(12.0), style: st_thumb })
                     }
                 }
             }
@@ -495,11 +495,14 @@ pub fn draw_status_bar(s: StudioState, mut v: ui.View<StudioMsg>) {
     let cpu_str = format_cpu_pct(s.telemetry.cpu_tenths_pct)
     let disk_st = if s.telemetry.disk_free_mb > 0 && s.telemetry.disk_free_mb < 10240 { st_amb } else { st_sec }
 
-    v.row("statusbar", ui.Box { justify: .End, align: .Center, gap: 10.0, style: st_bar }) { mut v =>
-        v.text("sb_disk", "Disk: ${disk_str}", disk_st)
-        v.text("sb_sep1", "·", st_sec)
-        v.text("sb_cpu", "CPU  ${cpu_str}", st_sec)
-        v.text("sb_sep2", "·", st_sec)
-        v.text("sb_clock", "● ${clock_t}", dot_style)
+    v.row("statusbar", ui.Box { justify: .SpaceBetween, align: .Center, style: st_bar }) { mut v =>
+        v.text("sb_notice", s.status_notice, st_sec)
+        v.row("sb_right", ui.Box { w: .Hug, align: .Center, gap: 10.0 }) { mut v =>
+            v.text("sb_disk", "Disk: ${disk_str}", disk_st)
+            v.text("sb_sep1", "·", st_sec)
+            v.text("sb_cpu", "CPU  ${cpu_str}", st_sec)
+            v.text("sb_sep2", "·", st_sec)
+            v.text("sb_clock", "● ${clock_t}", dot_style)
+        }
     }
 }

@@ -117,6 +117,11 @@ pub struct StudioState {
     pub dropped_frames: u64,
     pub stream_kbps: u32,
     pub active_handle: u64,
+    pub recordings_dir: str,
+    pub last_saved_file: str,
+    pub pending_rec_toggle: bool,
+    pub pending_pause_toggle: bool,
+    pub pending_screenshot: bool,
     pub preview_enabled: bool,
     pub preview_ready: bool,
     pub preview_seq: u64,
@@ -195,6 +200,11 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         dropped_frames: 0,
         stream_kbps: 0,
         active_handle: 0,
+        recordings_dir: "recordings",
+        last_saved_file: "",
+        pending_rec_toggle: false,
+        pending_pause_toggle: false,
+        pending_screenshot: false,
         preview_enabled: true,
         preview_ready: false,
         preview_seq: 0,
@@ -248,9 +258,21 @@ pub fn service_label(s: bc_core.StreamService) -> str {
     match s {
         bc_core.StreamService.Twitch => "Twitch",
         bc_core.StreamService.YouTube => "YouTube",
+        bc_core.StreamService.Facebook => "Facebook Live",
         bc_core.StreamService.Kick => "Kick",
         bc_core.StreamService.TikTok => "TikTok LIVE",
         bc_core.StreamService.Custom => "Custom RTMP",
+    }
+}
+
+pub fn service_default_url(s: bc_core.StreamService) -> str {
+    match s {
+        bc_core.StreamService.Twitch => "rtmps://live.twitch.tv/app",
+        bc_core.StreamService.YouTube => "rtmps://a.rtmps.youtube.com/live2",
+        bc_core.StreamService.Facebook => "rtmps://live-api-s.facebook.com:443/rtmp/",
+        bc_core.StreamService.Kick => "rtmps://fa723fc1b171.global-contribute.live-video.net/app",
+        bc_core.StreamService.TikTok => "rtmps://push-rtmp.tiktokcdn.com/game",
+        bc_core.StreamService.Custom => "rtmp://127.0.0.1:1935/live",
     }
 }
 
@@ -294,17 +316,19 @@ fn clamp_gain_tenths(v: i32) -> i32 {
 pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
     match move msg {
         StudioMsg.ToggleRecord => {
+            s.pending_rec_toggle = true
             s.is_recording = !s.is_recording
             if !s.is_recording {
                 s.is_paused = false
-                s.status_notice = "Recording saved"
+                s.status_notice = "Finalizing MP4..."
             } else {
                 s.rec_seconds = 0
-                s.status_notice = "Recording active"
+                s.status_notice = "Recording..."
             }
         }
         StudioMsg.TogglePause => {
             if s.is_recording {
+                s.pending_pause_toggle = true
                 s.is_paused = !s.is_paused
                 s.status_notice = if s.is_paused { "Recording paused" } else { "Recording resumed" }
             }
@@ -333,7 +357,9 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             }
         }
         StudioMsg.TakeScreenshot => {
-            s.status_notice = "Screenshot captured (PNG)"
+            s.open_menu = TopMenu.None
+            s.pending_screenshot = true
+            s.status_notice = "Saving PNG screenshot..."
         }
         StudioMsg.OpenRecordingsFolder => {
             s.status_notice = "Opened recordings folder"
@@ -586,6 +612,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         }
         StudioMsg.SetStreamService(svc) => {
             s.config.stream.primary.service = svc
+            s.config.stream.primary.url = service_default_url(svc)
         }
         StudioMsg.AdjustStreamDelay(delta) => {
             let cur = s.config.stream.delay_secs.to_i32() + delta
