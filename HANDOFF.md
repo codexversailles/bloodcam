@@ -151,5 +151,15 @@ blood build bloodshot.main -o dist/bloodshot.exe
 - [x] **Phase 2.2 (`replay.blood`, `outputs.blood`, `overlay.blood`):** Implemented keyframe-aligned circular replay buffer (`ReplayRing`), pause/resume timestamp-shifting + keyframe-gated `OutputRouter`, and pure Blood PNG/JPEG/WebP/BMP overlay decoding + PNG screenshot encoding via Blood's first-party `image` package.
 - [x] **Verification:** `blood check` (`ok: check`) and `blood test pkg/bs_proto` (**5/5 passed**, including `std.sys.MemFs` crash-cut recovery, `std.Tape` arbitrary byte-truncation property tests, pause/replay router, and PNG round-trip).
 
+### Phase 3 — `bs_native` Media Engine, `bs_ffi` & `--selftest` CLI — Complete
+- [x] **Phase 3.1 (`native/src/{os,capture,compositor}.rs`):** Implemented Windows DPAPI secret encryption (`bs_dpapi_*`), Schannel TLS client streams (`bs_tls_*`), single-instance named mutex (`bs_shell_single_instance`), Win32 display/window enumeration & screen capture, D3D11 hardware probe, bilinear scaling, RGBA overlay compositing, and BT.709 RGBA→NV12 conversion.
+- [x] **Phase 3.2 (`native/src/{mf,audio,lib}.rs`):** Implemented Media Foundation H.264/HEVC/AV1 video encoders (`MFT_OUTPUT_STREAM_PROVIDES_SAMPLES` + Annex-B → AVCC + SPS/PPS `avcC` extraction), 1–4 track Media Foundation AAC encoders, WASAPI availability probe, and real-time stereo DSP (`nnnoiseless` RNNoise, Noise Gate, Compressor, peak/RMS meters) behind generation-safe opaque handles and pull queues.
+- [x] **Phase 3.3 (`pkg/bs_ffi/{package,native}.blood`, `src/main.blood`):** Linked `d3d11`, `dxgi`, `mfplat`, and `mfuuid`, bound the full Phase 3 `BsNative` C-ABI surface, and wired the headless `--selftest` CLI (`seconds`, `out.mp4`, `pause`, `720`, `replay`, `preview[=N]`, `shot`, `region`, `webcam`, `tracks=1..4`, `codec=h264|hevc|av1`).
+- [x] **Verification:**
+  - `cargo test --manifest-path native/Cargo.toml`: **5/5 passed** (ABI layouts, DPAPI round-trip, RNNoise/Gate/Compressor DSP, Annex-B NAL splitter, live Media Foundation H.264 encode + SPS/PPS extraction).
+  - Live `.\dist\bloodshot.exe --selftest 3 dist/selftest.mp4 pause replay preview=10 shot tracks=2`: exited `0`, produced `dist/selftest.mp4` (`281,893 bytes`, 22 video frames, 68 audio frames, 3 tracks: 1 video + 2 AAC), `dist/selftest-replay.mp4` (`618,616 bytes`), `dist/selftest-shot.png` (`1280×720`, `265,926 bytes`), and 24 preview frames.
+
 ### Upcoming Phases
-- [ ] **Phase 3:** Implement `native/src/{os,capture,compositor,mf,audio}.rs`, `pkg/bs_ffi/native.blood`, and `src/main.blood --selftest` hardware recording CLI.
+- [ ] **Phase 4:** Implement `pkg/bs_proto/{rtmp,rtmp_ingest,tiktok}.blood` (RTMP/RTMPS over Schannel `bs_tls_*`, multistream fan-out, stream delay, local RTMP ingest, TikTok LIVE Edge CDP).
+- [ ] **Phase 5:** Build native Blood `pkg/ui` Studio UI (`src/ui/*.blood`, matte-charcoal Control Room theme, 8-handle Preview Canvas, 4 bottom docks, dialogs, 12-language layout contract tests).
+- [ ] **Phase 6:** Companion phone sources, headless Edge browser source, Font Browser, FFmpeg 1440p/4K upscaler, updater, and WiX v6 per-user MSI packaging.
