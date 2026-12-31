@@ -1,12 +1,12 @@
 namespace bs_core;
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, std.Json)
 pub struct CanvasSize {
     pub width: u32,
     pub height: u32,
 }
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, std.Json)
 pub struct Region {
     pub x: u32,
     pub y: u32,
@@ -14,9 +14,432 @@ pub struct Region {
     pub height: u32,
 }
 
+@derive(Copy, Eq, std.Json)
+pub enum CanvasMode {
+    Landscape,
+    Vertical,
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum VerticalLayout {
+    Centered,
+    TopBottom,
+    FillCrop,
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum TransitionKind {
+    Cut,
+    Fade,
+    Slide,
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum Fit {
+    Contain,
+    Cover,
+    Stretch,
+    Manual,
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum MotionBlurMode {
+    Off,
+    Temporal,
+    Directional,
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum MotionPreset {
+    Subtle,
+    Standard,
+    Strong,
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct MotionBlur {
+    pub mode: MotionBlurMode = MotionBlurMode.Off,
+    pub shutter_deg: u32 = 180,
+    pub samples: u8 = 4,
+}
+
+@derive(Copy, std.Json)
+pub struct Transform {
+    pub x: f32 = 0.0,
+    pub y: f32 = 0.0,
+    pub width: f32 = 1920.0,
+    pub height: f32 = 1080.0,
+    pub rotation_deg: f32 = 0.0,
+    pub opacity: f32 = 1.0,
+}
+
+@derive(Copy, std.Json)
+pub struct Crop {
+    pub left: f32 = 0.0,
+    pub top: f32 = 0.0,
+    pub right: f32 = 0.0,
+    pub bottom: f32 = 0.0,
+}
+
+@derive(Eq, std.Json)
+pub enum LayerKind {
+    DisplayCapture { display_ix: u32, cursor: bool },
+    WindowCapture { title_hint: str, cursor: bool },
+    Webcam { device_id: str },
+    Image { path: str },
+    Text { content: str, font_family: str, font_size_px: u32, color_rgba: u32 },
+    Browser { url: str, width: u32, height: u32 },
+    PhoneCamera { key: str },
+    PhoneMirror { tool: str, serial: str },
+    Media { path: str, looping: bool },
+}
+
+@derive(std.Json)
+pub struct SceneItem {
+    pub id: u64,
+    pub name: str,
+    pub kind: LayerKind,
+    pub visible: bool = true,
+    pub locked: bool = false,
+    pub fit: Fit = Fit.Contain,
+    pub transform: Transform = Transform {},
+    pub crop: Crop = Crop {},
+    pub motion_blur: MotionBlur = MotionBlur {},
+}
+
+@derive(std.Json)
+pub struct Scene {
+    pub name: str = "Scene",
+    pub items: Vec<SceneItem> = [],
+}
+
+@derive(Copy)
+pub struct RectF {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+@derive(Copy, Eq)
+pub enum ResizeHandle {
+    N,
+    S,
+    E,
+    W,
+    Nw,
+    Ne,
+    Sw,
+    Se,
+}
+
+@derive(Copy)
+pub struct CompositionLayer {
+    pub item_id: u64,
+    pub dst: RectF,
+    pub crop: Crop,
+    pub opacity: f32,
+    pub blur_samples: u8,
+}
+
+pub struct Composition {
+    pub canvas: CanvasSize,
+    pub layers: Vec<CompositionLayer>,
+}
+
 pub fn fits_canvas(canvas: CanvasSize, crop: Region) -> bool {
     crop.width > 0
         && crop.height > 0
         && crop.x + crop.width <= canvas.width
         && crop.y + crop.height <= canvas.height
+}
+
+pub fn motion_preset(p: MotionPreset) -> MotionBlur {
+    match p {
+        MotionPreset.Subtle => MotionBlur { mode: MotionBlurMode.Temporal, shutter_deg: 90, samples: 4 },
+        MotionPreset.Standard => MotionBlur { mode: MotionBlurMode.Temporal, shutter_deg: 180, samples: 6 },
+        MotionPreset.Strong => MotionBlur { mode: MotionBlurMode.Directional, shutter_deg: 270, samples: 8 },
+    }
+}
+
+pub fn clamp_crop(c: Crop) -> Crop {
+    let max_sum: f32 = 0.95
+    let l = std.f32.clamp(c.left, 0.0, max_sum)
+    let r = std.f32.clamp(c.right, 0.0, max_sum - l)
+    let t = std.f32.clamp(c.top, 0.0, max_sum)
+    let b = std.f32.clamp(c.bottom, 0.0, max_sum - t)
+    Crop { left: l, top: t, right: r, bottom: b }
+}
+
+pub fn fit_rect(fit: Fit, src_w: f32, src_h: f32, canvas: CanvasSize) -> RectF {
+    let cw = canvas.width.to_f32()
+    let ch = canvas.height.to_f32()
+    if src_w <= 0.0 || src_h <= 0.0 || cw <= 0.0 || ch <= 0.0 {
+        return RectF { x: 0.0, y: 0.0, w: cw, h: ch }
+    }
+    match fit {
+        Fit.Stretch => RectF { x: 0.0, y: 0.0, w: cw, h: ch },
+        Fit.Manual => RectF { x: 0.0, y: 0.0, w: src_w, h: src_h },
+        Fit.Contain => {
+            let s = std.f32.min(cw / src_w, ch / src_h)
+            let w = src_w * s
+            let h = src_h * s
+            RectF { x: (cw - w) * 0.5, y: (ch - h) * 0.5, w: w, h: h }
+        },
+        Fit.Cover => {
+            let s = std.f32.max(cw / src_w, ch / src_h)
+            let w = src_w * s
+            let h = src_h * s
+            RectF { x: (cw - w) * 0.5, y: (ch - h) * 0.5, w: w, h: h }
+        },
+    }
+}
+
+pub fn compile_composition(scene: Scene, canvas: CanvasSize) -> Composition {
+    let layers: Vec<CompositionLayer> = []
+    for i in 0..scene.items.len() {
+        let item = scene.items[i]
+        if item.visible {
+            let op = std.f32.clamp(item.transform.opacity, 0.0, 1.0)
+            let samples = match item.motion_blur.mode {
+                MotionBlurMode.Off => 0,
+                MotionBlurMode.Temporal => item.motion_blur.samples,
+                MotionBlurMode.Directional => item.motion_blur.samples,
+            }
+            layers.push(CompositionLayer {
+                item_id: item.id,
+                dst: RectF {
+                    x: item.transform.x,
+                    y: item.transform.y,
+                    w: std.f32.max(item.transform.width, 2.0),
+                    h: std.f32.max(item.transform.height, 2.0),
+                },
+                crop: clamp_crop(item.crop),
+                opacity: op,
+                blur_samples: samples,
+            })
+        }
+    }
+    Composition { canvas: canvas, layers: move layers }
+}
+
+pub fn blend_compositions(from: Composition, to: Composition, kind: TransitionKind, raw_t: f32) -> Composition {
+    let t = std.f32.clamp(raw_t, 0.0, 1.0)
+    match kind {
+        TransitionKind.Cut => {
+            if t < 0.5 { from.clone() } else { to.clone() }
+        },
+        TransitionKind.Fade => {
+            let out: Vec<CompositionLayer> = []
+            let inv = 1.0 - t
+            for i in 0..from.layers.len() {
+                let l = from.layers[i]
+                out.push(CompositionLayer {
+                    item_id: l.item_id,
+                    dst: l.dst,
+                    crop: l.crop,
+                    opacity: l.opacity * inv,
+                    blur_samples: l.blur_samples,
+                })
+            }
+            for i in 0..to.layers.len() {
+                let l = to.layers[i]
+                out.push(CompositionLayer {
+                    item_id: l.item_id,
+                    dst: l.dst,
+                    crop: l.crop,
+                    opacity: l.opacity * t,
+                    blur_samples: l.blur_samples,
+                })
+            }
+            Composition { canvas: to.canvas, layers: move out }
+        },
+        TransitionKind.Slide => {
+            let cw = to.canvas.width.to_f32()
+            let shift_out = -cw * t
+            let shift_in = cw * (1.0 - t)
+            let out: Vec<CompositionLayer> = []
+            for i in 0..from.layers.len() {
+                let l = from.layers[i]
+                out.push(CompositionLayer {
+                    item_id: l.item_id,
+                    dst: RectF { x: l.dst.x + shift_out, y: l.dst.y, w: l.dst.w, h: l.dst.h },
+                    crop: l.crop,
+                    opacity: l.opacity,
+                    blur_samples: l.blur_samples,
+                })
+            }
+            for i in 0..to.layers.len() {
+                let l = to.layers[i]
+                out.push(CompositionLayer {
+                    item_id: l.item_id,
+                    dst: RectF { x: l.dst.x + shift_in, y: l.dst.y, w: l.dst.w, h: l.dst.h },
+                    crop: l.crop,
+                    opacity: l.opacity,
+                    blur_samples: l.blur_samples,
+                })
+            }
+            Composition { canvas: to.canvas, layers: move out }
+        },
+    }
+}
+
+pub fn handle_center(r: RectF, h: ResizeHandle) -> (f32, f32) {
+    let cx = r.x + r.w * 0.5
+    let cy = r.y + r.h * 0.5
+    let rx = r.x + r.w
+    let by = r.y + r.h
+    match h {
+        ResizeHandle.Nw => (r.x, r.y),
+        ResizeHandle.N => (cx, r.y),
+        ResizeHandle.Ne => (rx, r.y),
+        ResizeHandle.W => (r.x, cy),
+        ResizeHandle.E => (rx, cy),
+        ResizeHandle.Sw => (r.x, by),
+        ResizeHandle.S => (cx, by),
+        ResizeHandle.Se => (rx, by),
+    }
+}
+
+pub fn hit_test_handle(r: RectF, px: f32, py: f32, radius: f32) -> Option<ResizeHandle> {
+    let handles: [ResizeHandle; 8] = [
+        ResizeHandle.Nw,
+        ResizeHandle.Ne,
+        ResizeHandle.Sw,
+        ResizeHandle.Se,
+        ResizeHandle.N,
+        ResizeHandle.S,
+        ResizeHandle.W,
+        ResizeHandle.E,
+    ]
+    for i in 0..8 {
+        let h = handles[i]
+        let (hx, hy) = handle_center(r, h)
+        if std.f32.abs(px - hx) <= radius && std.f32.abs(py - hy) <= radius {
+            return .Some(h)
+        }
+    }
+    .None
+}
+
+pub fn apply_handle_drag(r: RectF, h: ResizeHandle, dx: f32, dy: f32, keep_aspect: bool, min_size: f32) -> RectF {
+    let ms = std.f32.max(min_size, 2.0)
+    let left = r.x
+    let top = r.y
+    let right = r.x + r.w
+    let bottom = r.y + r.h
+
+    let n_left = match h {
+        ResizeHandle.Nw | ResizeHandle.W | ResizeHandle.Sw => std.f32.min(left + dx, right - ms),
+        _ => left,
+    }
+    let n_right = match h {
+        ResizeHandle.Ne | ResizeHandle.E | ResizeHandle.Se => std.f32.max(right + dx, left + ms),
+        _ => right,
+    }
+    let n_top = match h {
+        ResizeHandle.Nw | ResizeHandle.N | ResizeHandle.Ne => std.f32.min(top + dy, bottom - ms),
+        _ => top,
+    }
+    let n_bottom = match h {
+        ResizeHandle.Sw | ResizeHandle.S | ResizeHandle.Se => std.f32.max(bottom + dy, top + ms),
+        _ => bottom,
+    }
+
+    let nw = std.f32.max(n_right - n_left, ms)
+    let nh = std.f32.max(n_bottom - n_top, ms)
+
+    if !keep_aspect || r.w <= 0.0 || r.h <= 0.0 {
+        return RectF { x: n_left, y: n_top, w: nw, h: nh }
+    }
+
+    let aspect = r.w / r.h
+    let is_corner = match h {
+        ResizeHandle.Nw | ResizeHandle.Ne | ResizeHandle.Sw | ResizeHandle.Se => true,
+        _ => false,
+    }
+    if !is_corner {
+        return RectF { x: n_left, y: n_top, w: nw, h: nh }
+    }
+
+    let adj_h = std.f32.max(nw / aspect, ms)
+    let adj_w = adj_h * aspect
+    let fx = match h {
+        ResizeHandle.Nw | ResizeHandle.Sw => right - adj_w,
+        _ => n_left,
+    }
+    let fy = match h {
+        ResizeHandle.Nw | ResizeHandle.Ne => bottom - adj_h,
+        _ => n_top,
+    }
+    RectF { x: fx, y: fy, w: adj_w, h: adj_h }
+}
+
+pub fn snap_rect_to_canvas(r: RectF, canvas: CanvasSize, threshold: f32) -> RectF {
+    let cw = canvas.width.to_f32()
+    let ch = canvas.height.to_f32()
+    let nx = if std.f32.abs(r.x) <= threshold {
+        0.0
+    } else if std.f32.abs((r.x + r.w) - cw) <= threshold {
+        cw - r.w
+    } else if std.f32.abs((r.x + r.w * 0.5) - cw * 0.5) <= threshold {
+        (cw - r.w) * 0.5
+    } else {
+        r.x
+    }
+    let ny = if std.f32.abs(r.y) <= threshold {
+        0.0
+    } else if std.f32.abs((r.y + r.h) - ch) <= threshold {
+        ch - r.h
+    } else if std.f32.abs((r.y + r.h * 0.5) - ch * 0.5) <= threshold {
+        (ch - r.h) * 0.5
+    } else {
+        r.y
+    }
+    RectF { x: nx, y: ny, w: r.w, h: r.h }
+}
+
+pub fn apply_alt_crop(crop: Crop, h: ResizeHandle, dx: f32, dy: f32, rect_w: f32, rect_h: f32) -> Crop {
+    if rect_w <= 0.0 || rect_h <= 0.0 {
+        return clamp_crop(crop)
+    }
+    let dnx = dx / rect_w
+    let dny = dy / rect_h
+    let next = match h {
+        ResizeHandle.W => Crop { left: crop.left + dnx, top: crop.top, right: crop.right, bottom: crop.bottom },
+        ResizeHandle.E => Crop { left: crop.left, top: crop.top, right: crop.right - dnx, bottom: crop.bottom },
+        ResizeHandle.N => Crop { left: crop.left, top: crop.top + dny, right: crop.right, bottom: crop.bottom },
+        ResizeHandle.S => Crop { left: crop.left, top: crop.top, right: crop.right, bottom: crop.bottom - dny },
+        ResizeHandle.Nw => Crop { left: crop.left + dnx, top: crop.top + dny, right: crop.right, bottom: crop.bottom },
+        ResizeHandle.Ne => Crop { left: crop.left, top: crop.top + dny, right: crop.right - dnx, bottom: crop.bottom },
+        ResizeHandle.Sw => Crop { left: crop.left + dnx, top: crop.top, right: crop.right, bottom: crop.bottom - dny },
+        ResizeHandle.Se => Crop { left: crop.left, top: crop.top, right: crop.right - dnx, bottom: crop.bottom - dny },
+    }
+    clamp_crop(next)
+}
+
+pub fn scene_item_move_order(mut scene: Scene, from_ix: u64, to_ix: u64) -> bool {
+    let n = scene.items.len()
+    if from_ix >= n || to_ix >= n || from_ix == to_ix {
+        return false
+    }
+    let moved = scene.items[from_ix].clone()
+    let rebuilt: Vec<SceneItem> = []
+    for i in 0..n {
+        if i != from_ix {
+            rebuilt.push(scene.items[i].clone())
+        }
+    }
+    let out: Vec<SceneItem> = []
+    for i in 0..rebuilt.len() {
+        if i == to_ix {
+            out.push(moved.clone())
+        }
+        out.push(rebuilt[i].clone())
+    }
+    if to_ix >= rebuilt.len() {
+        out.push(move moved)
+    }
+    scene.items = move out
+    true
 }

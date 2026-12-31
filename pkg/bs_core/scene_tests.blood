@@ -10,3 +10,91 @@ test "region fits inside canvas bounds" {
     assert !fits_canvas(canvas, overflow)
     assert !fits_canvas(canvas, empty)
 }
+
+test "fit_rect centers contain and fills cover" {
+    let canvas = CanvasSize { width: 1920, height: 1080 }
+    let c = fit_rect(Fit.Contain, 1000.0, 1000.0, canvas)
+    assert std.f32.abs(c.w - 1080.0) < 0.01
+    assert std.f32.abs(c.h - 1080.0) < 0.01
+    assert std.f32.abs(c.x - 420.0) < 0.01
+
+    let cov = fit_rect(Fit.Cover, 1000.0, 1000.0, canvas)
+    assert std.f32.abs(cov.w - 1920.0) < 0.01
+    assert std.f32.abs(cov.h - 1920.0) < 0.01
+}
+
+test "8-handle hit test, drag resize, and canvas snap" {
+    let r = RectF { x: 100.0, y: 100.0, w: 640.0, h: 360.0 }
+    let hit = hit_test_handle(r, 740.0, 460.0, 7.0)
+    assert hit == .Some(ResizeHandle.Se)
+
+    let resized = apply_handle_drag(r, ResizeHandle.Se, 160.0, 20.0, true, 32.0)
+    assert std.f32.abs(resized.w - 800.0) < 0.5
+    assert std.f32.abs(resized.h - 450.0) < 0.5
+
+    let near_edge = RectF { x: 5.0, y: 6.0, w: 640.0, h: 360.0 }
+    let snapped = snap_rect_to_canvas(near_edge, CanvasSize { width: 1920, height: 1080 }, 8.0)
+    assert snapped.x == 0.0
+    assert snapped.y == 0.0
+}
+
+test "composition compile and fade/slide transitions" {
+    let scene_a = Scene {
+        name: "A",
+        items: [
+            SceneItem {
+                id: 1,
+                name: "Display",
+                kind: LayerKind.DisplayCapture { display_ix: 0, cursor: true },
+                visible: true,
+                transform: Transform { x: 0.0, y: 0.0, width: 1920.0, height: 1080.0, opacity: 1.0 },
+                motion_blur: motion_preset(MotionPreset.Standard),
+            },
+            SceneItem {
+                id: 2,
+                name: "Hidden",
+                kind: LayerKind.Webcam { device_id: "cam0" },
+                visible: false,
+            },
+        ],
+    }
+    let scene_b = Scene {
+        name: "B",
+        items: [
+            SceneItem {
+                id: 3,
+                name: "Text",
+                kind: LayerKind.Text { content: "BRB", font_family: "Segoe UI", font_size_px: 48, color_rgba: 0xFFFFFFFF },
+            },
+        ],
+    }
+    let canvas = CanvasSize { width: 1920, height: 1080 }
+    let ca = compile_composition(scene_a, canvas)
+    assert ca.layers.len() == 1
+    assert ca.layers[0].blur_samples == 6
+
+    let cb = compile_composition(scene_b, canvas)
+    let mid = blend_compositions(ca, cb, TransitionKind.Fade, 0.5)
+    assert mid.layers.len() == 2
+    assert std.f32.abs(mid.layers[0].opacity - 0.5) < 0.01
+    assert std.f32.abs(mid.layers[1].opacity - 0.5) < 0.01
+}
+
+test "clamp_crop and handle drag preserve invariants" (seed: u64, mut t: std.Tape) {
+    let l = (t.pick(200).to_f32()) / 100.0
+    let r = (t.pick(200).to_f32()) / 100.0
+    let top = (t.pick(200).to_f32()) / 100.0
+    let bot = (t.pick(200).to_f32()) / 100.0
+    let c = clamp_crop(Crop { left: l, top: top, right: r, bottom: bot })
+    assert c.left >= 0.0 && c.right >= 0.0
+    assert c.top >= 0.0 && c.bottom >= 0.0
+    assert c.left + c.right <= 0.951
+    assert c.top + c.bottom <= 0.951
+
+    let dx = t.pick(2000).to_f32() - 1000.0
+    let dy = t.pick(2000).to_f32() - 1000.0
+    let rect = RectF { x: 200.0, y: 200.0, w: 640.0, h: 360.0 }
+    let out = apply_handle_drag(rect, ResizeHandle.Nw, dx, dy, false, 24.0)
+    assert out.w >= 24.0
+    assert out.h >= 24.0
+}
