@@ -5,7 +5,7 @@ pub const HEX_BASE: u32 = 0x111114;
 pub const HEX_SURFACE: u32 = 0x17171B;
 pub const HEX_RAISED: u32 = 0x1F1F25;
 pub const HEX_OVERLAY: u32 = 0x282830;
-pub const HEX_SELECTED: u32 = 0x2A1418;
+pub const HEX_SELECTED: u32 = 0x2B1519;
 
 pub const HEX_HAIRLINE: u32 = 0x2A2A32;
 pub const HEX_HAIRLINE_STRONG: u32 = 0x3C3C47;
@@ -21,7 +21,6 @@ pub const HEX_PRIMARY_PRESSED: u32 = 0x9F1520;
 
 pub const HEX_ACCENT_RED: u32 = 0xE0313F;
 pub const HEX_ACCENT_RED_BRIGHT: u32 = 0xFF5C67;
-pub const HEX_ACCENT_RED_WASH: u32 = 0x381419;
 
 pub const HEX_TALLY_RED: u32 = 0xE11D2E;
 pub const HEX_CAUTION_AMBER: u32 = 0xE5B021;
@@ -43,7 +42,7 @@ pub fn style_bar() -> ui.Style {
         .with_bg(rgb(HEX_BASE))
         .with_border(1.0, rgb(HEX_HAIRLINE))
         .with_color(rgb(HEX_TEXT_SECONDARY))
-        .with_pad_xy(10.0, 4.0)
+        .with_pad_xy(10.0, 3.0)
 }
 
 pub fn style_dock() -> ui.Style {
@@ -52,21 +51,21 @@ pub fn style_dock() -> ui.Style {
         .with_border(1.0, rgb(HEX_HAIRLINE))
         .with_radius(4.0)
         .with_color(rgb(HEX_TEXT))
-        .with_pad_all(8.0)
 }
 
 pub fn style_dock_header() -> ui.Style {
     ui.Style.plain()
         .with_bg(rgb(HEX_RAISED))
-        .with_border(1.0, rgb(HEX_HAIRLINE))
         .with_color(rgb(HEX_TEXT_SECONDARY))
         .with_pad_xy(8.0, 4.0)
 }
 
-pub fn style_dock_title() -> ui.Style {
-    ui.Style.plain()
-        .with_color(rgb(HEX_TEXT_SECONDARY))
-        .with_pad_xy(2.0, 2.0)
+pub fn style_hairline() -> ui.Style {
+    ui.Style.plain().with_bg(rgb(HEX_HAIRLINE))
+}
+
+pub fn style_accent_bar() -> ui.Style {
+    ui.Style.plain().with_bg(rgb(HEX_ACCENT_RED)).with_radius(1.0)
 }
 
 pub fn style_row() -> ui.Style {
@@ -74,18 +73,18 @@ pub fn style_row() -> ui.Style {
         .with_bg(rgb(HEX_SURFACE))
         .with_hover_bg(rgb(HEX_RAISED))
         .with_pressed_bg(rgb(HEX_SELECTED))
-        .with_radius(3.0)
+        .with_radius(2.0)
         .with_color(rgb(HEX_TEXT))
-        .with_pad_xy(8.0, 5.0)
+        .with_pad_xy(6.0, 4.0)
 }
 
 pub fn style_row_selected() -> ui.Style {
     ui.Style.plain()
         .with_bg(rgb(HEX_SELECTED))
-        .with_border(1.0, rgb(HEX_ACCENT_RED))
-        .with_radius(3.0)
+        .with_hover_bg(rgb(HEX_SELECTED))
+        .with_radius(2.0)
         .with_color(rgb(HEX_TEXT))
-        .with_pad_xy(8.0, 5.0)
+        .with_pad_xy(0.0, 0.0)
 }
 
 pub fn style_button_primary() -> ui.Style {
@@ -95,7 +94,7 @@ pub fn style_button_primary() -> ui.Style {
         .with_pressed_bg(rgb(HEX_PRIMARY_PRESSED))
         .with_color(rgb(HEX_ON_FILL))
         .with_radius(4.0)
-        .with_pad_xy(14.0, 8.0)
+        .with_pad_xy(10.0, 6.0)
 }
 
 pub fn style_button_live() -> ui.Style {
@@ -105,7 +104,7 @@ pub fn style_button_live() -> ui.Style {
         .with_pressed_bg(rgb(HEX_PRIMARY_PRESSED))
         .with_color(rgb(HEX_ON_FILL))
         .with_radius(4.0)
-        .with_pad_xy(14.0, 8.0)
+        .with_pad_xy(10.0, 6.0)
 }
 
 pub fn style_button_secondary() -> ui.Style {
@@ -114,20 +113,19 @@ pub fn style_button_secondary() -> ui.Style {
         .with_hover_bg(rgb(HEX_OVERLAY))
         .with_pressed_bg(rgb(HEX_BASE))
         .with_border(1.0, rgb(HEX_HAIRLINE))
-        .with_hover_border(rgb(HEX_HAIRLINE_STRONG))
         .with_color(rgb(HEX_TEXT))
         .with_radius(4.0)
-        .with_pad_xy(12.0, 7.0)
+        .with_pad_xy(10.0, 5.0)
 }
 
 pub fn style_button_ghost() -> ui.Style {
     ui.Style.plain()
         .with_bg(rgb(HEX_SURFACE))
         .with_hover_bg(rgb(HEX_RAISED))
-        .with_pressed_bg(rgb(HEX_SELECTED))
+        .with_pressed_bg(rgb(HEX_BASE))
         .with_color(rgb(HEX_TEXT_SECONDARY))
         .with_radius(3.0)
-        .with_pad_xy(10.0, 5.0)
+        .with_pad_xy(8.0, 4.0)
 }
 
 pub fn style_dropdown() -> ui.Style {
@@ -137,7 +135,7 @@ pub fn style_dropdown() -> ui.Style {
         .with_border(1.0, rgb(HEX_HAIRLINE))
         .with_color(rgb(HEX_TEXT))
         .with_radius(3.0)
-        .with_pad_xy(8.0, 5.0)
+        .with_pad_xy(8.0, 4.0)
 }
 
 pub fn style_tally_standby() -> ui.Style {
@@ -145,20 +143,24 @@ pub fn style_tally_standby() -> ui.Style {
         .with_bg(rgb(HEX_RAISED))
         .with_border(1.0, rgb(HEX_HAIRLINE))
         .with_color(rgb(HEX_TEXT_SECONDARY))
-        .with_radius(10.0)
-        .with_pad_xy(10.0, 3.0)
+        .with_radius(9.0)
+        .with_pad_xy(10.0, 2.0)
 }
 
 pub fn style_tally_live() -> ui.Style {
     ui.Style.plain()
         .with_bg(rgb(HEX_TALLY_RED))
         .with_color(rgb(HEX_ON_FILL))
-        .with_radius(10.0)
-        .with_pad_xy(10.0, 3.0)
+        .with_radius(9.0)
+        .with_pad_xy(10.0, 2.0)
 }
 
 pub fn style_text_primary() -> ui.Style {
     ui.Style.plain().with_color(rgb(HEX_TEXT))
+}
+
+pub fn style_text_on_fill() -> ui.Style {
+    ui.Style.plain().with_color(rgb(HEX_ON_FILL))
 }
 
 pub fn style_text_secondary() -> ui.Style {
@@ -181,13 +183,20 @@ pub fn style_stage() -> ui.Style {
     ui.Style.plain()
         .with_bg(rgb(HEX_VOID))
         .with_color(rgb(HEX_TEXT))
-        .with_pad_xy(8.0, 6.0)
+        .with_pad_xy(8.0, 4.0)
 }
 
 pub fn style_stage_canvas() -> ui.Style {
     ui.Style.plain()
         .with_bg(rgb(0x050507))
         .with_border(1.0, rgb(HEX_HAIRLINE))
+        .with_color(rgb(HEX_TEXT))
+}
+
+pub fn style_stage_canvas_live() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(0x050507))
+        .with_border(2.0, rgb(HEX_TALLY_RED))
         .with_color(rgb(HEX_TEXT))
 }
 
@@ -201,15 +210,24 @@ pub fn style_menu_btn() -> ui.Style {
         .with_pad_xy(8.0, 3.0)
 }
 
+pub fn style_menu_popup() -> ui.Style {
+    let base = ui.Style.plain()
+        .with_bg(rgb(HEX_SURFACE))
+        .with_border(1.0, rgb(HEX_HAIRLINE_STRONG))
+        .with_radius(4.0)
+        .with_pad_all(4.0)
+    ui.Style { overlay: true, ..base }
+}
+
 pub fn style_icon_btn() -> ui.Style {
     ui.Style.plain()
-        .with_bg(rgb(HEX_SURFACE))
-        .with_hover_bg(rgb(HEX_RAISED))
-        .with_pressed_bg(rgb(HEX_SELECTED))
+        .with_bg(rgb(HEX_RAISED))
+        .with_hover_bg(rgb(HEX_OVERLAY))
+        .with_pressed_bg(rgb(HEX_BASE))
         .with_border(1.0, rgb(HEX_HAIRLINE))
         .with_color(rgb(HEX_TEXT_SECONDARY))
         .with_radius(3.0)
-        .with_pad_xy(6.0, 3.0)
+        .with_pad_xy(6.0, 2.0)
 }
 
 pub fn style_badge_amber() -> ui.Style {
@@ -217,8 +235,8 @@ pub fn style_badge_amber() -> ui.Style {
         .with_bg(rgb(HEX_CAUTION_AMBER_WASH))
         .with_border(1.0, rgb(HEX_CAUTION_AMBER))
         .with_color(rgb(HEX_CAUTION_AMBER))
-        .with_radius(10.0)
-        .with_pad_xy(10.0, 3.0)
+        .with_radius(9.0)
+        .with_pad_xy(10.0, 2.0)
 }
 
 pub fn style_badge_green() -> ui.Style {
@@ -226,7 +244,7 @@ pub fn style_badge_green() -> ui.Style {
         .with_bg(rgb(HEX_METER_GREEN_DIM))
         .with_border(1.0, rgb(HEX_METER_GREEN))
         .with_color(rgb(HEX_METER_GREEN))
-        .with_radius(10.0)
+        .with_radius(9.0)
         .with_pad_xy(8.0, 2.0)
 }
 
@@ -254,11 +272,11 @@ pub fn style_meter_off() -> ui.Style {
 }
 
 pub fn style_slider_fill() -> ui.Style {
-    ui.Style.plain().with_bg(rgb(HEX_PRIMARY)).with_radius(2.0)
+    ui.Style.plain().with_bg(rgb(HEX_PRIMARY)).with_hover_bg(rgb(HEX_PRIMARY_HOVER)).with_radius(2.0)
 }
 
 pub fn style_slider_rest() -> ui.Style {
-    ui.Style.plain().with_bg(rgb(HEX_OVERLAY)).with_radius(2.0)
+    ui.Style.plain().with_bg(rgb(HEX_OVERLAY)).with_hover_bg(rgb(HEX_HAIRLINE_STRONG)).with_radius(2.0)
 }
 
 pub fn style_slider_thumb() -> ui.Style {
@@ -266,12 +284,13 @@ pub fn style_slider_thumb() -> ui.Style {
 }
 
 pub fn style_modal_card() -> ui.Style {
-    ui.Style.plain()
+    let base = ui.Style.plain()
         .with_bg(rgb(HEX_SURFACE))
         .with_border(1.0, rgb(HEX_ACCENT_RED))
         .with_radius(6.0)
         .with_color(rgb(HEX_TEXT))
         .with_pad_all(14.0)
+    ui.Style { overlay: true, ..base }
 }
 
 pub fn style_tab_active() -> ui.Style {

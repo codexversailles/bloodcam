@@ -20,6 +20,19 @@ fn format_db_tenths(tenths: i32, muted: bool) -> str {
     }
 }
 
+fn format_disk_gb(mb: u64) -> str {
+    let tenths = (mb * 10) / 1024
+    let whole = tenths / 10
+    let frac = tenths % 10
+    "${whole}.${frac} GB"
+}
+
+fn format_cpu_pct(tenths: u32) -> str {
+    let whole = tenths / 10
+    let frac = tenths % 10
+    "${whole}.${frac}%"
+}
+
 fn transition_label(t: bc_core.TransitionKind) -> str {
     match t {
         bc_core.TransitionKind.Cut => "Cut",
@@ -31,24 +44,102 @@ fn transition_label(t: bc_core.TransitionKind) -> str {
 pub fn draw_menu_bar(s: StudioState, mut v: ui.View<StudioMsg>) {
     let st_bar = v.style(style_bar())
     let st_menu = v.style(style_menu_btn())
+    let st_pop = v.style(style_menu_popup())
+    let st_row = v.style(style_row())
+    let st_txt = v.style(style_text_primary())
+    let st_line = v.style(style_hairline())
 
-    v.row("menubar", ui.Box { gap: 4.0, align: .Center, style: st_bar }) { mut v =>
-        v.button_styled("m_file", bc_core.tr(s.lang, bc_core.UiKey.MenuFile), st_menu, StudioMsg.OpenRecordingsFolder)
-        v.button_styled("m_view", "View", st_menu, StudioMsg.OpenModal(StudioModal.TikTok))
-        v.button_styled("m_prof", "Profile", st_menu, StudioMsg.OpenModal(StudioModal.Profiles))
+    v.col("menu_wrap", ui.Box { gap: 0.0 }) { mut v =>
+        v.row("menubar", ui.Box { gap: 4.0, align: .Center, style: st_bar }) { mut v =>
+            v.button_styled("m_file", bc_core.tr(s.lang, bc_core.UiKey.MenuFile), st_menu, StudioMsg.ToggleTopMenu(TopMenu.File))
+            v.button_styled("m_view", "View", st_menu, StudioMsg.ToggleTopMenu(TopMenu.View))
+            v.button_styled("m_prof", "Profile", st_menu, StudioMsg.ToggleTopMenu(TopMenu.Profile))
+        }
+
+        if s.open_menu != TopMenu.None {
+            v.col("menu_popup", ui.Box { w: .Fixed(200.0), gap: 2.0, style: st_pop }) { mut v =>
+                match s.open_menu {
+                    TopMenu.File => {
+                        v.row("mf_shot", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                            v.on_click(StudioMsg.TakeScreenshot)
+                            v.text("mf_shot_t", "Take Screenshot", st_txt)
+                        }
+                        v.row("mf_dir", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                            v.on_click(StudioMsg.OpenRecordingsFolder)
+                            v.text("mf_dir_t", "Show Recordings", st_txt)
+                        }
+                        v.row("mf_set", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                            v.on_click(StudioMsg.OpenModal(StudioModal.Settings(SettingsTab.General)))
+                            v.text("mf_set_t", bc_core.tr(s.lang, bc_core.UiKey.BtnSettings), st_txt)
+                        }
+                        v.rect("mf_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+                        v.row("mf_exit", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                            v.on_click(StudioMsg.QuitApp)
+                            v.text("mf_exit_t", bc_core.tr(s.lang, bc_core.UiKey.BtnExit), st_txt)
+                        }
+                    }
+                    TopMenu.View => {
+                        v.row("mv_prev", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                            v.on_click(StudioMsg.TogglePreviewEnabled)
+                            v.text("mv_prev_t", if s.preview_enabled { "✓ Enable Preview" } else { "Enable Preview" }, st_txt)
+                        }
+                        v.row("mv_stats", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                            v.on_click(StudioMsg.OpenModal(StudioModal.Stats))
+                            v.text("mv_stats_t", bc_core.tr(s.lang, bc_core.UiKey.BtnStats), st_txt)
+                        }
+                        v.row("mv_tt", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                            v.on_click(StudioMsg.OpenModal(StudioModal.TikTok))
+                            v.text("mv_tt_t", "TikTok LIVE...", st_txt)
+                        }
+                    }
+                    TopMenu.Profile => {
+                        for i in 0..s.profiles.profiles.len() {
+                            let p = s.profiles.profiles[i]
+                            let mark = if p.name == s.config.active_profile { "✓ " } else { "  " }
+                            v.row("mp_${i}", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                                v.on_click(StudioMsg.SelectProfile(i))
+                                v.text("mp_t_${i}", "${mark}${p.name}", st_txt)
+                            }
+                        }
+                        v.rect("mp_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+                        v.row("mp_mgr", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                            v.on_click(StudioMsg.OpenModal(StudioModal.Profiles))
+                            v.text("mp_mgr_t", "Manage Profiles...", st_txt)
+                        }
+                    }
+                    TopMenu.None => {}
+                }
+            }
+        }
+    }
+}
+
+fn fit_preview_16_9(win_w: f32, win_h: f32) -> (f32, f32) {
+    let avail_w = if win_w > 240.0 { win_w - 24.0 } else { 240.0 }
+    let avail_h = if win_h > 360.0 { win_h - 332.0 } else { 180.0 }
+    let w_from_h = (avail_h * 16.0) / 9.0
+    if w_from_h <= avail_w {
+        (w_from_h, avail_h)
+    } else {
+        (avail_w, (avail_w * 9.0) / 16.0)
     }
 }
 
 pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
     let st_stage = v.style(style_stage())
-    let st_frame = v.style(style_stage_canvas())
+    let st_frame = v.style(if s.is_streaming || s.is_recording { style_stage_canvas_live() } else { style_stage_canvas() })
     let st_sec = v.style(style_text_secondary())
     let st_faint = v.style(style_text_faint())
-    let st_tally = v.style(if s.is_streaming || s.is_recording {
+    let st_on_fill = v.style(style_text_on_fill())
+    let st_amber = v.style(style_text_amber())
+    let st_tally_box = v.style(if s.is_streaming || s.is_recording {
         if s.is_paused { style_badge_amber() } else { style_tally_live() }
     } else {
         style_tally_standby()
     })
+
+    let (pv_w, pv_h) = fit_preview_16_9(s.win_w, s.win_h)
+    let zoom_pct = ((pv_w / 1920.0) * 100.0).to_u32()
 
     let tally_text = if s.is_streaming {
         "● ${bc_core.tr(s.lang, bc_core.UiKey.StatusLive)}"
@@ -61,27 +152,40 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
     } else {
         "○ ${bc_core.tr(s.lang, bc_core.UiKey.StatusStandby)}"
     }
+    let tally_txt_st = if s.is_streaming || (s.is_recording && !s.is_paused) {
+        st_on_fill
+    } else if s.is_paused {
+        st_amber
+    } else {
+        st_sec
+    }
 
     let res_str = match s.config.output.resolution {
         bc_core.Resolution.Native => "1920x1080",
         _ => resolution_label(s.config.output.resolution),
     }
 
-    v.col("preview_area", ui.Box { h: .Fill, gap: 6.0, style: st_stage }) { mut v =>
+    v.col("preview_area", ui.Box { h: .Fill, gap: 4.0, style: st_stage }) { mut v =>
         v.col("preview_center", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            if s.preview_ready {
+            if !s.preview_enabled {
+                v.col("preview_off", ui.Box { w: .Fixed(pv_w), h: .Fixed(pv_h), align: .Center, justify: .Center, style: st_frame }) { mut v =>
+                    v.text("pv_off_t", "Preview disabled · Enable in View menu", st_sec)
+                }
+            } else if s.preview_ready {
                 let img = ui.ImageId.external(ui.ExternalSlot { raw: PREVIEW_SLOT })
-                v.image_styled("preview_img", ui.Size { w: 720.0, h: 405.0 }, img, st_frame)
+                v.image_styled("preview_img", ui.Size { w: pv_w, h: pv_h }, img, st_frame)
             } else {
-                v.col("preview_placeholder", ui.Box { w: .Fixed(720.0), h: .Fixed(405.0), align: .Center, justify: .Center, style: st_frame }) { mut v =>
-                    v.text("pv_wait", "Initializing Live Screen Capture...", st_faint)
+                v.col("preview_placeholder", ui.Box { w: .Fixed(pv_w), h: .Fixed(pv_h), align: .Center, justify: .Center, style: st_frame }) { mut v =>
+                    v.text("pv_wait", "Capturing Live Display...", st_faint)
                 }
             }
         }
 
         v.row("preview_info", ui.Box { justify: .SpaceBetween, align: .Center }.with_pad_xy(4.0, 2.0)) { mut v =>
-            v.text("pv_meta", "${res_str}  ·  ${s.config.output.fps} fps  ·  39%", st_sec)
-            v.text("pv_tally", tally_text, st_tally)
+            v.text("pv_meta", "${res_str}  ·  ${s.config.output.fps} fps  ·  ${zoom_pct}%", st_sec)
+            v.row("pv_tally_pill", ui.Box { w: .Hug, align: .Center, style: st_tally_box }) { mut v =>
+                v.text("pv_tally_t", tally_text, tally_txt_st)
+            }
         }
     }
 }
@@ -98,12 +202,12 @@ fn draw_meter_channel(mut v: ui.View<StudioMsg>, key: str, peak_db: f32, muted: 
         let c = if peak_db < -60.0 { -60.0 } else if peak_db > 0.0 { 0.0 } else { peak_db }
         (c + 60.0) / 60.0
     }
-    let lit = (norm * 18.0).to_u64()
+    let lit = (norm * 20.0).to_u64()
 
     v.row(key, ui.Box { gap: 2.0 }) { mut v =>
-        for i in 0..18 {
+        for i in 0..20 {
             let st = if i < lit {
-                if i < 12 { st_g } else if i < 16 { st_a } else { st_r }
+                if i < 14 { st_g } else if i < 18 { st_a } else { st_r }
             } else {
                 st_off
             }
@@ -114,61 +218,94 @@ fn draw_meter_channel(mut v: ui.View<StudioMsg>, key: str, peak_db: f32, muted: 
 
 fn draw_scenes_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
     let st_dock = v.style(style_dock())
-    let st_title = v.style(style_dock_title())
+    let st_hdr = v.style(style_dock_header())
+    let st_line = v.style(style_hairline())
+    let st_bar = v.style(style_accent_bar())
     let st_row = v.style(style_row())
     let st_sel = v.style(style_row_selected())
     let st_dd = v.style(style_dropdown())
     let st_ico = v.style(style_icon_btn())
+    let st_txt = v.style(style_text_primary())
     let st_sec = v.style(style_text_secondary())
 
-    v.col("dock_scenes", ui.Box { w: .Fixed(205.0), h: .Fill, gap: 6.0, style: st_dock }) { mut v =>
-        v.text("scenes_t", bc_core.tr(s.lang, bc_core.UiKey.DockScenes), st_title)
-        v.col("scenes_list", ui.Box { h: .Fill, gap: 3.0 }) { mut v =>
-            for i in 0..s.scenes.len() {
-                let st_item = if i == s.active_scene { st_sel } else { st_row }
-                v.button_styled("sc_${i}", s.scenes[i].name, st_item, StudioMsg.SelectScene(i))
-            }
+    v.col("dock_scenes", ui.Box { w: .Fixed(205.0), h: .Fill, gap: 0.0, style: st_dock }) { mut v =>
+        v.row("scenes_hdr", ui.Box { w: .Fill, style: st_hdr }) { mut v =>
+            v.text("scenes_t", bc_core.tr(s.lang, bc_core.UiKey.DockScenes), st_sec)
         }
-        v.text("tr_lbl", "Transition", st_sec)
-        v.button_styled("tr_dd", "${transition_label(s.transition)}  ▾", st_dd, StudioMsg.CycleTransition)
-        v.row("scenes_act", ui.Box { gap: 4.0 }) { mut v =>
-            v.button_styled("sc_add", "+", st_ico, StudioMsg.AddScene)
-            v.button_styled("sc_rem", "-", st_ico, StudioMsg.RemoveScene)
-            v.button_styled("sc_up", "^", st_ico, StudioMsg.SelectScene(0))
-            v.button_styled("sc_dn", "v", st_ico, StudioMsg.SelectScene(if s.scenes.len() > 0 { s.scenes.len() - 1 } else { 0 }))
+        v.rect("scenes_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+        v.col("scenes_body", ui.Box { h: .Fill, gap: 6.0 }.with_pad_all(6.0)) { mut v =>
+            v.col("scenes_list", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
+                for i in 0..s.scenes.len() {
+                    let sel = i == s.active_scene
+                    v.row("sc_${i}", ui.Box { w: .Fill, h: .Fixed(26.0), gap: 8.0, align: .Center, style: if sel { st_sel } else { st_row } }) { mut v =>
+                        v.on_click(StudioMsg.SelectScene(i))
+                        if sel {
+                            v.rect("sc_bar_${i}", ui.Box { w: .Fixed(3.0), h: .Fill, style: st_bar })
+                        }
+                        v.text("sc_t_${i}", s.scenes[i].name, st_txt)
+                    }
+                }
+            }
+            v.text("tr_lbl", "Transition", st_sec)
+            v.row("tr_dd", ui.Box { w: .Fill, h: .Fixed(26.0), justify: .SpaceBetween, align: .Center, style: st_dd }) { mut v =>
+                v.on_click(StudioMsg.CycleTransition)
+                v.text("tr_dd_t", transition_label(s.transition), st_txt)
+                v.text("tr_dd_arr", "▾", st_sec)
+            }
+            v.row("scenes_act", ui.Box { gap: 4.0 }) { mut v =>
+                v.button_styled("sc_add", "+", st_ico, StudioMsg.AddScene)
+                v.button_styled("sc_rem", "-", st_ico, StudioMsg.RemoveScene)
+                v.button_styled("sc_up", "^", st_ico, StudioMsg.SelectScene(0))
+                v.button_styled("sc_dn", "v", st_ico, StudioMsg.SelectScene(if s.scenes.len() > 0 { s.scenes.len() - 1 } else { 0 }))
+            }
         }
     }
 }
 
 fn draw_sources_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
     let st_dock = v.style(style_dock())
-    let st_title = v.style(style_dock_title())
+    let st_hdr = v.style(style_dock_header())
+    let st_line = v.style(style_hairline())
+    let st_bar = v.style(style_accent_bar())
     let st_row = v.style(style_row())
     let st_sel = v.style(style_row_selected())
     let st_ico = v.style(style_icon_btn())
+    let st_txt = v.style(style_text_primary())
+    let st_sec = v.style(style_text_secondary())
 
-    v.col("dock_sources", ui.Box { w: .Fixed(275.0), h: .Fill, gap: 6.0, style: st_dock }) { mut v =>
-        v.text("sources_t", bc_core.tr(s.lang, bc_core.UiKey.DockSources), st_title)
-        v.col("sources_list", ui.Box { h: .Fill, gap: 3.0 }) { mut v =>
-            if s.active_scene < s.scenes.len() {
-                let items = s.scenes[s.active_scene].items
-                for i in 0..items.len() {
-                    let it = items[i]
-                    let st_item = if i == s.selected_source { st_sel } else { st_row }
-                    v.row("src_row_${i}", ui.Box { gap: 3.0, align: .Center }) { mut v =>
-                        v.button_styled("src_vis_${i}", if it.visible { "◉" } else { "○" }, st_ico, StudioMsg.ToggleSourceVisible(i))
-                        v.button_styled("src_lck_${i}", if it.locked { "L" } else { "U" }, st_ico, StudioMsg.ToggleSourceLock(i))
-                        v.button_styled("src_sel_${i}", it.name, st_item, StudioMsg.SelectSource(i))
+    v.col("dock_sources", ui.Box { w: .Fixed(275.0), h: .Fill, gap: 0.0, style: st_dock }) { mut v =>
+        v.row("sources_hdr", ui.Box { w: .Fill, style: st_hdr }) { mut v =>
+            v.text("sources_t", bc_core.tr(s.lang, bc_core.UiKey.DockSources), st_sec)
+        }
+        v.rect("sources_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+        v.col("sources_body", ui.Box { h: .Fill, gap: 6.0 }.with_pad_all(6.0)) { mut v =>
+            v.col("sources_list", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
+                if s.active_scene < s.scenes.len() {
+                    let items = s.scenes[s.active_scene].items
+                    for i in 0..items.len() {
+                        let it = items[i]
+                        let sel = i == s.selected_source
+                        v.row("src_row_${i}", ui.Box { w: .Fill, h: .Fixed(26.0), gap: 6.0, align: .Center, style: if sel { st_sel } else { st_row } }) { mut v =>
+                            if sel {
+                                v.rect("src_bar_${i}", ui.Box { w: .Fixed(3.0), h: .Fill, style: st_bar })
+                            }
+                            v.button_styled("src_vis_${i}", if it.visible { "◉" } else { "○" }, st_ico, StudioMsg.ToggleSourceVisible(i))
+                            v.button_styled("src_lck_${i}", if it.locked { "L" } else { "U" }, st_ico, StudioMsg.ToggleSourceLock(i))
+                            v.row("src_lbl_hit_${i}", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                                v.on_click(StudioMsg.SelectSource(i))
+                                v.text("src_lbl_${i}", it.name, st_txt)
+                            }
+                        }
                     }
                 }
             }
-        }
-        v.row("sources_act", ui.Box { gap: 4.0 }) { mut v =>
-            v.button_styled("add_disp", "+", st_ico, StudioMsg.AddSource(SourceAddKind.Window))
-            v.button_styled("src_del", "-", st_ico, StudioMsg.RemoveSource)
-            v.button_styled("src_up", "^", st_ico, StudioMsg.MoveSourceUp)
-            v.button_styled("src_dn", "v", st_ico, StudioMsg.MoveSourceDown)
-            v.button_styled("src_cfg", "⚙", st_ico, StudioMsg.OpenModal(StudioModal.Settings(SettingsTab.Video)))
+            v.row("sources_act", ui.Box { gap: 4.0 }) { mut v =>
+                v.button_styled("add_disp", "+", st_ico, StudioMsg.AddSource(SourceAddKind.Window))
+                v.button_styled("src_del", "-", st_ico, StudioMsg.RemoveSource)
+                v.button_styled("src_up", "^", st_ico, StudioMsg.MoveSourceUp)
+                v.button_styled("src_dn", "v", st_ico, StudioMsg.MoveSourceDown)
+                v.button_styled("src_cfg", "⚙", st_ico, StudioMsg.OpenModal(StudioModal.Settings(SettingsTab.Video)))
+            }
         }
     }
 }
@@ -185,14 +322,13 @@ fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32
     let st_thumb = v.style(style_slider_thumb())
 
     let db_str = format_db_tenths(ch.volume_tenths_db, ch.muted)
-    let gain_pct = if ch.muted {
-        0.0
+    let active_seg: u64 = if ch.muted {
+        0
     } else {
         let g = (ch.volume_tenths_db + 600).to_f32() / 720.0
-        if g < 0.0 { 0.0 } else if g > 1.0 { 1.0 } else { g }
+        let c = if g < 0.0 { 0.0 } else if g > 1.0 { 1.0 } else { g }
+        (c * 12.0).to_u64()
     }
-    let fill_w = 12.0 + gain_pct * 180.0
-    let rest_w = 192.0 - fill_w
 
     v.col(key, ui.Box { gap: 4.0 }) { mut v =>
         v.row("${key}_top", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
@@ -219,15 +355,19 @@ fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32
         }
 
         v.row("${key}_ctl", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-            v.button_styled("${key}_dn", "-", st_ico, StudioMsg.AdjustGain(ch_idx, -30))
             v.row("${key}_bar", ui.Box { w: .Fill, gap: 0.0, align: .Center }) { mut v =>
-                v.rect("${key}_f", ui.Box { w: .Fixed(fill_w), h: .Fixed(4.0), style: st_fill })
-                v.rect("${key}_th", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: st_thumb })
-                if rest_w > 2.0 {
-                    v.rect("${key}_r", ui.Box { w: .Fixed(rest_w), h: .Fixed(4.0), style: st_rest })
+                for i in 0..12 {
+                    let target_db = -600 + ((i + 1).to_i32() * 60)
+                    let is_fill = i < active_seg
+                    v.row("${key}_s_${i}", ui.Box { w: .Fill, h: .Fixed(14.0), align: .Center }) { mut v =>
+                        v.on_click(StudioMsg.SetGainTenths(ch_idx, target_db))
+                        v.rect("${key}_sb_${i}", ui.Box { w: .Fill, h: .Fixed(4.0), style: if is_fill { st_fill } else { st_rest } })
+                    }
+                    if i + 1 == active_seg || (active_seg == 0 && i == 0) {
+                        v.rect("${key}_th", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: st_thumb })
+                    }
                 }
             }
-            v.button_styled("${key}_up", "+", st_ico, StudioMsg.AdjustGain(ch_idx, 30))
             v.button_styled("${key}_mute", if ch.muted { "M" } else { "🔊" }, if ch.muted { st_live } else { st_ico }, StudioMsg.ToggleMute(ch_idx))
             v.button_styled("${key}_flt", "⚙", st_ico, StudioMsg.OpenModal(StudioModal.AudioFilters(ch_idx)))
         }
@@ -236,22 +376,34 @@ fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32
 
 fn draw_mixer_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
     let st_dock = v.style(style_dock())
-    let st_title = v.style(style_dock_title())
+    let st_hdr = v.style(style_dock_header())
+    let st_line = v.style(style_hairline())
+    let st_sec = v.style(style_text_secondary())
 
-    v.col("dock_mixer", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style: st_dock }) { mut v =>
-        v.text("mixer_t", bc_core.tr(s.lang, bc_core.UiKey.DockAudioMixer), st_title)
-        draw_mixer_strip(mut v, "mix_sys", "Desktop Audio", 0, s.config.system_audio, s.meters.peak_l_db, s.meters.peak_r_db)
-        draw_mixer_strip(mut v, "mix_mic", "Mic/Aux", 1, s.config.mic_audio, s.meters.rms_l_db, s.meters.rms_r_db)
+    v.col("dock_mixer", ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: st_dock }) { mut v =>
+        v.row("mixer_hdr", ui.Box { w: .Fill, style: st_hdr }) { mut v =>
+            v.text("mixer_t", bc_core.tr(s.lang, bc_core.UiKey.DockAudioMixer), st_sec)
+        }
+        v.rect("mixer_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+        v.col("mixer_body", ui.Box { h: .Fill, gap: 8.0 }.with_pad_all(8.0)) { mut v =>
+            draw_mixer_strip(mut v, "mix_sys", "Desktop Audio", 0, s.config.system_audio, s.meters.peak_l_db, s.meters.peak_r_db)
+            v.rect("mixer_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+            draw_mixer_strip(mut v, "mix_mic", "Mic/Aux", 1, s.config.mic_audio, s.meters.rms_l_db, s.meters.rms_r_db)
+        }
     }
 }
 
 fn draw_controls_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
     let st_dock = v.style(style_dock())
-    let st_title = v.style(style_dock_title())
+    let st_hdr = v.style(style_dock_header())
+    let st_line = v.style(style_hairline())
     let st_pri = v.style(style_button_primary())
     let st_live = v.style(style_button_live())
     let st_sec_btn = v.style(style_button_secondary())
     let st_ghost = v.style(style_button_ghost())
+    let st_txt = v.style(style_text_primary())
+    let st_on_fill = v.style(style_text_on_fill())
+    let st_sec = v.style(style_text_secondary())
 
     let stream_lbl = if s.is_streaming {
         bc_core.tr(s.lang, bc_core.UiKey.BtnStopStreaming)
@@ -264,31 +416,65 @@ fn draw_controls_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
         bc_core.tr(s.lang, bc_core.UiKey.BtnStartRecording)
     }
 
-    v.col("dock_controls", ui.Box { w: .Fixed(275.0), h: .Fill, gap: 6.0, style: st_dock }) { mut v =>
-        v.text("ctl_t", bc_core.tr(s.lang, bc_core.UiKey.DockControls), st_title)
-        v.button_styled("btn_stream", stream_lbl, if s.is_streaming { st_live } else { st_pri }, StudioMsg.ToggleStream)
-        v.row("rec_row", ui.Box { gap: 4.0 }) { mut v =>
-            v.button_styled("btn_rec", rec_lbl, if s.is_recording { st_live } else { st_sec_btn }, StudioMsg.ToggleRecord)
-            if s.is_recording {
-                v.button_styled("btn_pause", if s.is_paused { "Resume" } else { "Pause" }, st_sec_btn, StudioMsg.TogglePause)
-            }
+    v.col("dock_controls", ui.Box { w: .Fixed(275.0), h: .Fill, gap: 0.0, style: st_dock }) { mut v =>
+        v.row("ctl_hdr", ui.Box { w: .Fill, style: st_hdr }) { mut v =>
+            v.text("ctl_t", bc_core.tr(s.lang, bc_core.UiKey.DockControls), st_sec)
         }
-        v.row("rep_row", ui.Box { gap: 4.0 }) { mut v =>
-            v.button_styled("btn_rep", bc_core.tr(s.lang, bc_core.UiKey.BtnReplayBuffer), if s.replay_active { st_live } else { st_sec_btn }, StudioMsg.ToggleReplay)
-            if s.replay_active {
-                v.button_styled("btn_save_rep", "Save", st_sec_btn, StudioMsg.SaveReplay)
+        v.rect("ctl_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+        v.col("ctl_body", ui.Box { h: .Fill, gap: 6.0 }.with_pad_all(8.0)) { mut v =>
+            v.row("btn_stream", ui.Box { w: .Fill, h: .Fixed(34.0), justify: .Center, align: .Center, style: if s.is_streaming { st_live } else { st_pri } }) { mut v =>
+                v.on_click(StudioMsg.ToggleStream)
+                v.text("btn_stream_t", stream_lbl, st_on_fill)
             }
-        }
-        v.row("util_row", ui.Box { justify: .SpaceAround, align: .Center }.with_pad_xy(0.0, 6.0)) { mut v =>
-            v.button_styled("btn_stats", bc_core.tr(s.lang, bc_core.UiKey.BtnStats), st_ghost, StudioMsg.OpenModal(StudioModal.Stats))
-            v.button_styled("btn_set", bc_core.tr(s.lang, bc_core.UiKey.BtnSettings), st_ghost, StudioMsg.OpenModal(StudioModal.Settings(SettingsTab.General)))
-            v.button_styled("btn_exit", bc_core.tr(s.lang, bc_core.UiKey.BtnExit), st_ghost, StudioMsg.QuitApp)
+
+            v.row("rec_row", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                v.row("btn_rec", ui.Box { w: .Fill, h: .Fixed(28.0), justify: .Center, align: .Center, style: if s.is_recording { st_live } else { st_sec_btn } }) { mut v =>
+                    v.on_click(StudioMsg.ToggleRecord)
+                    v.text("btn_rec_t", rec_lbl, if s.is_recording { st_on_fill } else { st_txt })
+                }
+                if s.is_recording {
+                    v.row("btn_pause", ui.Box { w: .Fixed(64.0), h: .Fixed(28.0), justify: .Center, align: .Center, style: st_sec_btn }) { mut v =>
+                        v.on_click(StudioMsg.TogglePause)
+                        v.text("btn_pause_t", if s.is_paused { "Resume" } else { "Pause" }, st_txt)
+                    }
+                }
+            }
+
+            v.row("rep_row", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                v.row("btn_rep", ui.Box { w: .Fill, h: .Fixed(28.0), justify: .Center, align: .Center, style: if s.replay_active { st_live } else { st_sec_btn } }) { mut v =>
+                    v.on_click(StudioMsg.ToggleReplay)
+                    v.text("btn_rep_t", bc_core.tr(s.lang, bc_core.UiKey.BtnReplayBuffer), if s.replay_active { st_on_fill } else { st_txt })
+                }
+                if s.replay_active {
+                    v.row("btn_save_rep", ui.Box { w: .Fixed(56.0), h: .Fixed(28.0), justify: .Center, align: .Center, style: st_sec_btn }) { mut v =>
+                        v.on_click(StudioMsg.SaveReplay)
+                        v.text("btn_save_rep_t", "Save", st_txt)
+                    }
+                }
+            }
+
+            v.rect("ctl_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+
+            v.row("util_row", ui.Box { w: .Fill, gap: 4.0, align: .Center }) { mut v =>
+                v.row("btn_stats", ui.Box { w: .Fill, h: .Fixed(26.0), justify: .Center, align: .Center, style: st_ghost }) { mut v =>
+                    v.on_click(StudioMsg.OpenModal(StudioModal.Stats))
+                    v.text("btn_stats_t", bc_core.tr(s.lang, bc_core.UiKey.BtnStats), st_sec)
+                }
+                v.row("btn_set", ui.Box { w: .Fill, h: .Fixed(26.0), justify: .Center, align: .Center, style: st_ghost }) { mut v =>
+                    v.on_click(StudioMsg.OpenModal(StudioModal.Settings(SettingsTab.General)))
+                    v.text("btn_set_t", bc_core.tr(s.lang, bc_core.UiKey.BtnSettings), st_sec)
+                }
+                v.row("btn_exit", ui.Box { w: .Fill, h: .Fixed(26.0), justify: .Center, align: .Center, style: st_ghost }) { mut v =>
+                    v.on_click(StudioMsg.QuitApp)
+                    v.text("btn_exit_t", bc_core.tr(s.lang, bc_core.UiKey.BtnExit), st_sec)
+                }
+            }
         }
     }
 }
 
 pub fn draw_bottom_docks(s: StudioState, mut v: ui.View<StudioMsg>) {
-    v.row("bottom_docks", ui.Box { h: .Fixed(238.0), gap: 6.0 }.with_pad_xy(6.0, 0.0)) { mut v =>
+    v.row("bottom_docks", ui.Box { h: .Fixed(242.0), gap: 6.0 }.with_pad_xy(6.0, 0.0)) { mut v =>
         draw_scenes_dock(s, mut v)
         draw_sources_dock(s, mut v)
         draw_mixer_dock(s, mut v)
@@ -305,11 +491,14 @@ pub fn draw_status_bar(s: StudioState, mut v: ui.View<StudioMsg>) {
     let clock_secs = if s.is_streaming { s.stream_seconds } else { s.rec_seconds }
     let clock_t = format_hms(clock_secs)
     let dot_style = if s.is_streaming || s.is_recording { st_red } else { st_sec }
+    let disk_str = if s.telemetry.disk_free_mb > 0 { format_disk_gb(s.telemetry.disk_free_mb) } else { "— GB" }
+    let cpu_str = format_cpu_pct(s.telemetry.cpu_tenths_pct)
+    let disk_st = if s.telemetry.disk_free_mb > 0 && s.telemetry.disk_free_mb < 10240 { st_amb } else { st_sec }
 
     v.row("statusbar", ui.Box { justify: .End, align: .Center, gap: 10.0, style: st_bar }) { mut v =>
-        v.text("sb_disk", "Disk: 128.4 GB", st_amb)
+        v.text("sb_disk", "Disk: ${disk_str}", disk_st)
         v.text("sb_sep1", "·", st_sec)
-        v.text("sb_cpu", "CPU  4.2%", st_sec)
+        v.text("sb_cpu", "CPU  ${cpu_str}", st_sec)
         v.text("sb_sep2", "·", st_sec)
         v.text("sb_clock", "● ${clock_t}", dot_style)
     }

@@ -3,12 +3,18 @@ namespace bloodcam.ui;
 pub fn draw_studio(s: StudioState, mut v: ui.View<StudioMsg>) {
     let st_void = v.style(style_void())
 
-    v.col("studio_root", ui.Box { h: .Fill, gap: 4.0, style: st_void }) { mut v =>
-        draw_menu_bar(s, mut v)
-        draw_preview_stage(s, mut v)
-        draw_active_modal(s, mut v)
-        draw_bottom_docks(s, mut v)
-        draw_status_bar(s, mut v)
+    v.stack("studio_stack", ui.Box { h: .Fill, style: st_void }) { mut v =>
+        v.col("studio_root", ui.Box { h: .Fill, gap: 4.0 }) { mut v =>
+            draw_menu_bar(s, mut v)
+            draw_preview_stage(s, mut v)
+            draw_bottom_docks(s, mut v)
+            draw_status_bar(s, mut v)
+        }
+        if s.modal != StudioModal.None {
+            v.col("modal_backdrop", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                draw_active_modal(s, mut v)
+            }
+        }
     }
 }
 
@@ -22,10 +28,11 @@ pub fn on_studio(mut s: StudioState, move msg: StudioMsg, mut cmds: ui.Cmds<Stud
 
 pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u32) -> u8 needs { ui.WindowHost, bc_ffi.BcNative } {
     let state = studio_state_new(has_d3d11, move displays, windows_count)
+    let _ = bc_ffi.BcNative.query_telemetry(mut state.telemetry)
 
     let session_cfg = bc_ffi.BcSessionConfig {
         display_index: 0,
-        fps: 20,
+        fps: 24,
         out_width: 1280,
         out_height: 720,
         crop_x: 0,
@@ -35,8 +42,9 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
         codec: 0,
         bitrate_bps: 4_000_000,
         audio_tracks: 1,
-        preview_fps: 20,
+        preview_fps: 24,
         webcam_overlay: false,
+        preview_only: true,
     }
     let handle: u64 = 0
     if bc_ffi.BcNative.session_start(session_cfg, mut handle) == 0 {
@@ -51,7 +59,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
     }
 
     let preview_buf: Vec<u8> = []
-    for _ in 0..1_048_576 {
+    for _ in 0..3_700_000 {
         preview_buf.push(0)
     }
 
@@ -62,7 +70,8 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
         mut state,
         { _s, mut sh =>
             sh.window(ui.app.MAIN, "BloodCam", 1180.0, 760.0)
-            sh.every("preview", std.time.millis(50), StudioMsg.PreviewTick)
+            sh.on_change({ info => StudioMsg.WindowResized(info.w, info.h) })
+            sh.every("preview", std.time.millis(42), StudioMsg.PreviewTick)
         },
         { _id, s, mut v => draw_studio(s, mut v) },
         { mut s, move msg, mut cmds =>
@@ -74,7 +83,10 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             }
         },
     ) {
-        if state.active_handle != 0 {
+        if state.tick_count % 24 == 0 {
+            let _ = bc_ffi.BcNative.query_telemetry(mut state.telemetry)
+        }
+        if state.preview_enabled && state.active_handle != 0 {
             let info = bc_ffi.BcFrameInfo { width: 0, height: 0, byte_len: 0, seq: 0 }
             let cap = preview_buf.len().to_u32()
             let rc = bc_ffi.BcNative.session_copy_preview(
