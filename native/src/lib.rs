@@ -81,12 +81,37 @@ pub struct BcFrameInfo {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct BcAudioMeters {
-    pub peak_l_db: f32,
-    pub peak_r_db: f32,
-    pub rms_l_db: f32,
-    pub rms_r_db: f32,
-    pub comp_reduction_db: f32,
-    pub gate_open: bool,
+    pub sys_peak_l_db: f32,
+    pub sys_peak_r_db: f32,
+    pub sys_rms_l_db: f32,
+    pub sys_rms_r_db: f32,
+    pub mic_peak_l_db: f32,
+    pub mic_peak_r_db: f32,
+    pub mic_rms_l_db: f32,
+    pub mic_rms_r_db: f32,
+    pub sys_comp_reduction_db: f32,
+    pub mic_comp_reduction_db: f32,
+    pub sys_gate_open: bool,
+    pub mic_gate_open: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct BcAudioChannelConfig {
+    pub gain_db: f32,
+    pub gate_open_db: f32,
+    pub gate_close_db: f32,
+    pub comp_threshold_db: f32,
+    pub comp_ratio: f32,
+    pub comp_makeup_db: f32,
+    pub monitor_mode: u32,
+    pub process_pid: u32,
+    pub muted: bool,
+    pub rnnoise: bool,
+    pub gate_enabled: bool,
+    pub comp_enabled: bool,
+    pub ducking_enabled: bool,
+    pub include_process_tree: bool,
 }
 
 #[repr(C)]
@@ -107,7 +132,7 @@ struct SessionShared {
     video_config: Mutex<Vec<u8>>,
     preview_rgba: Mutex<(u32, u32, u64, Vec<u8>)>,
     snapshot_rgba: Mutex<(u32, u32, u64, Vec<u8>)>,
-    meter: Mutex<audio::MeterSnapshot>,
+    audio: audio::AudioEngine,
 }
 
 struct SessionHandle {
@@ -223,6 +248,75 @@ pub extern "C" fn bc_source_window_title(index: u32, out_ptr: *mut u8, out_cap: 
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn bc_source_window_pid(index: u32) -> u32 {
+    capture::list_windows()
+        .get(index as usize)
+        .map(|w| w.pid)
+        .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bc_audio_device_count(capture: bool) -> u32 {
+    audio::list_audio_devices(capture).len() as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bc_audio_device_name(capture: bool, index: u32, out_ptr: *mut u8, out_cap: u32) -> u32 {
+    if out_ptr.is_null() || out_cap == 0 {
+        return 0;
+    }
+    let devices = audio::list_audio_devices(capture);
+    let Some(dev) = devices.get(index as usize) else {
+        return 0;
+    };
+    let bytes = dev.name.as_bytes();
+    let n = bytes.len().min(out_cap as usize);
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), out_ptr, n);
+    }
+    n as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bc_session_set_audio_channel(
+    handle: u64,
+    channel: u32,
+    cfg: *const BcAudioChannelConfig,
+) -> i32 {
+    if cfg.is_null() {
+        return BC_ERR_NULL;
+    }
+    let shared = {
+        let guard = SESSIONS.lock();
+        guard.as_ref().and_then(|m| m.get(&handle)).map(|h| h.shared.clone())
+    };
+    let Some(shared) = shared else {
+        return BC_ERR_BAD_HANDLE;
+    };
+    let c = unsafe { *cfg };
+    shared.audio.set_channel_config(
+        channel,
+        audio::DspConfig {
+            rnnoise: c.rnnoise,
+            gate_enabled: c.gate_enabled,
+            gate_open_db: c.gate_open_db,
+            gate_close_db: c.gate_close_db,
+            comp_enabled: c.comp_enabled,
+            comp_threshold_db: c.comp_threshold_db,
+            comp_ratio: c.comp_ratio.max(1.0),
+            comp_makeup_db: c.comp_makeup_db,
+            gain_db: c.gain_db,
+            muted: c.muted,
+            ducking_enabled: c.ducking_enabled,
+            monitor_mode: c.monitor_mode,
+            process_pid: c.process_pid,
+            include_process_tree: c.include_process_tree,
+        },
+    );
+    0
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn bc_session_audio_meters(handle: u64, out: *mut BcAudioMeters) -> i32 {
     if out.is_null() {
         return BC_ERR_NULL;
@@ -234,15 +328,21 @@ pub extern "C" fn bc_session_audio_meters(handle: u64, out: *mut BcAudioMeters) 
     let Some(shared) = shared else {
         return BC_ERR_BAD_HANDLE;
     };
-    let m = *shared.meter.lock();
+    let m = shared.audio.meters();
     unsafe {
         *out = BcAudioMeters {
-            peak_l_db: m.peak_l_db,
-            peak_r_db: m.peak_r_db,
-            rms_l_db: m.rms_l_db,
-            rms_r_db: m.rms_r_db,
-            comp_reduction_db: m.comp_reduction_db,
-            gate_open: m.gate_open,
+            sys_peak_l_db: m.sys.peak_l_db,
+            sys_peak_r_db: m.sys.peak_r_db,
+            sys_rms_l_db: m.sys.rms_l_db,
+            sys_rms_r_db: m.sys.rms_r_db,
+            mic_peak_l_db: m.mic.peak_l_db,
+            mic_peak_r_db: m.mic.peak_r_db,
+            mic_rms_l_db: m.mic.rms_l_db,
+            mic_rms_r_db: m.mic.rms_r_db,
+            sys_comp_reduction_db: m.sys.comp_reduction_db,
+            mic_comp_reduction_db: m.mic.comp_reduction_db,
+            sys_gate_open: m.sys.gate_open,
+            mic_gate_open: m.mic.gate_open,
         };
     }
     0
@@ -260,7 +360,6 @@ pub extern "C" fn bc_session_start(cfg: *const BcSessionConfig, out_handle: *mut
         .or_else(|| displays.first())
         .cloned()
         .unwrap_or(capture::DisplayInfo {
-            index: 0,
             x: 0,
             y: 0,
             width: 1920,
@@ -284,7 +383,7 @@ pub extern "C" fn bc_session_start(cfg: *const BcSessionConfig, out_handle: *mut
         video_config: Mutex::new(Vec::new()),
         preview_rgba: Mutex::new((0, 0, 0, Vec::new())),
         snapshot_rgba: Mutex::new((0, 0, 0, Vec::new())),
-        meter: Mutex::new(audio::MeterSnapshot::default()),
+        audio: audio::AudioEngine::start(!cfg.preview_only),
     });
 
     let shared_bg = shared.clone();
@@ -361,8 +460,6 @@ pub extern "C" fn bc_session_start(cfg: *const BcSessionConfig, out_handle: *mut
             }
         }
 
-        let mut dsp = audio::ChannelDsp::new();
-        let dsp_cfg = audio::DspConfig::default();
         let mut nv12 = Vec::new();
         let mut preview_buf = Vec::new();
         let mut pcm_f32 = vec![0.0f32; 1024 * 2];
@@ -377,7 +474,6 @@ pub extern "C" fn bc_session_start(cfg: *const BcSessionConfig, out_handle: *mut
         let mut frame_no: u64 = 0;
         let mut snap_seq: u64 = 0;
         let mut audio_accum: f64 = 0.0;
-        let mut phase: f32 = 0.0;
 
         while !shared_bg.stop.load(Ordering::Relaxed) {
             let t0 = Instant::now();
@@ -439,16 +535,9 @@ pub extern "C" fn bc_session_start(cfg: *const BcSessionConfig, out_handle: *mut
             audio_accum += (audio::SAMPLE_RATE as f64) / (fps as f64);
             while audio_accum >= 1024.0 {
                 audio_accum -= 1024.0;
-                for i in 0..1024 {
-                    let s = (phase.sin()) * 0.02;
-                    phase += 0.0576;
-                    pcm_f32[i * 2] = s;
-                    pcm_f32[i * 2 + 1] = s;
-                }
-                let meter = dsp.process_stereo_f32(&dsp_cfg, &mut pcm_f32);
-                *shared_bg.meter.lock() = meter;
-                audio::f32_to_i16_stereo(&pcm_f32, &mut pcm_i16);
                 for (ti, ae) in aencs.iter_mut().enumerate() {
+                    shared_bg.audio.pop_track_1024(ti, &mut pcm_f32);
+                    audio::f32_to_i16_stereo(&pcm_f32, &mut pcm_i16);
                     if let Ok(apkts) = ae.encode_pcm_i16(&pcm_i16) {
                         let mut q = shared_bg.packets.lock();
                         for p in apkts {
@@ -535,6 +624,7 @@ pub extern "C" fn bc_session_stop(handle: u64) -> i32 {
         return BC_ERR_BAD_HANDLE;
     };
     sess.shared.stop.store(true, Ordering::Relaxed);
+    sess.shared.audio.stop();
     let worker = sess.worker.take();
     drop(guard);
     if let Some(jh) = worker {
@@ -869,6 +959,35 @@ mod tests {
         assert_eq!(nals[0][0] & 0x1F, 7);
         assert_eq!(nals[1][0] & 0x1F, 8);
         assert_eq!(nals[2][0] & 0x1F, 5);
+    }
+
+    #[test]
+    fn wasapi_audio_engine_starts_updates_dsp_and_stops_cleanly() {
+        let engine = audio::AudioEngine::start(true);
+        engine.set_channel_config(
+            0,
+            audio::DspConfig {
+                gain_db: -3.0,
+                rnnoise: true,
+                gate_enabled: true,
+                comp_enabled: true,
+                ..Default::default()
+            },
+        );
+        engine.set_channel_config(
+            1,
+            audio::DspConfig {
+                gain_db: 0.0,
+                muted: true,
+                ..Default::default()
+            },
+        );
+        thread::sleep(Duration::from_millis(60));
+        let m = engine.meters();
+        assert!(m.mic.peak_l_db <= -99.0);
+        let mut frame = vec![0.0f32; 1024 * 2];
+        engine.pop_track_1024(0, &mut frame);
+        engine.stop();
     }
 
     #[test]

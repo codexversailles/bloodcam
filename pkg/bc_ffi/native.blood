@@ -66,12 +66,37 @@ pub struct BcFrameInfo {
 @repr(C)
 @derive(Copy)
 pub struct BcAudioMeters {
-    pub peak_l_db: f32,
-    pub peak_r_db: f32,
-    pub rms_l_db: f32,
-    pub rms_r_db: f32,
-    pub comp_reduction_db: f32,
-    pub gate_open: bool,
+    pub sys_peak_l_db: f32,
+    pub sys_peak_r_db: f32,
+    pub sys_rms_l_db: f32,
+    pub sys_rms_r_db: f32,
+    pub mic_peak_l_db: f32,
+    pub mic_peak_r_db: f32,
+    pub mic_rms_l_db: f32,
+    pub mic_rms_r_db: f32,
+    pub sys_comp_reduction_db: f32,
+    pub mic_comp_reduction_db: f32,
+    pub sys_gate_open: bool,
+    pub mic_gate_open: bool,
+}
+
+@repr(C)
+@derive(Copy)
+pub struct BcAudioChannelConfig {
+    pub gain_db: f32,
+    pub gate_open_db: f32,
+    pub gate_close_db: f32,
+    pub comp_threshold_db: f32,
+    pub comp_ratio: f32,
+    pub comp_makeup_db: f32,
+    pub monitor_mode: u32,
+    pub process_pid: u32,
+    pub muted: bool,
+    pub rnnoise: bool,
+    pub gate_enabled: bool,
+    pub comp_enabled: bool,
+    pub ducking_enabled: bool,
+    pub include_process_tree: bool,
 }
 
 @repr(C)
@@ -90,6 +115,9 @@ pub shareable extern service BcNative {
     fn source_window_count() -> u32 = "bc_source_window_count";
     fn source_display_label(index: u32, mut out: [u8], cap: u32) -> u32 = "bc_source_display_label";
     fn source_window_title(index: u32, mut out: [u8], cap: u32) -> u32 = "bc_source_window_title";
+    fn source_window_pid(index: u32) -> u32 = "bc_source_window_pid";
+    fn audio_device_count(capture: bool) -> u32 = "bc_audio_device_count";
+    fn audio_device_name(capture: bool, index: u32, mut out: [u8], cap: u32) -> u32 = "bc_audio_device_name";
     fn session_start(cfg: BcSessionConfig, mut out_handle: u64) -> i32 = "bc_session_start";
     fn session_stop(handle: u64) -> i32 = "bc_session_stop";
     fn session_destroy(handle: u64) -> i32 = "bc_session_destroy";
@@ -97,6 +125,7 @@ pub shareable extern service BcNative {
     fn session_pop_packet(handle: u64, mut out_hdr: BcPacketHeader, mut out_buf: [u8], cap: u32) -> i32 = "bc_session_pop_packet";
     fn session_copy_snapshot(handle: u64, mut out_info: BcFrameInfo, mut out_buf: [u8], cap: u32) -> i32 = "bc_session_copy_snapshot";
     fn session_copy_preview(handle: u64, mut out_info: BcFrameInfo, mut out_buf: [u8], cap: u32) -> i32 = "bc_session_copy_preview";
+    fn session_set_audio_channel(handle: u64, channel: u32, cfg: BcAudioChannelConfig) -> i32 = "bc_session_set_audio_channel";
     fn session_audio_meters(handle: u64, mut out: BcAudioMeters) -> i32 = "bc_session_audio_meters";
     fn dpapi_protect(input: [u8], in_len: u32, mut out: [u8], out_cap: u32) -> i32 = "bc_dpapi_protect";
     fn dpapi_unprotect(input: [u8], in_len: u32, mut out: [u8], out_cap: u32) -> i32 = "bc_dpapi_unprotect";

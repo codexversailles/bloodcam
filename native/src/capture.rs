@@ -16,12 +16,12 @@ use windows::Win32::Graphics::Gdi::{
     MONITORINFOEXW, ReleaseDC, SRCCOPY, SelectObject, BitBlt,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, IsIconic, IsWindowVisible,
+    EnumWindows, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+    IsIconic, IsWindowVisible,
 };
 
 #[derive(Clone, Debug)]
 pub struct DisplayInfo {
-    pub index: u32,
     pub x: i32,
     pub y: i32,
     pub width: u32,
@@ -33,6 +33,7 @@ pub struct DisplayInfo {
 #[derive(Clone, Debug)]
 pub struct WindowSourceInfo {
     pub hwnd: u64,
+    pub pid: u32,
     pub width: u32,
     pub height: u32,
     pub title: String,
@@ -56,7 +57,6 @@ pub fn list_displays() -> Vec<DisplayInfo> {
             let primary = (info.monitorInfo.dwFlags & 1) != 0;
             let idx = vec.len() as u32;
             vec.push(DisplayInfo {
-                index: idx,
                 x: rc.left,
                 y: rc.top,
                 width: w,
@@ -72,7 +72,6 @@ pub fn list_displays() -> Vec<DisplayInfo> {
     }
     if out.is_empty() {
         out.push(DisplayInfo {
-            index: 0,
             x: 0,
             y: 0,
             width: 1920,
@@ -107,8 +106,11 @@ pub fn list_windows() -> Vec<WindowSourceInfo> {
                 let w = (rc.right - rc.left).max(0) as u32;
                 let h = (rc.bottom - rc.top).max(0) as u32;
                 if w >= 64 && h >= 64 {
+                    let mut pid: u32 = 0;
+                    let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
                     vec.push(WindowSourceInfo {
                         hwnd: hwnd.0 as usize as u64,
+                        pid,
                         width: w,
                         height: h,
                         title,
