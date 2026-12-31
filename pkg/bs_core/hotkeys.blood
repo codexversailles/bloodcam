@@ -1,0 +1,114 @@
+namespace bs_core;
+
+@derive(Copy, Eq, std.Json)
+pub struct KeyMods {
+    pub ctrl: bool = false,
+    pub alt: bool = false,
+    pub shift: bool = false,
+    pub win: bool = false,
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct HotkeyBinding {
+    pub key_code: u32,
+    pub mods: KeyMods = KeyMods {},
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct DualBinding {
+    pub primary: Option<HotkeyBinding> = .None,
+    pub secondary: Option<HotkeyBinding> = .None,
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum HotkeyAction {
+    ToggleStream,
+    ToggleRecord,
+    TogglePause,
+    SaveReplay,
+    Screenshot,
+    MuteSystem,
+    MuteMic,
+    PttMic,
+    SwitchScene { index: u32 },
+}
+
+@derive(Copy, Eq)
+pub struct PttState {
+    pub held_count: u32 = 0,
+    pub active: bool = false,
+}
+
+pub fn has_any_mod(m: KeyMods) -> bool {
+    m.ctrl || m.alt || m.shift || m.win
+}
+
+pub fn is_modifier_vk(vk: u32) -> bool {
+    vk == 0x10 || vk == 0x11 || vk == 0x12 || vk == 0x5B || vk == 0x5C
+        || vk == 0xA0 || vk == 0xA1 || vk == 0xA2 || vk == 0xA3 || vk == 0xA4 || vk == 0xA5
+}
+
+pub fn is_valid_hotkey(b: HotkeyBinding) -> bool {
+    if b.key_code == 0 || is_modifier_vk(b.key_code) {
+        return false
+    }
+    let is_fn_key = b.key_code >= 0x70 && b.key_code <= 0x87
+    let is_numpad = b.key_code >= 0x60 && b.key_code <= 0x6F
+    let is_special = b.key_code == 0x13 || b.key_code == 0x2C || b.key_code == 0x91
+    if is_fn_key || is_numpad || is_special {
+        return true
+    }
+    b.mods.ctrl || b.mods.alt || b.mods.win
+}
+
+pub fn vk_label(vk: u32) -> str {
+    if vk >= 0x41 && vk <= 0x5A {
+        let out = std.bytes.Bytes.with_capacity(1)
+        out.push_byte(vk.to_u8())
+        return out.to_str() catch { std.Malformed { .. } => "?" }
+    }
+    if vk >= 0x30 && vk <= 0x39 {
+        let out = std.bytes.Bytes.with_capacity(1)
+        out.push_byte(vk.to_u8())
+        return out.to_str() catch { std.Malformed { .. } => "?" }
+    }
+    if vk >= 0x70 && vk <= 0x87 {
+        let n = vk - 0x70 + 1
+        return "F${n}"
+    }
+    if vk >= 0x60 && vk <= 0x69 {
+        let n = vk - 0x60
+        return "Num${n}"
+    }
+    match vk {
+        0x20 => "Space",
+        0x0D => "Enter",
+        0x1B => "Esc",
+        0x09 => "Tab",
+        0x2C => "PrtSc",
+        0x13 => "Pause",
+        _ => "Key(${vk})",
+    }
+}
+
+pub fn format_binding(b: HotkeyBinding) -> str {
+    let out = ""
+    if b.mods.ctrl { out.push("Ctrl+") }
+    if b.mods.alt { out.push("Alt+") }
+    if b.mods.shift { out.push("Shift+") }
+    if b.mods.win { out.push("Win+") }
+    out.push(vk_label(b.key_code))
+    out
+}
+
+pub fn ptt_on_press(s: PttState) -> PttState {
+    PttState { held_count: s.held_count + 1, active: true }
+}
+
+pub fn ptt_on_release(s: PttState) -> PttState {
+    if s.held_count <= 1 {
+        PttState { held_count: 0, active: false }
+    } else {
+        PttState { held_count: s.held_count - 1, active: true }
+    }
+}

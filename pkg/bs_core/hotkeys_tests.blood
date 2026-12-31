@@ -1,0 +1,29 @@
+namespace bs_core;
+
+test "hotkey validation rejects bare typing keys and bare modifiers" {
+    let bare_a = HotkeyBinding { key_code: 0x41, mods: KeyMods {} }
+    assert !is_valid_hotkey(bare_a)
+
+    let bare_ctrl = HotkeyBinding { key_code: 0x11, mods: KeyMods { ctrl: true } }
+    assert !is_valid_hotkey(bare_ctrl)
+
+    let f9 = HotkeyBinding { key_code: 0x78, mods: KeyMods {} }
+    assert is_valid_hotkey(f9)
+    assert format_binding(f9) == "F9"
+
+    let ctrl_shift_r = HotkeyBinding { key_code: 0x52, mods: KeyMods { ctrl: true, shift: true } }
+    assert is_valid_hotkey(ctrl_shift_r)
+    assert format_binding(ctrl_shift_r) == "Ctrl+Shift+R"
+}
+
+test "push-to-talk refcount state transitions" {
+    let s = PttState {}
+    assert !s.active
+    let s1 = ptt_on_press(s)
+    assert s1.active
+    let s2 = ptt_on_press(s1)
+    let s3 = ptt_on_release(s2)
+    assert s3.active
+    let s4 = ptt_on_release(s3)
+    assert !s4.active
+}
