@@ -1,0 +1,35 @@
+namespace bs_core;
+
+test "profile name sanitization strips filesystem hazards" {
+    assert sanitize_profile_name("  ") == "Default"
+    assert sanitize_profile_name("TikTok: 1080p/60") == "TikTok_ 1080p_60"
+}
+
+test "profile store CRUD and JSON import/export" {
+    let cfg = default_config()
+    cfg.output.fps = 30
+    cfg.stream.bitrate_kbps = 4500
+
+    let store = ProfileStore {}
+    let p1 = capture_profile("Low Bandwidth", cfg)
+    upsert_profile(mut store, move p1)
+    assert store.profiles.len() == 1
+
+    let found = find_profile(store, "Low Bandwidth")
+    assert found.is_some()
+
+    let json = export_profile_json(found.unwrap_or(capture_profile("Default", cfg)))
+    let imported = import_profile_json(json)?
+    assert imported.name == "Low Bandwidth"
+    assert imported.output.fps == 30
+    assert imported.stream.bitrate_kbps == 4500
+
+    let cfg2 = default_config()
+    apply_profile(mut cfg2, imported)
+    assert cfg2.active_profile == "Low Bandwidth"
+    assert cfg2.output.fps == 30
+
+    assert delete_profile(mut store, "Low Bandwidth")
+    assert !delete_profile(mut store, "Low Bandwidth")
+    assert store.profiles.len() == 0
+}

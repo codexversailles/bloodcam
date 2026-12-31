@@ -1,0 +1,64 @@
+namespace bs_core;
+
+test "quality bitrate scales and clamps" {
+    let med_1080 = quality_bitrate(Quality.Medium, 1920, 1080, 60)
+    assert med_1080 == 15_000_000
+
+    let high_1080 = quality_bitrate(Quality.High, 1920, 1080, 60)
+    assert high_1080 == 28_000_000
+
+    let low_720_30 = quality_bitrate(Quality.Low, 1280, 720, 30)
+    assert low_720_30 >= MIN_VIDEO_BITRATE
+    assert low_720_30 <= MAX_VIDEO_BITRATE
+    assert low_720_30 % 1000 == 0
+}
+
+test "canvas size handles 16:9 stretch and macroblock cap" {
+    let c43 = canvas_size(true, CanvasSize { width: 1280, height: 1024 })
+    assert c43.width == 1820
+    assert c43.height == 1024
+
+    let c169 = canvas_size(true, CanvasSize { width: 1920, height: 1080 })
+    assert c169.width == 1920
+    assert c169.height == 1080
+
+    let ctall = canvas_size(true, CanvasSize { width: 2560, height: 2880 })
+    assert ctall.width == 3840
+    assert ctall.height == 2160
+}
+
+test "output resolution downscales proportionally and clamps custom" {
+    let down = resolve_output_size(Resolution.P720, CanvasSize { width: 1920, height: 1080 })
+    assert down.width == 1280
+    assert down.height == 720
+
+    let no_up = resolve_output_size(Resolution.P1440, CanvasSize { width: 1920, height: 1080 })
+    assert no_up.width == 1920
+    assert no_up.height == 1080
+
+    let custom = resolve_output_size(Resolution.Custom { width: 1281, height: 99 }, CanvasSize { width: 1920, height: 1080 })
+    assert custom.width == 1280
+    assert custom.height == 120
+}
+
+test "settings path prefers portable file when present" {
+    let portable = resolve_settings_path("D:\\Tools\\BloodShot", true, "C:\\Users\\a\\AppData\\Roaming")
+    assert portable == "D:\\Tools\\BloodShot\\settings.json"
+
+    let installed = resolve_settings_path("C:\\Program Files\\BloodShot", false, "C:\\Users\\a\\AppData\\Roaming")
+    assert installed == "C:\\Users\\a\\AppData\\Roaming\\bloodshot\\settings.json"
+}
+
+test "config JSON round-trip preserves fields" {
+    let cfg = default_config()
+    cfg.language = "ja"
+    cfg.output.codec = VideoCodec.Hevc
+    cfg.output.audio_tracks = 4
+    cfg.output.split = SplitMode.ByMinutes { minutes: 15 }
+    cfg.stream.bitrate_kbps = 8500
+    cfg.system_audio.filters.rnnoise = true
+
+    let encoded = encode_config(cfg)
+    let decoded = decode_config(encoded)?
+    assert decoded == cfg
+}

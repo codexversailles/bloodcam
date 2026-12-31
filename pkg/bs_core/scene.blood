@@ -1,13 +1,6 @@
 namespace bs_core;
 
 @derive(Copy, Eq)
-pub enum VideoCodec {
-    H264,
-    Hevc,
-    Av1,
-}
-
-@derive(Copy, Eq)
 pub struct CanvasSize {
     pub width: u32,
     pub height: u32,

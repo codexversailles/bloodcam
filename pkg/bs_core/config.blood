@@ -1,0 +1,291 @@
+namespace bs_core;
+
+pub const CONFIG_SCHEMA_VERSION: u32 = 1;
+pub const MIN_VIDEO_BITRATE: u32 = 1_500_000;
+pub const MAX_VIDEO_BITRATE: u32 = 80_000_000;
+pub const MIN_RECORDING_BITRATE_KBPS: u32 = 2_000;
+pub const MAX_RECORDING_BITRATE_KBPS: u32 = 80_000;
+pub const MAX_FRAME_WIDTH: u32 = 3840;
+pub const MAX_MACROBLOCKS: u32 = 36864;
+pub const MAX_16_BY_9_HEIGHT: u32 = 2160;
+pub const CUSTOM_MIN_WIDTH: u32 = 160;
+pub const CUSTOM_MAX_WIDTH: u32 = 3840;
+pub const CUSTOM_MIN_HEIGHT: u32 = 120;
+pub const CUSTOM_MAX_HEIGHT: u32 = 2160;
+pub const AUDIO_TRACK_COUNT: u8 = 4;
+
+@derive(Copy, Eq, std.Json)
+pub enum VideoCodec {
+    H264,
+    Hevc,
+    Av1,
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum EncoderPreference {
+    Auto,
+    Hardware,
+    Software,
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum Quality {
+    Low,
+    Medium,
+    High,
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum Resolution {
+    Native,
+    P1440,
+    P1080,
+    P936,
+    P720,
+    P480,
+    Custom { width: u32, height: u32 },
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum RateControl {
+    Vbr,
+    Cbr,
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum SplitMode {
+    None,
+    ByMegabytes { mb: u32 },
+    ByMinutes { minutes: u32 },
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum MonitorMode {
+    Off,
+    MonitorOnly,
+    MonitorAndOutput,
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum StreamService {
+    Twitch,
+    YouTube,
+    Kick,
+    TikTok,
+    Custom,
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct WindowPlacement {
+    pub x: i32 = 0,
+    pub y: i32 = 0,
+    pub width: u32 = 1180,
+    pub height: u32 = 800,
+    pub maximized: bool = false,
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct NoiseGateConfig {
+    pub enabled: bool = false,
+    pub open_threshold_db: i32 = -36,
+    pub close_threshold_db: i32 = -42,
+    pub attack_ms: u32 = 10,
+    pub hold_ms: u32 = 150,
+    pub release_ms: u32 = 150,
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct CompressorConfig {
+    pub enabled: bool = false,
+    pub threshold_db: i32 = -18,
+    pub ratio_tenths: u32 = 40,
+    pub attack_ms: u32 = 6,
+    pub release_ms: u32 = 60,
+    pub makeup_db: i32 = 0,
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct DuckingConfig {
+    pub enabled: bool = false,
+    pub threshold_db: i32 = -30,
+    pub reduction_db: i32 = 12,
+    pub attack_ms: u32 = 15,
+    pub release_ms: u32 = 250,
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct ChannelFilters {
+    pub rnnoise: bool = false,
+    pub gate: NoiseGateConfig = NoiseGateConfig {},
+    pub compressor: CompressorConfig = CompressorConfig {},
+    pub ducking: DuckingConfig = DuckingConfig {},
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct ChannelSettings {
+    pub volume_tenths_db: i32 = 0,
+    pub muted: bool = false,
+    pub track_mask: u8 = 1,
+    pub monitor: MonitorMode = MonitorMode.Off,
+    pub filters: ChannelFilters = ChannelFilters {},
+}
+
+@derive(Eq, std.Json)
+pub struct StreamTarget {
+    pub id: str = "primary",
+    pub name: str = "Primary",
+    pub service: StreamService = StreamService.Twitch,
+    pub url: str = "",
+    pub key_dpapi_b64: str = "",
+    pub enabled: bool = true,
+}
+
+@derive(Eq, std.Json)
+pub struct StreamConfig {
+    pub primary: StreamTarget = StreamTarget {},
+    pub extras: Vec<StreamTarget> = [],
+    pub bitrate_kbps: u32 = 6000,
+    pub rate_control: RateControl = RateControl.Cbr,
+    pub keyframe_secs: u32 = 2,
+    pub delay_secs: u32 = 0,
+    pub audio_track: u8 = 1,
+}
+
+@derive(Eq, std.Json)
+pub struct OutputConfig {
+    pub directory: str = "",
+    pub quality: Quality = Quality.Medium,
+    pub resolution: Resolution = Resolution.Native,
+    pub fps: u32 = 60,
+    pub codec: VideoCodec = VideoCodec.H264,
+    pub encoder: EncoderPreference = EncoderPreference.Auto,
+    pub custom_bitrate_kbps: u32 = 0,
+    pub audio_bitrate_kbps: u32 = 192,
+    pub audio_tracks: u8 = 1,
+    pub stretch_16_9: bool = false,
+    pub fragmented_mp4: bool = true,
+    pub replay_enabled: bool = false,
+    pub replay_seconds: u32 = 30,
+    pub split: SplitMode = SplitMode.None,
+}
+
+@derive(Eq, std.Json)
+pub struct Config {
+    pub version: u32 = CONFIG_SCHEMA_VERSION,
+    pub language: str = "en",
+    pub active_profile: str = "Default",
+    pub active_scene: str = "Scene",
+    pub window: Option<WindowPlacement> = .None,
+    pub output: OutputConfig = OutputConfig {},
+    pub stream: StreamConfig = StreamConfig {},
+    pub system_audio: ChannelSettings = ChannelSettings {},
+    pub mic_audio: ChannelSettings = ChannelSettings {},
+}
+
+pub fn even_floor(v: u32) -> u32 {
+    let e = v - (v % 2)
+    if e < 2 { 2 } else { e }
+}
+
+pub fn clamp_u32(v: u32, lo: u32, hi: u32) -> u32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+pub fn quality_bitrate(q: Quality, width: u32, height: u32, fps: u32) -> u32 {
+    let w = even_floor(width).to_f64()
+    let h = even_floor(height).to_f64()
+    let f = if fps == 0 { 60.0 } else { fps.to_f64() }
+    let ref_bps = match q {
+        Quality.Low => 8_000_000.0,
+        Quality.Medium => 15_000_000.0,
+        Quality.High => 28_000_000.0,
+    }
+    let floor_60 = match q {
+        Quality.Low => 5_000_000.0,
+        Quality.Medium => 8_000_000.0,
+        Quality.High => 15_000_000.0,
+    }
+    let pixel_rate = (w * h * f) / (1920.0 * 1080.0 * 60.0)
+    let floor_bps = floor_60 * (f / 60.0)
+    let scaled = ref_bps * std.f64.pow(pixel_rate, 0.75)
+    let chosen = std.f64.max(scaled, floor_bps)
+    let clamped = std.f64.clamp(chosen, MIN_VIDEO_BITRATE.to_f64(), MAX_VIDEO_BITRATE.to_f64())
+    let rounded_kbps = std.f64.round(clamped / 1000.0)
+    (rounded_kbps * 1000.0).to_u64().to_u32()
+}
+
+fn sixteen_nine_width_uncapped(height: u32) -> u32 {
+    let raw = ((height.to_u64() * 16) / 9 + 1).to_u32()
+    raw - (raw % 2)
+}
+
+pub fn canvas_size(stretch_16_9: bool, source: CanvasSize) -> CanvasSize {
+    let src_w = even_floor(source.width)
+    let src_h = even_floor(source.height)
+    if !stretch_16_9 {
+        return CanvasSize { width: src_w, height: src_h }
+    }
+    if sixteen_nine_width_uncapped(src_h) <= src_w {
+        return CanvasSize { width: src_w, height: src_h }
+    }
+    let capped_h = if src_h > MAX_16_BY_9_HEIGHT { MAX_16_BY_9_HEIGHT } else { src_h }
+    let w = sixteen_nine_width_uncapped(capped_h)
+    let capped_w = if w > MAX_FRAME_WIDTH { MAX_FRAME_WIDTH } else { w }
+    CanvasSize { width: capped_w, height: capped_h }
+}
+
+pub fn clamp_resolution(res: Resolution) -> Resolution {
+    match res {
+        Resolution.Custom { width, height } => Resolution.Custom {
+            width: even_floor(clamp_u32(width, CUSTOM_MIN_WIDTH, CUSTOM_MAX_WIDTH)),
+            height: even_floor(clamp_u32(height, CUSTOM_MIN_HEIGHT, CUSTOM_MAX_HEIGHT)),
+        },
+        other => other,
+    }
+}
+
+pub fn resolve_output_size(res: Resolution, canvas: CanvasSize) -> CanvasSize {
+    let cw = even_floor(canvas.width)
+    let ch = even_floor(canvas.height)
+    match clamp_resolution(res) {
+        Resolution.Native => CanvasSize { width: cw, height: ch },
+        Resolution.Custom { width, height } => CanvasSize { width: width, height: height },
+        Resolution.P1440 => scale_down_to_height(cw, ch, 1440),
+        Resolution.P1080 => scale_down_to_height(cw, ch, 1080),
+        Resolution.P936 => scale_down_to_height(cw, ch, 936),
+        Resolution.P720 => scale_down_to_height(cw, ch, 720),
+        Resolution.P480 => scale_down_to_height(cw, ch, 480),
+    }
+}
+
+fn scale_down_to_height(cw: u32, ch: u32, target_h: u32) -> CanvasSize {
+    if ch <= target_h {
+        return CanvasSize { width: cw, height: ch }
+    }
+    let scaled_w = ((cw.to_u64() * target_h.to_u64()) / ch.to_u64()).to_u32()
+    CanvasSize { width: even_floor(scaled_w), height: even_floor(target_h) }
+}
+
+pub fn clamp_track_mask(mask: u8) -> u8 {
+    let m = mask % 16
+    if m == 0 { 1 } else { m }
+}
+
+pub fn resolve_settings_path(exe_dir: str, portable_exists: bool, appdata_dir: str) -> str {
+    if portable_exists {
+        return "${exe_dir}\\settings.json"
+    }
+    "${appdata_dir}\\bloodshot\\settings.json"
+}
+
+pub fn default_config() -> Config {
+    Config {}
+}
+
+pub fn encode_config(cfg: Config) -> str {
+    std.json.encode_pretty(cfg)
+}
+
+pub fn decode_config(text: str) -> Config fails { std.json.Bad } {
+    std.json.decode<Config>(text)?
+}

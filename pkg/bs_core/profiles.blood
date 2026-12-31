@@ -1,0 +1,92 @@
+namespace bs_core;
+
+@derive(Eq, std.Json)
+pub struct Profile {
+    pub name: str,
+    pub output: OutputConfig,
+    pub stream: StreamConfig,
+}
+
+@derive(Eq, std.Json)
+pub struct ProfileStore {
+    pub profiles: Vec<Profile> = [],
+}
+
+pub fn sanitize_profile_name(raw: str) -> str {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        return "Default"
+    }
+    let out = std.bytes.Bytes.with_capacity(trimmed.len())
+    for i in 0..trimmed.len() {
+        let b = trimmed.byte(i)
+        let bad = b == 47 || b == 92 || b == 58 || b == 42 || b == 63 || b == 34 || b == 60 || b == 62 || b == 124
+        if bad {
+            out.push_byte(95)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => "Default" }
+}
+
+pub fn capture_profile(name: str, cfg: Config) -> Profile {
+    Profile {
+        name: sanitize_profile_name(name),
+        output: cfg.output.clone(),
+        stream: cfg.stream.clone(),
+    }
+}
+
+pub fn apply_profile(mut cfg: Config, profile: Profile) {
+    cfg.active_profile = profile.name.clone()
+    cfg.output = profile.output.clone()
+    cfg.stream = profile.stream.clone()
+}
+
+pub fn upsert_profile(mut store: ProfileStore, move profile: Profile) {
+    let target = profile.name.clone()
+    for i in 0..store.profiles.len() {
+        if store.profiles[i].name == target {
+            store.profiles[i] = move profile
+            return
+        }
+    }
+    store.profiles.push(move profile)
+}
+
+pub fn delete_profile(mut store: ProfileStore, name: str) -> bool {
+    let next: Vec<Profile> = []
+    let removed = false
+    for i in 0..store.profiles.len() {
+        if store.profiles[i].name == name {
+            removed = true
+        } else {
+            next.push(store.profiles[i].clone())
+        }
+    }
+    store.profiles = move next
+    removed
+}
+
+pub fn find_profile(store: ProfileStore, name: str) -> Option<Profile> {
+    for i in 0..store.profiles.len() {
+        if store.profiles[i].name == name {
+            return .Some(store.profiles[i].clone())
+        }
+    }
+    .None
+}
+
+pub fn export_profile_json(profile: Profile) -> str {
+    std.json.encode_pretty(profile)
+}
+
+pub fn import_profile_json(text: str) -> Profile fails { std.json.Bad } {
+    let p = std.json.decode<Profile>(text)?
+    Profile {
+        name: sanitize_profile_name(p.name),
+        output: move p.output,
+        stream: move p.stream,
+    }
+}
