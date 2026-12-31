@@ -32,9 +32,9 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
 
     let session_cfg = bc_ffi.BcSessionConfig {
         display_index: 0,
-        fps: 24,
-        out_width: 1280,
-        out_height: 720,
+        fps: 30,
+        out_width: 768,
+        out_height: 432,
         crop_x: 0,
         crop_y: 0,
         crop_w: 0,
@@ -42,7 +42,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
         codec: 0,
         bitrate_bps: 4_000_000,
         audio_tracks: 1,
-        preview_fps: 24,
+        preview_fps: 30,
         webcam_overlay: false,
         preview_only: true,
     }
@@ -58,8 +58,8 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
         }
     }
 
-    let preview_buf: Vec<u8> = []
-    for _ in 0..3_700_000 {
+    let preview_buf = Vec.with_capacity<u8>(1_350_000)
+    for _ in 0..1_350_000 {
         preview_buf.push(0)
     }
 
@@ -71,7 +71,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
         { _s, mut sh =>
             sh.window(ui.app.MAIN, "BloodCam", 1180.0, 760.0)
             sh.on_change({ info => StudioMsg.WindowResized(info.w, info.h) })
-            sh.every("preview", std.time.millis(42), StudioMsg.PreviewTick)
+            sh.every("preview", std.time.millis(33), StudioMsg.PreviewTick)
         },
         { _id, s, mut v => draw_studio(s, mut v) },
         { mut s, move msg, mut cmds =>
@@ -109,7 +109,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                         preview_buf.view_of()[0..blen],
                         pw,
                         ph,
-                        ui.PixelOrder.Rgba8,
+                        ui.PixelOrder.Bgra8,
                     )
                 }
                 r.invalidate(ui.app.MAIN)

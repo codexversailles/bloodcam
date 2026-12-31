@@ -1,5 +1,15 @@
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-use windows::core::BOOL;
+use windows::core::{BOOL, Interface};
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0};
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAP_READ,
+    D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
+    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+};
+use windows::Win32::Graphics::Dxgi::{
+    DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIDevice, IDXGIOutput1,
+    IDXGIOutputDuplication, IDXGIResource,
+};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS,
     DeleteDC, DeleteObject, EnumDisplayMonitors, GetDC, GetDIBits, GetMonitorInfoW, HDC, HMONITOR,
@@ -181,6 +191,186 @@ pub fn capture_rect_rgba(x: i32, y: i32, width: u32, height: u32, out_rgba: &mut
         for px in out_rgba.chunks_exact_mut(4) {
             px.swap(0, 2);
             px[3] = 255;
+        }
+        true
+    }
+}
+
+pub struct DxgiDuplicator {
+    device: ID3D11Device,
+    context: ID3D11DeviceContext,
+    dupl: IDXGIOutputDuplication,
+    staging: Option<ID3D11Texture2D>,
+    staging_w: u32,
+    staging_h: u32,
+}
+
+impl DxgiDuplicator {
+    pub fn open(display_index: u32) -> Option<Self> {
+        unsafe {
+            let mut device: Option<ID3D11Device> = None;
+            let mut context: Option<ID3D11DeviceContext> = None;
+            let levels = [D3D_FEATURE_LEVEL_11_0];
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                windows::Win32::Foundation::HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                Some(&levels),
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )
+            .ok()?;
+            let device = device?;
+            let context = context?;
+            let dxgi_dev: IDXGIDevice = device.cast().ok()?;
+            let adapter = dxgi_dev.GetAdapter().ok()?;
+            let output = adapter.EnumOutputs(display_index).or_else(|_| adapter.EnumOutputs(0)).ok()?;
+            let output1: IDXGIOutput1 = output.cast().ok()?;
+            let dupl = output1.DuplicateOutput(&device).ok()?;
+            Some(Self {
+                device,
+                context,
+                dupl,
+                staging: None,
+                staging_w: 0,
+                staging_h: 0,
+            })
+        }
+    }
+
+    pub fn capture_scaled_bgra(
+        &mut self,
+        timeout_ms: u32,
+        dst_w: u32,
+        dst_h: u32,
+        out_bgra: &mut Vec<u8>,
+    ) -> Result<bool, ()> {
+        unsafe {
+            let mut frame_info = DXGI_OUTDUPL_FRAME_INFO::default();
+            let mut resource: Option<IDXGIResource> = None;
+            match self.dupl.AcquireNextFrame(timeout_ms, &mut frame_info, &mut resource) {
+                Ok(()) => {}
+                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(false),
+                Err(_) => return Err(()),
+            }
+            let res = match resource {
+                Some(r) => r,
+                None => {
+                    let _ = self.dupl.ReleaseFrame();
+                    return Ok(false);
+                }
+            };
+            let tex_res: Result<ID3D11Texture2D, _> = res.cast();
+            let Ok(tex) = tex_res else {
+                let _ = self.dupl.ReleaseFrame();
+                return Err(());
+            };
+            let mut desc = D3D11_TEXTURE2D_DESC::default();
+            tex.GetDesc(&mut desc);
+            if self.staging.is_none() || self.staging_w != desc.Width || self.staging_h != desc.Height {
+                let mut sdesc = desc;
+                sdesc.Usage = D3D11_USAGE_STAGING;
+                sdesc.BindFlags = 0;
+                sdesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+                sdesc.MiscFlags = 0;
+                let mut st: Option<ID3D11Texture2D> = None;
+                if self.device.CreateTexture2D(&sdesc, None, Some(&mut st)).is_err() || st.is_none() {
+                    let _ = self.dupl.ReleaseFrame();
+                    return Err(());
+                }
+                self.staging = st;
+                self.staging_w = desc.Width;
+                self.staging_h = desc.Height;
+            }
+            let staging = self.staging.as_ref().unwrap();
+            self.context.CopyResource(staging, &tex);
+            let _ = self.dupl.ReleaseFrame();
+
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            if self.context.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped)).is_err() {
+                return Err(());
+            }
+            let pitch = mapped.RowPitch as usize;
+            let src_slice = std::slice::from_raw_parts(
+                mapped.pData as *const u8,
+                pitch * (desc.Height as usize),
+            );
+            crate::compositor::scale_pitched_bgra_box(
+                src_slice,
+                desc.Width,
+                desc.Height,
+                pitch,
+                dst_w,
+                dst_h,
+                out_bgra,
+            );
+            self.context.Unmap(staging, 0);
+            Ok(true)
+        }
+    }
+}
+
+pub fn capture_rect_bgra(x: i32, y: i32, width: u32, height: u32, out_bgra: &mut Vec<u8>) -> bool {
+    let w = (width & !1).max(2);
+    let h = (height & !1).max(2);
+    let byte_len = (w as usize) * (h as usize) * 4;
+    out_bgra.resize(byte_len, 255);
+    unsafe {
+        let screen_dc = GetDC(None);
+        if screen_dc.is_invalid() {
+            fill_fallback_pattern(w, h, out_bgra);
+            return false;
+        }
+        let mem_dc = CreateCompatibleDC(Some(screen_dc));
+        if mem_dc.is_invalid() {
+            let _ = ReleaseDC(None, screen_dc);
+            fill_fallback_pattern(w, h, out_bgra);
+            return false;
+        }
+        let bmp = CreateCompatibleBitmap(screen_dc, w as i32, h as i32);
+        if bmp.is_invalid() {
+            let _ = DeleteDC(mem_dc);
+            let _ = ReleaseDC(None, screen_dc);
+            fill_fallback_pattern(w, h, out_bgra);
+            return false;
+        }
+        let old = SelectObject(mem_dc, bmp.into());
+        let ok = BitBlt(mem_dc, 0, 0, w as i32, h as i32, Some(screen_dc), x, y, SRCCOPY).is_ok();
+        let mut bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w as i32,
+                biHeight: -(h as i32),
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let lines = if ok {
+            GetDIBits(
+                mem_dc,
+                bmp,
+                0,
+                h,
+                Some(out_bgra.as_mut_ptr() as *mut _),
+                &mut bmi,
+                DIB_RGB_COLORS,
+            )
+        } else {
+            0
+        };
+        let _ = SelectObject(mem_dc, old);
+        let _ = DeleteObject(bmp.into());
+        let _ = DeleteDC(mem_dc);
+        let _ = ReleaseDC(None, screen_dc);
+        if lines <= 0 {
+            fill_fallback_pattern(w, h, out_bgra);
+            return false;
         }
         true
     }

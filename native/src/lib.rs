@@ -295,11 +295,42 @@ pub extern "C" fn bc_session_start(cfg: *const BcSessionConfig, out_handle: *mut
         let mut preview_seq: u64 = 0;
 
         if cfg.preview_only {
+            let mut dupl = capture::DxgiDuplicator::open(cfg.display_index);
+            let mut dupl_fail_streak: u32 = 0;
             while !shared_bg.stop.load(Ordering::Relaxed) {
                 let t0 = Instant::now();
-                capture::capture_rect_rgba(cap_x, cap_y, cap_w, cap_h, &mut cap_rgba);
-                compositor::scale_rgba_bilinear(&cap_rgba, cap_w, cap_h, out_w, out_h, &mut scaled_rgba);
-                {
+                let mut updated = false;
+                if let Some(ref mut d) = dupl {
+                    match d.capture_scaled_bgra(40, out_w, out_h, &mut scaled_rgba) {
+                        Ok(true) => {
+                            updated = true;
+                            dupl_fail_streak = 0;
+                        }
+                        Ok(false) => {
+                            updated = false;
+                        }
+                        Err(()) => {
+                            dupl_fail_streak += 1;
+                            if dupl_fail_streak >= 3 {
+                                dupl = None;
+                            }
+                        }
+                    }
+                } else {
+                    capture::capture_rect_bgra(cap_x, cap_y, cap_w, cap_h, &mut cap_rgba);
+                    compositor::scale_pitched_bgra_box(
+                        &cap_rgba,
+                        cap_w,
+                        cap_h,
+                        (cap_w as usize) * 4,
+                        out_w,
+                        out_h,
+                        &mut scaled_rgba,
+                    );
+                    updated = true;
+                }
+
+                if updated {
                     let mut prev = shared_bg.preview_rgba.lock();
                     preview_seq += 1;
                     prev.0 = out_w;
@@ -307,14 +338,6 @@ pub extern "C" fn bc_session_start(cfg: *const BcSessionConfig, out_handle: *mut
                     prev.2 = preview_seq;
                     prev.3.clear();
                     prev.3.extend_from_slice(&scaled_rgba);
-                }
-                {
-                    let mut snap = shared_bg.snapshot_rgba.lock();
-                    snap.0 = out_w;
-                    snap.1 = out_h;
-                    snap.2 = preview_seq;
-                    snap.3.clear();
-                    snap.3.extend_from_slice(&scaled_rgba);
                 }
                 let elapsed = t0.elapsed();
                 if elapsed < frame_dur {

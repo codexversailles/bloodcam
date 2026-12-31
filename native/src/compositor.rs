@@ -23,6 +23,53 @@ pub fn probe_d3d11_hardware() -> bool {
     }
 }
 
+pub fn scale_pitched_bgra_box(
+    src: &[u8],
+    src_w: u32,
+    src_h: u32,
+    src_pitch: usize,
+    dst_w: u32,
+    dst_h: u32,
+    dst: &mut Vec<u8>,
+) {
+    let dw = (dst_w & !1).max(2) as usize;
+    let dh = (dst_h & !1).max(2) as usize;
+    dst.resize(dw * dh * 4, 255);
+    let sw = src_w as usize;
+    let sh = src_h as usize;
+    if sw == 0 || sh == 0 || src.len() < src_pitch * sh {
+        return;
+    }
+    for dy in 0..dh {
+        let y0 = (dy * sh) / dh;
+        let y1 = (((dy + 1) * sh) / dh).max(y0 + 1).min(sh);
+        let dst_row = dy * dw * 4;
+        for dx in 0..dw {
+            let x0 = (dx * sw) / dw;
+            let x1 = (((dx + 1) * sw) / dw).max(x0 + 1).min(sw);
+            let mut b_sum: u32 = 0;
+            let mut g_sum: u32 = 0;
+            let mut r_sum: u32 = 0;
+            let mut count: u32 = 0;
+            for sy in y0..y1 {
+                let srow = sy * src_pitch;
+                for sx in x0..x1 {
+                    let si = srow + sx * 4;
+                    b_sum += src[si] as u32;
+                    g_sum += src[si + 1] as u32;
+                    r_sum += src[si + 2] as u32;
+                    count += 1;
+                }
+            }
+            let di = dst_row + dx * 4;
+            dst[di] = (b_sum / count) as u8;
+            dst[di + 1] = (g_sum / count) as u8;
+            dst[di + 2] = (r_sum / count) as u8;
+            dst[di + 3] = 255;
+        }
+    }
+}
+
 pub fn scale_rgba_bilinear(
     src: &[u8],
     src_w: u32,
