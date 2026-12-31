@@ -1,0 +1,123 @@
+namespace bc_proto;
+
+test "parse_rtmp_url handles rtmp and rtmps defaults and overrides" {
+    let ep1 = parse_rtmp_url("rtmp://live.twitch.tv/app", "live_secret_123")
+    match ep1 {
+        .Some(e) => {
+            assert !e.is_tls
+            assert e.host == "live.twitch.tv"
+            assert e.port == 1935
+            assert e.app == "app"
+            assert e.stream_key == "live_secret_123"
+        }
+        .None => assert false,
+    }
+
+    let ep2 = parse_rtmp_url("rtmps://a.rtmps.youtube.com:443/live2/yt_key", "")
+    match ep2 {
+        .Some(e) => {
+            assert e.is_tls
+            assert e.host == "a.rtmps.youtube.com"
+            assert e.port == 443
+            assert e.app == "live2"
+            assert e.stream_key == "yt_key"
+        }
+        .None => assert false,
+    }
+
+    assert parse_rtmp_url("https://example.com/live", "k") == .None
+}
+
+test "rtmp handshake c0 c1 c2 sizes and version validation" {
+    let c0c1 = build_c0_c1(1234, 42)
+    assert c0c1.len() == 1537
+    assert validate_s0_s1(c0c1.view_of())
+
+    let s1: Vec<u8> = []
+    for i in 1..c0c1.len() {
+        s1.push(c0c1[i])
+    }
+    let c2 = build_c2(s1.view_of(), 5678)
+    assert c2.len() == 1536
+    assert c2[0] == c0c1[1]
+    assert c2[3] == c0c1[4]
+}
+
+test "amf0 connect command round-trips cleanly" {
+    let ep = parse_rtmp_url("rtmps://ingest.example.com/live", "k1")
+    match ep {
+        .Some(e) => {
+            let cmd = build_connect_command(e)
+            let vals = decode_amf0_all(cmd.view_of())
+            assert vals.len() == 3
+            assert vals[0] == Amf0Value.String("connect")
+            assert vals[1] == Amf0Value.Number(1.0)
+        }
+        .None => assert false,
+    }
+}
+
+test "rtmp chunking splits and reassembles multi-chunk payloads" {
+    let payload: Vec<u8> = []
+    for i in 0..310 {
+        payload.push((i % 251).to_u8())
+    }
+    let hdr = RtmpMessageHeader {
+        csid: RTMP_CSID_VIDEO,
+        timestamp: 4200,
+        msg_len: payload.len().to_u32(),
+        msg_type: RTMP_MSG_VIDEO,
+        stream_id: 1,
+    }
+    let wire = encode_chunked_message(hdr, payload.view_of(), 128)
+    assert wire.len() > payload.len()
+    match decode_type0_message(wire.view_of(), 128) {
+        .Some(res) => {
+            assert res.bytes_consumed == wire.len()
+            assert res.msg.header.timestamp == 4200
+            assert res.msg.payload.len() == 310
+            assert res.msg.payload[0] == 0
+            assert res.msg.payload[309] == 58u8
+        }
+        .None => assert false,
+    }
+}
+
+test "enhanced rtmp builds h264 hevc and av1 headers" {
+    let h264 = build_flv_video_seq_header(bc_core.VideoCodec.H264, [1, 2, 3])
+    assert h264[0] == 0x17
+    assert h264[1] == 0x00
+
+    let hevc = build_flv_video_seq_header(bc_core.VideoCodec.Hevc, [4, 5])
+    assert hevc[0] == 0x90
+    assert hevc[1] == 104
+    assert hevc[2] == 118
+    assert hevc[3] == 99
+    assert hevc[4] == 49
+
+    let av1 = build_flv_video_frame(bc_core.VideoCodec.Av1, true, 0, [9, 8])
+    assert av1[0] == 0x93
+    assert av1[1] == 97
+    assert av1[2] == 118
+    assert av1[3] == 48
+    assert av1[4] == 49
+}
+
+test "stream delay queue and multistream congestion control" {
+    let r = multistream_new(bc_core.VideoCodec.H264, 2, [0x01, 0x64], [0x11, 0x90])
+    assert multistream_add_target(mut r, "t1", "Twitch", "rtmps://live.twitch.tv/app", "k1", true)
+    assert multistream_add_target(mut r, "t2", "YouTube", "rtmps://a.rtmps.youtube.com/live2", "k2", true)
+    r.started = true
+    r.targets[0].health = TargetHealth.Live
+    r.targets[1].health = TargetHealth.Live
+    r.targets[1].pending_packets = 110
+
+    let s1 = MediaSample { track_id: 1, dts: 0, duration: 3000, keyframe: false, data: [1, 2, 3, 4] }
+    assert multistream_push(mut r, 1000, move s1) == 0
+
+    let s2 = MediaSample { track_id: 1, dts: 180000, duration: 3000, keyframe: true, data: [5, 6, 7, 8] }
+    let delivered = multistream_push(mut r, 3100, move s2)
+    assert delivered == 1
+    assert r.targets[1].congestion.dropped_frames == 1
+    assert r.targets[1].congestion.level == CongestionLevel.Dropping
+}

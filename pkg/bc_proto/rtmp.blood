@@ -1,0 +1,902 @@
+namespace bc_proto;
+
+pub const RTMP_VERSION: u8 = 3;
+pub const RTMP_HANDSHAKE_SIZE: u64 = 1536;
+pub const RTMP_DEFAULT_CHUNK_SIZE: u32 = 128;
+pub const RTMP_PUBLISH_CHUNK_SIZE: u32 = 4096;
+
+pub const RTMP_MSG_SET_CHUNK_SIZE: u8 = 1;
+pub const RTMP_MSG_ACK: u8 = 3;
+pub const RTMP_MSG_WINDOW_ACK_SIZE: u8 = 5;
+pub const RTMP_MSG_SET_PEER_BANDWIDTH: u8 = 6;
+pub const RTMP_MSG_AUDIO: u8 = 8;
+pub const RTMP_MSG_VIDEO: u8 = 9;
+pub const RTMP_MSG_DATA_AMF0: u8 = 18;
+pub const RTMP_MSG_COMMAND_AMF0: u8 = 20;
+
+pub const RTMP_CSID_PROTOCOL: u32 = 2;
+pub const RTMP_CSID_COMMAND: u32 = 3;
+pub const RTMP_CSID_AUDIO: u32 = 4;
+pub const RTMP_CSID_VIDEO: u32 = 6;
+
+@derive(Eq)
+pub struct RtmpEndpoint {
+    pub is_tls: bool,
+    pub host: str,
+    pub port: u16,
+    pub app: str,
+    pub stream_key: str,
+    pub tc_url: str,
+}
+
+@derive(Eq)
+pub enum Amf0Value {
+    Number(f64),
+    Boolean(bool),
+    String(str),
+    Null,
+    Object(Vec<Amf0Prop>),
+}
+
+@derive(Eq)
+pub struct Amf0Prop {
+    pub key: str,
+    pub value: Amf0Value,
+}
+
+@derive(Copy, Eq)
+pub struct RtmpMessageHeader {
+    pub csid: u32,
+    pub timestamp: u32,
+    pub msg_len: u32,
+    pub msg_type: u8,
+    pub stream_id: u32,
+}
+
+@derive(Eq)
+pub struct RtmpMessage {
+    pub header: RtmpMessageHeader,
+    pub payload: Vec<u8>,
+}
+
+@derive(Copy, Eq)
+pub enum CongestionLevel {
+    Healthy,
+    Warning,
+    Dropping,
+    Disconnected,
+}
+
+pub struct BitrateSample {
+    pub ts_ms: u64,
+    pub bytes: u64,
+}
+
+pub struct BitrateMeter {
+    pub window_ms: u64,
+    pub samples: Vec<BitrateSample>,
+    pub total_bytes: u64,
+}
+
+pub struct CongestionController {
+    pub level: CongestionLevel,
+    pub max_queue_packets: u32,
+    pub dropped_frames: u64,
+    pub sent_frames: u64,
+    pub consecutive_pressure: u32,
+}
+
+pub struct DelayedPacket {
+    pub release_ms: u64,
+    pub sample: MediaSample,
+}
+
+pub struct StreamDelayQueue {
+    pub delay_ms: u64,
+    pub items: Vec<DelayedPacket>,
+}
+
+@derive(Copy, Eq)
+pub enum TargetHealth {
+    Idle,
+    Connecting,
+    Live,
+    Reconnecting,
+    Failed,
+}
+
+pub struct MultistreamTarget {
+    pub id: str,
+    pub name: str,
+    pub endpoint: RtmpEndpoint,
+    pub enabled: bool,
+    pub health: TargetHealth,
+    pub congestion: CongestionController,
+    pub meter: BitrateMeter,
+    pub pending_packets: u32,
+    pub bytes_sent: u64,
+    pub reconnect_attempts: u32,
+}
+
+pub struct MultistreamRouter {
+    pub targets: Vec<MultistreamTarget>,
+    pub delay: StreamDelayQueue,
+    pub codec: bc_core.VideoCodec,
+    pub video_seq_header: Vec<u8>,
+    pub audio_seq_header: Vec<u8>,
+    pub started: bool,
+}
+
+fn rtmp_push_u16_be(mut out: Vec<u8>, v: u16) {
+    out.push(((v >> 8) & 0xFF).to_u8())
+    out.push((v & 0xFF).to_u8())
+}
+
+fn rtmp_push_u24_be(mut out: Vec<u8>, v: u32) {
+    out.push(((v >> 16) & 0xFF).to_u8())
+    out.push(((v >> 8) & 0xFF).to_u8())
+    out.push((v & 0xFF).to_u8())
+}
+
+fn rtmp_push_u32_be(mut out: Vec<u8>, v: u32) {
+    out.push(((v >> 24) & 0xFF).to_u8())
+    out.push(((v >> 16) & 0xFF).to_u8())
+    out.push(((v >> 8) & 0xFF).to_u8())
+    out.push((v & 0xFF).to_u8())
+}
+
+fn rtmp_push_u32_le(mut out: Vec<u8>, v: u32) {
+    out.push((v & 0xFF).to_u8())
+    out.push(((v >> 8) & 0xFF).to_u8())
+    out.push(((v >> 16) & 0xFF).to_u8())
+    out.push(((v >> 24) & 0xFF).to_u8())
+}
+
+fn rtmp_push_u64_be(mut out: Vec<u8>, v: u64) {
+    out.push(((v >> 56) & 0xFF).to_u8())
+    out.push(((v >> 48) & 0xFF).to_u8())
+    out.push(((v >> 40) & 0xFF).to_u8())
+    out.push(((v >> 32) & 0xFF).to_u8())
+    out.push(((v >> 24) & 0xFF).to_u8())
+    out.push(((v >> 16) & 0xFF).to_u8())
+    out.push(((v >> 8) & 0xFF).to_u8())
+    out.push((v & 0xFF).to_u8())
+}
+
+fn rtmp_push_bytes(mut out: Vec<u8>, data: [u8]) {
+    for i in 0..data.len() {
+        out.push(data[i])
+    }
+}
+
+fn rtmp_push_str_bytes(mut out: Vec<u8>, s: str) {
+    for i in 0..s.len() {
+        out.push(s.byte(i))
+    }
+}
+
+fn rtmp_read_u16_be(data: [u8], pos: u64) -> u16 {
+    (data[pos].to_u16() << 8) | data[pos + 1].to_u16()
+}
+
+fn rtmp_read_u24_be(data: [u8], pos: u64) -> u32 {
+    (data[pos].to_u32() << 16) | (data[pos + 1].to_u32() << 8) | data[pos + 2].to_u32()
+}
+
+fn rtmp_read_u32_be(data: [u8], pos: u64) -> u32 {
+    (data[pos].to_u32() << 24)
+        | (data[pos + 1].to_u32() << 16)
+        | (data[pos + 2].to_u32() << 8)
+        | data[pos + 3].to_u32()
+}
+
+fn rtmp_read_u32_le(data: [u8], pos: u64) -> u32 {
+    data[pos].to_u32()
+        | (data[pos + 1].to_u32() << 8)
+        | (data[pos + 2].to_u32() << 16)
+        | (data[pos + 3].to_u32() << 24)
+}
+
+fn rtmp_read_u64_be(data: [u8], pos: u64) -> u64 {
+    (data[pos].to_u64() << 56)
+        | (data[pos + 1].to_u64() << 48)
+        | (data[pos + 2].to_u64() << 40)
+        | (data[pos + 3].to_u64() << 32)
+        | (data[pos + 4].to_u64() << 24)
+        | (data[pos + 5].to_u64() << 16)
+        | (data[pos + 6].to_u64() << 8)
+        | data[pos + 7].to_u64()
+}
+
+fn slice_str_range(s: str, start: u64, end: u64) -> str {
+    let out: Vec<u8> = []
+    let i = start
+    while i < end && i < s.len() {
+        out.push(s.byte(i))
+        i += 1
+    }
+    let decoded: Option<str> = try std.text.from_utf8(out)
+    match decoded {
+        .Some(v) => v,
+        .None => "",
+    }
+}
+
+fn find_byte(s: str, needle: u8, start: u64) -> Option<u64> {
+    let i = start
+    while i < s.len() {
+        if s.byte(i) == needle {
+            return .Some(i)
+        }
+        i += 1
+    }
+    .None
+}
+
+fn parse_u16_ascii(s: str) -> Option<u16> {
+    if s.len() == 0 {
+        return .None
+    }
+    let acc: u64 = 0
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch < 48 || ch > 57 {
+            return .None
+        }
+        acc = acc * 10 + (ch - 48).to_u64()
+        if acc > 65535 {
+            return .None
+        }
+    }
+    .Some(acc.to_u16())
+}
+
+pub fn parse_rtmp_url(url: str, key_override: str) -> Option<RtmpEndpoint> {
+    let is_tls = false
+    let rest_start: u64 = 0
+    if url.starts_with("rtmps://") {
+        is_tls = true
+        rest_start = 8
+    } else if url.starts_with("rtmp://") {
+        is_tls = false
+        rest_start = 7
+    } else {
+        return .None
+    }
+
+    let first_slash = find_byte(url, 47, rest_start)
+    let host_port_end = match first_slash {
+        .Some(pos) => pos,
+        .None => url.len(),
+    }
+    let host_port = slice_str_range(url, rest_start, host_port_end)
+    if host_port.len() == 0 {
+        return .None
+    }
+
+    let host = host_port.clone()
+    let port: u16 = if is_tls { 443 } else { 1935 }
+    match find_byte(host_port, 58, 0) {
+        .Some(colon) => {
+            host = slice_str_range(host_port, 0, colon)
+            let port_str = slice_str_range(host_port, colon + 1, host_port.len())
+            match parse_u16_ascii(port_str) {
+                .Some(p) => {
+                    if p == 0 {
+                        return .None
+                    }
+                    port = p
+                }
+                .None => return .None,
+            }
+        }
+        .None => {}
+    }
+
+    if host.len() == 0 {
+        return .None
+    }
+
+    let app = "live"
+    let stream_key = key_override.clone()
+    match first_slash {
+        .Some(slash1) => {
+            let path_start = slash1 + 1
+            if path_start < url.len() {
+                match find_byte(url, 47, path_start) {
+                    .Some(slash2) => {
+                        app = slice_str_range(url, path_start, slash2)
+                        if stream_key.len() == 0 && slash2 + 1 < url.len() {
+                            stream_key = slice_str_range(url, slash2 + 1, url.len())
+                        }
+                    }
+                    .None => {
+                        app = slice_str_range(url, path_start, url.len())
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+
+    let scheme = if is_tls { "rtmps://" } else { "rtmp://" }
+    let tc_url = "${scheme}${host}:${port}/${app}"
+    .Some(RtmpEndpoint {
+        is_tls,
+        host: host.clone(),
+        port,
+        app: app.clone(),
+        stream_key: stream_key.clone(),
+        tc_url,
+    })
+}
+
+pub fn build_c0_c1(timestamp_ms: u32, nonce_seed: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push(RTMP_VERSION)
+    rtmp_push_u32_be(mut out, timestamp_ms)
+    rtmp_push_u32_be(mut out, 0)
+    let state = if nonce_seed == 0 { 0x9E3779B97F4A7C15 } else { nonce_seed ^ 0x9E3779B97F4A7C15 }
+    for i in 0..1528 {
+        state = state ^ (state << 13)
+        state = state ^ (state >> 7)
+        state = state ^ (state << 17)
+        out.push(((state >> 32) & 0xFF).to_u8())
+    }
+    out
+}
+
+pub fn validate_s0_s1(buf: [u8]) -> bool {
+    if buf.len() < 1 + RTMP_HANDSHAKE_SIZE {
+        return false
+    }
+    buf[0] == RTMP_VERSION
+}
+
+pub fn build_c2(s1: [u8], client_ts_ms: u32) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if s1.len() < RTMP_HANDSHAKE_SIZE {
+        for _ in 0..RTMP_HANDSHAKE_SIZE {
+            out.push(0)
+        }
+        return out
+    }
+    for i in 0..4 {
+        out.push(s1[i])
+    }
+    rtmp_push_u32_be(mut out, client_ts_ms)
+    for i in 8..RTMP_HANDSHAKE_SIZE {
+        out.push(s1[i])
+    }
+    out
+}
+
+pub fn encode_amf0(val: Amf0Value, mut out: Vec<u8>) {
+    match val {
+        Amf0Value.Number(n) => {
+            out.push(0x00)
+            rtmp_push_u64_be(mut out, n.to_bits())
+        }
+        Amf0Value.Boolean(b) => {
+            out.push(0x01)
+            out.push(if b { 1 } else { 0 })
+        }
+        Amf0Value.String(s) => {
+            out.push(0x02)
+            rtmp_push_u16_be(mut out, s.len().to_u16())
+            rtmp_push_str_bytes(mut out, s)
+        }
+        Amf0Value.Null => {
+            out.push(0x05)
+        }
+        Amf0Value.Object(props) => {
+            out.push(0x03)
+            for i in 0..props.len() {
+                rtmp_push_u16_be(mut out, props[i].key.len().to_u16())
+                rtmp_push_str_bytes(mut out, props[i].key)
+                encode_amf0(props[i].value, mut out)
+            }
+            out.push(0x00)
+            out.push(0x00)
+            out.push(0x09)
+        }
+    }
+}
+
+pub struct Amf0Decoded {
+    pub value: Amf0Value,
+    pub next_pos: u64,
+}
+
+pub fn decode_amf0(data: [u8], pos: u64) -> Option<Amf0Decoded> {
+    if pos >= data.len() {
+        return .None
+    }
+    let marker = data[pos]
+    let p = pos + 1
+    if marker == 0x00 {
+        if p + 8 > data.len() {
+            return .None
+        }
+        let bits = rtmp_read_u64_be(data, p)
+        return .Some(Amf0Decoded { value: Amf0Value.Number(f64.from_bits(bits)), next_pos: p + 8 })
+    }
+    if marker == 0x01 {
+        if p + 1 > data.len() {
+            return .None
+        }
+        return .Some(Amf0Decoded { value: Amf0Value.Boolean(data[p] != 0), next_pos: p + 1 })
+    }
+    if marker == 0x02 {
+        if p + 2 > data.len() {
+            return .None
+        }
+        let slen = rtmp_read_u16_be(data, p).to_u64()
+        if p + 2 + slen > data.len() {
+            return .None
+        }
+        let sb: Vec<u8> = []
+        for i in 0..slen {
+            sb.push(data[p + 2 + i])
+        }
+        let decoded: Option<str> = try std.text.from_utf8(sb)
+        let s = match decoded {
+            .Some(v) => v,
+            .None => return .None,
+        }
+        return .Some(Amf0Decoded { value: Amf0Value.String(s), next_pos: p + 2 + slen })
+    }
+    if marker == 0x05 {
+        return .Some(Amf0Decoded { value: Amf0Value.Null, next_pos: p })
+    }
+    if marker == 0x03 {
+        let props: Vec<Amf0Prop> = []
+        let cur = p
+        while cur + 3 <= data.len() {
+            if data[cur] == 0x00 && data[cur + 1] == 0x00 && data[cur + 2] == 0x09 {
+                return .Some(Amf0Decoded { value: Amf0Value.Object(move props), next_pos: cur + 3 })
+            }
+            let klen = rtmp_read_u16_be(data, cur).to_u64()
+            cur += 2
+            if cur + klen > data.len() {
+                return .None
+            }
+            let kb: Vec<u8> = []
+            for i in 0..klen {
+                kb.push(data[cur + i])
+            }
+            cur += klen
+            let kdec: Option<str> = try std.text.from_utf8(kb)
+            let key = match kdec {
+                .Some(v) => v,
+                .None => return .None,
+            }
+            match decode_amf0(data, cur) {
+                .Some(val_dec) => {
+                    props.push(Amf0Prop { key, value: move val_dec.value })
+                    cur = val_dec.next_pos
+                }
+                .None => return .None,
+            }
+        }
+        return .None
+    }
+    .None
+}
+
+pub fn decode_amf0_all(data: [u8]) -> Vec<Amf0Value> {
+    let vals: Vec<Amf0Value> = []
+    let pos: u64 = 0
+    while pos < data.len() {
+        match decode_amf0(data, pos) {
+            .Some(d) => {
+                vals.push(move d.value)
+                pos = d.next_pos
+            }
+            .None => break,
+        }
+    }
+    vals
+}
+
+pub fn build_connect_command(endpoint: RtmpEndpoint) -> Vec<u8> {
+    let out: Vec<u8> = []
+    encode_amf0(Amf0Value.String("connect"), mut out)
+    encode_amf0(Amf0Value.Number(1.0), mut out)
+    let props: Vec<Amf0Prop> = []
+    props.push(Amf0Prop { key: "app", value: Amf0Value.String(endpoint.app.clone()) })
+    props.push(Amf0Prop { key: "type", value: Amf0Value.String("nonprivate") })
+    props.push(Amf0Prop { key: "flashVer", value: Amf0Value.String("FMLE/3.0 (compatible; BloodCam/0.1)") })
+    props.push(Amf0Prop { key: "tcUrl", value: Amf0Value.String(endpoint.tc_url.clone()) })
+    props.push(Amf0Prop { key: "fpad", value: Amf0Value.Boolean(false) })
+    props.push(Amf0Prop { key: "audioCodecs", value: Amf0Value.Number(1024.0) })
+    props.push(Amf0Prop { key: "videoCodecs", value: Amf0Value.Number(128.0) })
+    encode_amf0(Amf0Value.Object(move props), mut out)
+    out
+}
+
+pub fn build_create_stream_command(txn_id: f64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    encode_amf0(Amf0Value.String("createStream"), mut out)
+    encode_amf0(Amf0Value.Number(txn_id), mut out)
+    encode_amf0(Amf0Value.Null, mut out)
+    out
+}
+
+pub fn build_publish_command(stream_key: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    encode_amf0(Amf0Value.String("publish"), mut out)
+    encode_amf0(Amf0Value.Number(0.0), mut out)
+    encode_amf0(Amf0Value.Null, mut out)
+    encode_amf0(Amf0Value.String(stream_key.clone()), mut out)
+    encode_amf0(Amf0Value.String("live"), mut out)
+    out
+}
+
+pub fn build_set_chunk_size_msg(chunk_size: u32) -> Vec<u8> {
+    let payload: Vec<u8> = []
+    rtmp_push_u32_be(mut payload, chunk_size & 0x7FFFFFFF)
+    encode_chunked_message(
+        RtmpMessageHeader {
+            csid: RTMP_CSID_PROTOCOL,
+            timestamp: 0,
+            msg_len: 4,
+            msg_type: RTMP_MSG_SET_CHUNK_SIZE,
+            stream_id: 0,
+        },
+        payload.view_of(),
+        RTMP_DEFAULT_CHUNK_SIZE,
+    )
+}
+
+pub fn encode_chunked_message(hdr: RtmpMessageHeader, payload: [u8], chunk_size: u32) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let cs = if chunk_size == 0 { RTMP_DEFAULT_CHUNK_SIZE } else { chunk_size }
+    let csid = hdr.csid & 0x3F
+    let ext_ts = hdr.timestamp >= 0xFFFFFF
+    let ts_field: u32 = if ext_ts { 0xFFFFFF } else { hdr.timestamp }
+
+    out.push(csid.to_u8())
+    rtmp_push_u24_be(mut out, ts_field)
+    rtmp_push_u24_be(mut out, payload.len().to_u32())
+    out.push(hdr.msg_type)
+    rtmp_push_u32_le(mut out, hdr.stream_id)
+    if ext_ts {
+        rtmp_push_u32_be(mut out, hdr.timestamp)
+    }
+
+    let offset: u64 = 0
+    while offset < payload.len() {
+        if offset > 0 {
+            out.push((0xC0 | csid).to_u8())
+            if ext_ts {
+                rtmp_push_u32_be(mut out, hdr.timestamp)
+            }
+        }
+        let remain = payload.len() - offset
+        let take = if remain < cs.to_u64() { remain } else { cs.to_u64() }
+        for i in 0..take {
+            out.push(payload[offset + i])
+        }
+        offset += take
+    }
+    out
+}
+
+pub struct ChunkParseResult {
+    pub msg: RtmpMessage,
+    pub bytes_consumed: u64,
+}
+
+pub fn decode_type0_message(buf: [u8], chunk_size: u32) -> Option<ChunkParseResult> {
+    if buf.len() < 12 {
+        return .None
+    }
+    let fmt = (buf[0] >> 6) & 0x03
+    if fmt != 0 {
+        return .None
+    }
+    let csid = (buf[0] & 0x3F).to_u32()
+    let ts_raw = rtmp_read_u24_be(buf, 1)
+    let msg_len = rtmp_read_u24_be(buf, 4)
+    let msg_type = buf[7]
+    let stream_id = rtmp_read_u32_le(buf, 8)
+    let pos: u64 = 12
+    let ts = ts_raw
+    let ext_ts = ts_raw == 0xFFFFFF
+    if ext_ts {
+        if pos + 4 > buf.len() {
+            return .None
+        }
+        ts = rtmp_read_u32_be(buf, pos)
+        pos += 4
+    }
+
+    let cs = if chunk_size == 0 { RTMP_DEFAULT_CHUNK_SIZE } else { chunk_size }
+    let payload: Vec<u8> = []
+    let remaining = msg_len.to_u64()
+    let first = true
+    while remaining > 0 {
+        if !first {
+            if pos >= buf.len() {
+                return .None
+            }
+            let cont_fmt = (buf[pos] >> 6) & 0x03
+            if cont_fmt != 3 {
+                return .None
+            }
+            pos += 1
+            if ext_ts {
+                if pos + 4 > buf.len() {
+                    return .None
+                }
+                pos += 4
+            }
+        }
+        first = false
+        let take = if remaining < cs.to_u64() { remaining } else { cs.to_u64() }
+        if pos + take > buf.len() {
+            return .None
+        }
+        for i in 0..take {
+            payload.push(buf[pos + i])
+        }
+        pos += take
+        remaining -= take
+    }
+
+    .Some(ChunkParseResult {
+        msg: RtmpMessage {
+            header: RtmpMessageHeader {
+                csid,
+                timestamp: ts,
+                msg_len,
+                msg_type,
+                stream_id,
+            },
+            payload: move payload,
+        },
+        bytes_consumed: pos,
+    })
+}
+
+pub fn build_flv_video_seq_header(codec: bc_core.VideoCodec, config: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    match codec {
+        bc_core.VideoCodec.H264 => {
+            out.push(0x17)
+            out.push(0x00)
+            out.push(0x00)
+            out.push(0x00)
+            out.push(0x00)
+            rtmp_push_bytes(mut out, config)
+        }
+        bc_core.VideoCodec.Hevc => {
+            out.push(0x90)
+            rtmp_push_str_bytes(mut out, "hvc1")
+            rtmp_push_bytes(mut out, config)
+        }
+        bc_core.VideoCodec.Av1 => {
+            out.push(0x90)
+            rtmp_push_str_bytes(mut out, "av01")
+            rtmp_push_bytes(mut out, config)
+        }
+    }
+    out
+}
+
+pub fn build_flv_video_frame(codec: bc_core.VideoCodec, keyframe: bool, cts_ms: u32, payload: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    match codec {
+        bc_core.VideoCodec.H264 => {
+            out.push(if keyframe { 0x17 } else { 0x27 })
+            out.push(0x01)
+            rtmp_push_u24_be(mut out, cts_ms)
+            rtmp_push_bytes(mut out, payload)
+        }
+        bc_core.VideoCodec.Hevc => {
+            let ft: u8 = if keyframe { 1 } else { 2 }
+            out.push(0x80 | (ft << 4) | 0x01)
+            rtmp_push_str_bytes(mut out, "hvc1")
+            rtmp_push_u24_be(mut out, cts_ms)
+            rtmp_push_bytes(mut out, payload)
+        }
+        bc_core.VideoCodec.Av1 => {
+            let ft: u8 = if keyframe { 1 } else { 2 }
+            out.push(0x80 | (ft << 4) | 0x03)
+            rtmp_push_str_bytes(mut out, "av01")
+            rtmp_push_bytes(mut out, payload)
+        }
+    }
+    out
+}
+
+pub fn build_flv_audio_seq_header(asc: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push(0xAF)
+    out.push(0x00)
+    rtmp_push_bytes(mut out, asc)
+    out
+}
+
+pub fn build_flv_audio_frame(aac_payload: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push(0xAF)
+    out.push(0x01)
+    rtmp_push_bytes(mut out, aac_payload)
+    out
+}
+
+pub fn bitrate_meter_new(window_ms: u64) -> BitrateMeter {
+    BitrateMeter {
+        window_ms: if window_ms == 0 { 3000 } else { window_ms },
+        samples: [],
+        total_bytes: 0,
+    }
+}
+
+pub fn bitrate_meter_record(mut m: BitrateMeter, now_ms: u64, bytes: u64) {
+    m.samples.push(BitrateSample { ts_ms: now_ms, bytes })
+    m.total_bytes += bytes
+    let cutoff = if now_ms > m.window_ms { now_ms - m.window_ms } else { 0 }
+    let kept: Vec<BitrateSample> = []
+    for i in 0..m.samples.len() {
+        if m.samples[i].ts_ms >= cutoff {
+            kept.push(BitrateSample { ts_ms: m.samples[i].ts_ms, bytes: m.samples[i].bytes })
+        }
+    }
+    m.samples = move kept
+}
+
+pub fn bitrate_meter_kbps(m: BitrateMeter) -> u32 {
+    if m.samples.len() == 0 {
+        return 0
+    }
+    let sum_bytes: u64 = 0
+    for i in 0..m.samples.len() {
+        sum_bytes += m.samples[i].bytes
+    }
+    let first_ts = m.samples[0].ts_ms
+    let last_ts = m.samples[m.samples.len() - 1].ts_ms
+    let span = if last_ts > first_ts { last_ts - first_ts } else { m.window_ms }
+    let span_ms = if span < 500 { 500 } else { span }
+    ((sum_bytes * 8) / span_ms).to_u32()
+}
+
+pub fn congestion_new(max_queue_packets: u32) -> CongestionController {
+    CongestionController {
+        level: CongestionLevel.Healthy,
+        max_queue_packets: if max_queue_packets == 0 { 120 } else { max_queue_packets },
+        dropped_frames: 0,
+        sent_frames: 0,
+        consecutive_pressure: 0,
+    }
+}
+
+pub fn congestion_evaluate(mut c: CongestionController, queued_packets: u32, is_keyframe: bool) -> bool {
+    let warn_threshold = (c.max_queue_packets * 60) / 100
+    let drop_threshold = (c.max_queue_packets * 85) / 100
+    if queued_packets >= drop_threshold {
+        c.consecutive_pressure += 1
+        c.level = CongestionLevel.Dropping
+        if !is_keyframe {
+            c.dropped_frames += 1
+            return false
+        }
+    } else if queued_packets >= warn_threshold {
+        c.consecutive_pressure += 1
+        c.level = CongestionLevel.Warning
+    } else {
+        c.consecutive_pressure = 0
+        c.level = CongestionLevel.Healthy
+    }
+    c.sent_frames += 1
+    true
+}
+
+pub fn delay_queue_new(delay_secs: u32) -> StreamDelayQueue {
+    StreamDelayQueue {
+        delay_ms: delay_secs.to_u64() * 1000,
+        items: [],
+    }
+}
+
+pub fn delay_queue_push(mut q: StreamDelayQueue, now_ms: u64, move sample: MediaSample) {
+    q.items.push(DelayedPacket {
+        release_ms: now_ms + q.delay_ms,
+        sample: move sample,
+    })
+}
+
+pub fn delay_queue_drain_ready(mut q: StreamDelayQueue, now_ms: u64) -> Vec<MediaSample> {
+    let ready: Vec<MediaSample> = []
+    let remain: Vec<DelayedPacket> = []
+    for i in 0..q.items.len() {
+        if q.items[i].release_ms <= now_ms {
+            ready.push(q.items[i].sample.clone())
+        } else {
+            remain.push(DelayedPacket {
+                release_ms: q.items[i].release_ms,
+                sample: q.items[i].sample.clone(),
+            })
+        }
+    }
+    q.items = move remain
+    ready
+}
+
+pub fn multistream_new(codec: bc_core.VideoCodec, delay_secs: u32, video_cfg: [u8], audio_cfg: [u8]) -> MultistreamRouter {
+    MultistreamRouter {
+        targets: [],
+        delay: delay_queue_new(delay_secs),
+        codec,
+        video_seq_header: build_flv_video_seq_header(codec, video_cfg),
+        audio_seq_header: build_flv_audio_seq_header(audio_cfg),
+        started: false,
+    }
+}
+
+pub fn multistream_add_target(mut r: MultistreamRouter, id: str, name: str, url: str, key: str, enabled: bool) -> bool {
+    match parse_rtmp_url(url, key) {
+        .Some(ep) => {
+            r.targets.push(MultistreamTarget {
+                id: id.clone(),
+                name: name.clone(),
+                endpoint: move ep,
+                enabled,
+                health: TargetHealth.Idle,
+                congestion: congestion_new(120),
+                meter: bitrate_meter_new(3000),
+                pending_packets: 0,
+                bytes_sent: 0,
+                reconnect_attempts: 0,
+            })
+            true
+        }
+        .None => false,
+    }
+}
+
+pub fn multistream_push(mut r: MultistreamRouter, now_ms: u64, move sample: MediaSample) -> u32 {
+    if !r.started {
+        return 0
+    }
+    delay_queue_push(mut r.delay, now_ms, move sample)
+    let ready = delay_queue_drain_ready(mut r.delay, now_ms)
+    let delivered: u32 = 0
+    for s_idx in 0..ready.len() {
+        let smp = ready[s_idx]
+        let flv = if smp.track_id == 1 {
+            build_flv_video_frame(r.codec, smp.keyframe, 0, smp.data.view_of())
+        } else {
+            build_flv_audio_frame(smp.data.view_of())
+        }
+        let msg_type = if smp.track_id == 1 { RTMP_MSG_VIDEO } else { RTMP_MSG_AUDIO }
+        let csid = if smp.track_id == 1 { RTMP_CSID_VIDEO } else { RTMP_CSID_AUDIO }
+        let ts_ms = if smp.track_id == 1 { (smp.dts / 90).to_u32() } else { (smp.dts / 48).to_u32() }
+        let chunked = encode_chunked_message(
+            RtmpMessageHeader {
+                csid,
+                timestamp: ts_ms,
+                msg_len: flv.len().to_u32(),
+                msg_type,
+                stream_id: 1,
+            },
+            flv.view_of(),
+            RTMP_PUBLISH_CHUNK_SIZE,
+        )
+        let nbytes = chunked.len()
+        for t_idx in 0..r.targets.len() {
+            if !r.targets[t_idx].enabled || r.targets[t_idx].health != TargetHealth.Live {
+                continue
+            }
+            let allow = congestion_evaluate(mut r.targets[t_idx].congestion, r.targets[t_idx].pending_packets, smp.keyframe)
+            if allow {
+                bitrate_meter_record(mut r.targets[t_idx].meter, now_ms, nbytes)
+                r.targets[t_idx].bytes_sent += nbytes
+                delivered += 1
+            }
+        }
+    }
+    delivered
+}
