@@ -62,6 +62,17 @@ pub struct BcFrameInfo {
     pub seq: u64,
 }
 
+@repr(C)
+@derive(Copy)
+pub struct BcAudioMeters {
+    pub peak_l_db: f32,
+    pub peak_r_db: f32,
+    pub rms_l_db: f32,
+    pub rms_r_db: f32,
+    pub comp_reduction_db: f32,
+    pub gate_open: bool,
+}
+
 pub shareable extern service BcNative {
     fn abi_version() -> u32 = "bc_abi_version";
     fn query_version(mut out: BcVersion) -> i32 = "bc_query_version";
@@ -69,6 +80,8 @@ pub shareable extern service BcNative {
     fn last_error_utf8(mut out: [u8], cap: u32) -> u32 = "bc_last_error_utf8";
     fn source_display_count() -> u32 = "bc_source_display_count";
     fn source_window_count() -> u32 = "bc_source_window_count";
+    fn source_display_label(index: u32, mut out: [u8], cap: u32) -> u32 = "bc_source_display_label";
+    fn source_window_title(index: u32, mut out: [u8], cap: u32) -> u32 = "bc_source_window_title";
     fn session_start(cfg: BcSessionConfig, mut out_handle: u64) -> i32 = "bc_session_start";
     fn session_stop(handle: u64) -> i32 = "bc_session_stop";
     fn session_destroy(handle: u64) -> i32 = "bc_session_destroy";
@@ -76,9 +89,12 @@ pub shareable extern service BcNative {
     fn session_pop_packet(handle: u64, mut out_hdr: BcPacketHeader, mut out_buf: [u8], cap: u32) -> i32 = "bc_session_pop_packet";
     fn session_copy_snapshot(handle: u64, mut out_info: BcFrameInfo, mut out_buf: [u8], cap: u32) -> i32 = "bc_session_copy_snapshot";
     fn session_copy_preview(handle: u64, mut out_info: BcFrameInfo, mut out_buf: [u8], cap: u32) -> i32 = "bc_session_copy_preview";
+    fn session_audio_meters(handle: u64, mut out: BcAudioMeters) -> i32 = "bc_session_audio_meters";
     fn dpapi_protect(input: [u8], in_len: u32, mut out: [u8], out_cap: u32) -> i32 = "bc_dpapi_protect";
     fn dpapi_unprotect(input: [u8], in_len: u32, mut out: [u8], out_cap: u32) -> i32 = "bc_dpapi_unprotect";
     fn shell_single_instance(name: [u8], name_len: u32) -> bool = "bc_shell_single_instance";
+    fn shell_release_instance() = "bc_shell_release_instance";
+    fn shell_open_folder(path: [u8], path_len: u32) -> bool = "bc_shell_open_folder";
     fn tls_connect(host: [u8], host_len: u32, port: u16, mut out_handle: u64) -> i32 = "bc_tls_connect";
     fn tls_write(handle: u64, data: [u8], len: u32) -> i32 = "bc_tls_write";
     fn tls_read(handle: u64, mut out: [u8], cap: u32) -> i32 = "bc_tls_read";

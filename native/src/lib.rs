@@ -77,6 +77,17 @@ pub struct BcFrameInfo {
     pub seq: u64,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct BcAudioMeters {
+    pub peak_l_db: f32,
+    pub peak_r_db: f32,
+    pub rms_l_db: f32,
+    pub rms_r_db: f32,
+    pub comp_reduction_db: f32,
+    pub gate_open: bool,
+}
+
 struct QueuedPacket {
     header: BcPacketHeader,
     data: Vec<u8>,
@@ -159,6 +170,74 @@ pub extern "C" fn bc_source_display_count() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn bc_source_window_count() -> u32 {
     capture::list_windows().len() as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bc_source_display_label(index: u32, out_ptr: *mut u8, out_cap: u32) -> u32 {
+    if out_ptr.is_null() || out_cap == 0 {
+        return 0;
+    }
+    let displays = capture::list_displays();
+    let Some(d) = displays.get(index as usize) else {
+        return 0;
+    };
+    let text = format!(
+        "{} ({}x{}{})",
+        d.label,
+        d.width,
+        d.height,
+        if d.primary { ", Primary" } else { "" }
+    );
+    let bytes = text.as_bytes();
+    let n = bytes.len().min(out_cap as usize);
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), out_ptr, n);
+    }
+    n as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bc_source_window_title(index: u32, out_ptr: *mut u8, out_cap: u32) -> u32 {
+    if out_ptr.is_null() || out_cap == 0 {
+        return 0;
+    }
+    let windows = capture::list_windows();
+    let Some(w) = windows.get(index as usize) else {
+        return 0;
+    };
+    let text = format!("{} ({}x{}, 0x{:X})", w.title, w.width, w.height, w.hwnd);
+    let bytes = text.as_bytes();
+    let n = bytes.len().min(out_cap as usize);
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), out_ptr, n);
+    }
+    n as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bc_session_audio_meters(handle: u64, out: *mut BcAudioMeters) -> i32 {
+    if out.is_null() {
+        return BC_ERR_NULL;
+    }
+    let shared = {
+        let guard = SESSIONS.lock();
+        guard.as_ref().and_then(|m| m.get(&handle)).map(|h| h.shared.clone())
+    };
+    let Some(shared) = shared else {
+        return BC_ERR_BAD_HANDLE;
+    };
+    let m = *shared.meter.lock();
+    unsafe {
+        *out = BcAudioMeters {
+            peak_l_db: m.peak_l_db,
+            peak_r_db: m.peak_r_db,
+            rms_l_db: m.rms_l_db,
+            rms_r_db: m.rms_r_db,
+            comp_reduction_db: m.comp_reduction_db,
+            gate_open: m.gate_open,
+        };
+    }
+    0
 }
 
 #[unsafe(no_mangle)]
@@ -587,6 +666,23 @@ pub extern "C" fn bc_shell_single_instance(name_ptr: *const u8, name_len: u32) -
         return false;
     };
     os::single_instance(name)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bc_shell_release_instance() {
+    os::release_instance_mutex();
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bc_shell_open_folder(path_ptr: *const u8, path_len: u32) -> bool {
+    if path_ptr.is_null() || path_len == 0 {
+        return false;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(path_ptr, path_len as usize) };
+    let Ok(path) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    os::open_folder(path)
 }
 
 #[unsafe(no_mangle)]

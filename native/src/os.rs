@@ -150,3 +150,10 @@ pub fn release_instance_mutex() {
         }
     }
 }
+
+pub fn open_folder(path: &str) -> bool {
+    std::process::Command::new("explorer.exe")
+        .arg(path)
+        .spawn()
+        .is_ok()
+}
