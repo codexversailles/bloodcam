@@ -188,7 +188,13 @@ blood build bloodcam.main --release --lto=thin -o dist/bloodcam.exe
   - Wired live independent Desktop + Mic meters in Standby and Recording, live slider/mute/RNNoise/gate/compressor/ducking/monitor syncing in `src/ui/app.blood`, live gate/GR readout in Audio Filters, and WASAPI device + per-app loopback target controls in Settings → Audio.
   - **Verification:** `cargo test` **6/6** (0 warnings), `blood test` **34/34**, 2-track `--selftest` MP4 (`360,177 bytes`, 37 video frames, 114 audio frames, 3 tracks), and live release build (`--release --lto=thin`).
 
+- [x] **Phase 5.6 — Live RTMP/RTMPS Publisher & Stream Key Input (`native/src/rtmp.rs`, `native/src/lib.rs`, `pkg/bc_ffi/native.blood`, `src/ui/{state,dialogs,app}.blood`):**
+  - Added non-blocking background `rtmp.rs` publisher supporting `rtmp://` (TCP) and `rtmps://` (Schannel TLS — Twitch, YouTube, Facebook Live, Kick, TikTok LIVE, Custom RTMP): C0/C1/C2 handshake, SetChunkSize 4096, AMF0 `connect`/`releaseStream`/`FCPublish`/`createStream`/`publish`, `@setDataFrame`/`onMetaData`, FLV H.264/HEVC/AV1 + AAC sequence headers & media packets, congestion frame dropping, and live `BcRtmpStatus` (state, kbps, dropped frames, bytes sent).
+  - Added editable `v.field` inputs for **Ingest Server URL** and **Stream Key** (with Show/Hide masking) in **Settings → Stream**, and wired **Start/Stop Streaming** to a shared encode session so streaming works independently or simultaneously with local MP4 recording.
+- [x] **Phase 5.7 (Part 1) — DXGI + D3D11 GPU Compositor for Recording (`native/src/{capture,compositor,lib}.rs`):**
+  - Added `D3D11GpuCompositor` (`ID3D11VideoDevice` / `ID3D11VideoProcessor`) performing single-pass GPU crop, scale, alpha-blended multi-layer overlays (`GpuOverlayLayer`), hardware BGRA→NV12 conversion, and GPU preview downscaling (`768×432` BGRA8) directly from `DxgiDuplicator::acquire_gpu_copy` textures (with static-frame GPU reuse and automatic GDI fallback).
+  - **Verification:** `cargo test` **7/7**, `blood test` **34/34**, `blood build bloodcam.main --release --lto=thin -o dist/bloodcam.exe`, live `--selftest` with GPU compositor + preview + screenshot (`234,386 bytes`, 20 video frames, 31 audio frames, 7 previews, `1280x720` PNG).
+
 ### Remaining Parity Backlog & Upcoming Phases
-- [ ] **Phase 5.6 — Live RTMP/RTMPS Streaming:** Stream Key (DPAPI-protected) & Custom URL text fields in Settings → Stream, wiring **Start Streaming** to live `rtmp://`/`rtmps://` (Schannel TLS) publish + live bitrate/health telemetry.
-- [ ] **Phase 5.7 — GPU D3D11 Compositor, WGC & Interactive Preview:** Upgrade recording path to DXGI/WGC + D3D11 multi-layer GPU compositor, wire 8-handle preview drag/resize/Alt-crop, Source Properties dialog, and live Replay Buffer save wiring.
+- [ ] **Phase 5.7 (Part 2) — Interactive Preview & Remaining Dialogs:** Wire 8-handle preview drag/resize/Alt-crop, Source Properties dialog, and live Replay Buffer save wiring.
 - [ ] **Phase 6:** Companion phone sources, isolated headless Edge browser source, Font Browser, FFmpeg 1440p/4K upscaler, updater, and WiX v6 per-user MSI packaging.
