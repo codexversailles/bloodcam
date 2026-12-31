@@ -1,0 +1,68 @@
+namespace bs_proto;
+
+test "fragmented mp4 writes video plus 1 to 4 audio tracks" {
+    let cfg = Mp4Config {
+        codec: bs_core.VideoCodec.H264,
+        width: 1920,
+        height: 1080,
+        video_config: [1, 0x64, 0x00, 0x2A, 0xFF, 0xE1, 0x00, 0x04, 0x67, 0x64, 0x00, 0x2A, 0x01, 0x00, 0x02, 0x68, 0xEE],
+        audio_tracks: 3,
+    }
+    let mux = muxer_start(move cfg)
+    muxer_push(mut mux, MediaSample { track_id: 1, dts: 0, duration: 1500, keyframe: true, data: [0, 0, 0, 2, 0x65, 0x88] })
+    muxer_push(mut mux, MediaSample { track_id: 2, dts: 0, duration: 1024, keyframe: true, data: [0x21, 0x10, 0x04] })
+    muxer_push(mut mux, MediaSample { track_id: 3, dts: 0, duration: 1024, keyframe: true, data: [0x21, 0x10, 0x05] })
+    muxer_push(mut mux, MediaSample { track_id: 4, dts: 0, duration: 1024, keyframe: true, data: [0x21, 0x10, 0x06] })
+    assert muxer_flush_fragment(mut mux)
+    let bytes = muxer_finish(mut mux)
+
+    let tracks = inspect_mp4_tracks(bytes.view_of())
+    assert tracks.len() == 4
+    assert tracks[0].track_id == 1
+    assert tracks[0].kind == MediaKind.Video
+    assert tracks[1].track_id == 2
+    assert tracks[1].kind == MediaKind.Audio
+    assert tracks[3].track_id == 4
+}
+
+test "crash-cut mp4 repair recovers complete fragments under MemFs" {
+    provide { std.sys.MemFs } {
+        let mux = muxer_start(Mp4Config { audio_tracks: 2 })
+        muxer_push(mut mux, MediaSample { track_id: 1, dts: 0, duration: 1500, keyframe: true, data: [1, 2, 3, 4] })
+        assert muxer_flush_fragment(mut mux)
+        muxer_push(mut mux, MediaSample { track_id: 1, dts: 1500, duration: 1500, keyframe: false, data: [5, 6, 7, 8, 9, 10] })
+        let full = muxer_finish(mut mux)
+
+        let cut_len = full.len() - 5
+        let truncated = full.slice(0, cut_len)
+        write_mp4_file("crash.mp4", truncated.view_of())?
+
+        let report = repair_mp4_file("crash.mp4")?
+        assert report.valid_header
+        assert report.complete_fragments == 1
+        assert report.dropped_tail_bytes > 0
+
+        let fixed = std.sys.Fs.read("crash.mp4")?
+        let tracks = inspect_mp4_tracks(fixed.view_of())
+        assert tracks.len() == 3
+    }
+}
+
+test "mp4 repair never traps on arbitrary truncation cuts" (seed: u64, mut t: std.Tape) {
+    let mux = muxer_start(Mp4Config { codec: bs_core.VideoCodec.Hevc, audio_tracks: 1 })
+    muxer_push(mut mux, MediaSample { track_id: 1, dts: 0, duration: 3000, keyframe: true, data: [0x26, 0x01, 0xAF, 0x08] })
+    muxer_flush_fragment(mut mux)
+    muxer_push(mut mux, MediaSample { track_id: 1, dts: 3000, duration: 3000, keyframe: false, data: [0x02, 0x01, 0xD0, 0x11] })
+    let full = muxer_finish(mut mux)
+
+    let cut = t.pick(full.len() + 1)
+    let sliced = full.slice(0, cut)
+    let (repaired, report) = repair_mp4_bytes(sliced.view_of())
+    assert repaired.len() == report.repaired_bytes
+    assert report.repaired_bytes <= cut
+    if report.valid_header {
+        let (repaired2, report2) = repair_mp4_bytes(repaired.view_of())
+        assert report2.dropped_tail_bytes == 0
+        assert repaired2.len() == repaired.len()
+    }
+}

@@ -1,10 +1,658 @@
 namespace bs_proto;
 
+pub const VIDEO_TIMESCALE: u32 = 90_000;
+pub const AUDIO_TIMESCALE: u32 = 48_000;
+
 @derive(Copy, Eq)
 pub enum ContainerState {
     Idle,
-    Writing,
-    Paused,
+    Recording,
     Finalized,
-    NeedsRepair,
+}
+
+@derive(Copy, Eq)
+pub enum MediaKind {
+    Video,
+    Audio,
+}
+
+@derive(Eq)
+pub struct MediaSample {
+    pub track_id: u32,
+    pub dts: u64,
+    pub duration: u32,
+    pub keyframe: bool,
+    pub data: Vec<u8>,
+}
+
+@derive(Eq)
+pub struct Mp4Config {
+    pub codec: bs_core.VideoCodec = bs_core.VideoCodec.H264,
+    pub width: u32 = 1920,
+    pub height: u32 = 1080,
+    pub video_config: Vec<u8> = [],
+    pub audio_tracks: u8 = 1,
+    pub audio_sample_rate: u32 = AUDIO_TIMESCALE,
+    pub audio_channels: u16 = 2,
+    pub audio_config: Vec<u8> = [0x11, 0x90],
+}
+
+@derive(Copy, Eq)
+pub struct TrackInfo {
+    pub track_id: u32,
+    pub kind: MediaKind,
+    pub timescale: u32,
+}
+
+@derive(Copy, Eq)
+pub struct RepairReport {
+    pub original_bytes: u64,
+    pub repaired_bytes: u64,
+    pub complete_fragments: u32,
+    pub dropped_tail_bytes: u64,
+    pub valid_header: bool,
+}
+
+pub struct FragmentedMuxer {
+    pub state: ContainerState,
+    pub config: Mp4Config,
+    pub seq_no: u32,
+    pub out: std.bytes.Bytes,
+    pub pending: Vec<MediaSample>,
+}
+
+fn push_fourcc(mut b: std.bytes.Bytes, tag: str) {
+    let raw = std.bytes.of_str(tag)
+    for i in 0..4 {
+        b.push_byte(if i < raw.len() { raw[i] } else { 32 })
+    }
+}
+
+fn wrap_box(tag: str, payload: [u8]) -> std.bytes.Bytes {
+    let total = (8 + payload.len()).to_u32()
+    let b = std.bytes.Bytes.with_capacity(total.to_u64())
+    b.push_u32_be(total)
+    push_fourcc(mut b, tag)
+    b.push_bytes(payload)
+    b
+}
+
+fn wrap_full_box(tag: str, version: u8, flags: u32, payload: [u8]) -> std.bytes.Bytes {
+    let inner = std.bytes.Bytes.with_capacity(4 + payload.len())
+    inner.push_byte(version)
+    inner.push_byte(((flags >> 16) & 0xFF).to_u8())
+    inner.push_byte(((flags >> 8) & 0xFF).to_u8())
+    inner.push_byte((flags & 0xFF).to_u8())
+    inner.push_bytes(payload)
+    wrap_box(tag, inner.view_of())
+}
+
+fn read_u32_be(buf: [u8], at: u64) -> u32 {
+    let b0 = buf[at].to_u32() << 24
+    let b1 = buf[at + 1].to_u32() << 16
+    let b2 = buf[at + 2].to_u32() << 8
+    let b3 = buf[at + 3].to_u32()
+    b0 | b1 | b2 | b3
+}
+
+fn match_fourcc(buf: [u8], at: u64, tag: str) -> bool {
+    if at + 4 > buf.len() {
+        return false
+    }
+    let raw = std.bytes.of_str(tag)
+    if raw.len() < 4 {
+        return false
+    }
+    buf[at] == raw[0] && buf[at + 1] == raw[1] && buf[at + 2] == raw[2] && buf[at + 3] == raw[3]
+}
+
+fn build_ftyp() -> std.bytes.Bytes {
+    let p = std.bytes.Bytes.with_capacity(24)
+    push_fourcc(mut p, "isom")
+    p.push_u32_be(0x00000200)
+    push_fourcc(mut p, "isom")
+    push_fourcc(mut p, "iso5")
+    push_fourcc(mut p, "iso6")
+    push_fourcc(mut p, "mp41")
+    wrap_box("ftyp", p.view_of())
+}
+
+fn build_mvhd(next_track_id: u32) -> std.bytes.Bytes {
+    let p = std.bytes.Bytes.with_capacity(96)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_u32_be(VIDEO_TIMESCALE)
+    p.push_u32_be(0)
+    p.push_u32_be(0x00010000)
+    p.push_u16_be(0x0100)
+    p.push_u16_be(0)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_u32_be(0x00010000)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_u32_be(0x00010000)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_u32_be(0x40000000)
+    for _ in 0..6 {
+        p.push_u32_be(0)
+    }
+    p.push_u32_be(next_track_id)
+    wrap_full_box("mvhd", 0, 0, p.view_of())
+}
+
+fn build_tkhd(track_id: u32, width: u32, height: u32, is_audio: bool) -> std.bytes.Bytes {
+    let p = std.bytes.Bytes.with_capacity(80)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_u32_be(track_id)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_u16_be(0)
+    p.push_u16_be(0)
+    p.push_u16_be(if is_audio { 0x0100 } else { 0 })
+    p.push_u16_be(0)
+    p.push_u32_be(0x00010000)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_u32_be(0x00010000)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_u32_be(0x40000000)
+    p.push_u32_be(if is_audio { 0 } else { width << 16 })
+    p.push_u32_be(if is_audio { 0 } else { height << 16 })
+    wrap_full_box("tkhd", 0, 3, p.view_of())
+}
+
+fn build_mdhd(timescale: u32) -> std.bytes.Bytes {
+    let p = std.bytes.Bytes.with_capacity(20)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_u32_be(timescale)
+    p.push_u32_be(0)
+    p.push_u16_be(0x55C4)
+    p.push_u16_be(0)
+    wrap_full_box("mdhd", 0, 0, p.view_of())
+}
+
+fn build_hdlr(handler: str, name: str) -> std.bytes.Bytes {
+    let p = std.bytes.Bytes.with_capacity(32)
+    p.push_u32_be(0)
+    push_fourcc(mut p, handler)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_str(name)
+    p.push_byte(0)
+    wrap_full_box("hdlr", 0, 0, p.view_of())
+}
+
+fn build_dinf() -> std.bytes.Bytes {
+    let url = wrap_full_box("url ", 0, 1, [])
+    let dref_p = std.bytes.Bytes.with_capacity(4 + url.len())
+    dref_p.push_u32_be(1)
+    dref_p.push_bytes(url.view_of())
+    let dref = wrap_full_box("dref", 0, 0, dref_p.view_of())
+    wrap_box("dinf", dref.view_of())
+}
+
+fn build_empty_stbl(stsd: std.bytes.Bytes) -> std.bytes.Bytes {
+    let zero4 = std.bytes.Bytes.with_capacity(4)
+    zero4.push_u32_be(0)
+    let stts = wrap_full_box("stts", 0, 0, zero4.view_of())
+    let stsc = wrap_full_box("stsc", 0, 0, zero4.view_of())
+    let stsz_p = std.bytes.Bytes.with_capacity(8)
+    stsz_p.push_u32_be(0)
+    stsz_p.push_u32_be(0)
+    let stsz = wrap_full_box("stsz", 0, 0, stsz_p.view_of())
+    let stco = wrap_full_box("stco", 0, 0, zero4.view_of())
+
+    let p = std.bytes.Bytes.with_capacity(stsd.len() + stts.len() + stsc.len() + stsz.len() + stco.len())
+    p.push_bytes(stsd.view_of())
+    p.push_bytes(stts.view_of())
+    p.push_bytes(stsc.view_of())
+    p.push_bytes(stsz.view_of())
+    p.push_bytes(stco.view_of())
+    wrap_box("stbl", p.view_of())
+}
+
+fn build_video_stsd(cfg: Mp4Config) -> std.bytes.Bytes {
+    let entry_tag = match cfg.codec {
+        bs_core.VideoCodec.H264 => "avc1",
+        bs_core.VideoCodec.Hevc => "hvc1",
+        bs_core.VideoCodec.Av1 => "av01",
+    }
+    let cfg_tag = match cfg.codec {
+        bs_core.VideoCodec.H264 => "avcC",
+        bs_core.VideoCodec.Hevc => "hvcC",
+        bs_core.VideoCodec.Av1 => "av1C",
+    }
+    let cfg_box = wrap_box(cfg_tag, cfg.video_config.view_of())
+    let e = std.bytes.Bytes.with_capacity(78 + cfg_box.len())
+    for _ in 0..6 { e.push_byte(0) }
+    e.push_u16_be(1)
+    e.push_u16_be(0)
+    e.push_u16_be(0)
+    e.push_u32_be(0)
+    e.push_u32_be(0)
+    e.push_u32_be(0)
+    e.push_u16_be(cfg.width.to_u16())
+    e.push_u16_be(cfg.height.to_u16())
+    e.push_u32_be(0x00480000)
+    e.push_u32_be(0x00480000)
+    e.push_u32_be(0)
+    e.push_u16_be(1)
+    for _ in 0..32 { e.push_byte(0) }
+    e.push_u16_be(0x0018)
+    e.push_u16_be(0xFFFF)
+    e.push_bytes(cfg_box.view_of())
+    let entry = wrap_box(entry_tag, e.view_of())
+
+    let p = std.bytes.Bytes.with_capacity(4 + entry.len())
+    p.push_u32_be(1)
+    p.push_bytes(entry.view_of())
+    wrap_full_box("stsd", 0, 0, p.view_of())
+}
+
+fn build_esds(asc: [u8]) -> std.bytes.Bytes {
+    let asc_len = asc.len().to_u8()
+    let dcd_len: u8 = 13 + 2 + asc_len
+    let es_len: u8 = 3 + 2 + dcd_len + 3
+    let p = std.bytes.Bytes.with_capacity(32 + asc.len())
+    p.push_byte(0x03)
+    p.push_byte(es_len)
+    p.push_u16_be(0)
+    p.push_byte(0)
+    p.push_byte(0x04)
+    p.push_byte(dcd_len)
+    p.push_byte(0x40)
+    p.push_byte(0x15)
+    p.push_byte(0)
+    p.push_u16_be(0)
+    p.push_u32_be(192_000)
+    p.push_u32_be(192_000)
+    p.push_byte(0x05)
+    p.push_byte(asc_len)
+    p.push_bytes(asc)
+    p.push_byte(0x06)
+    p.push_byte(0x01)
+    p.push_byte(0x02)
+    wrap_full_box("esds", 0, 0, p.view_of())
+}
+
+fn build_audio_stsd(cfg: Mp4Config) -> std.bytes.Bytes {
+    let esds = build_esds(cfg.audio_config.view_of())
+    let e = std.bytes.Bytes.with_capacity(28 + esds.len())
+    for _ in 0..6 { e.push_byte(0) }
+    e.push_u16_be(1)
+    e.push_u32_be(0)
+    e.push_u32_be(0)
+    e.push_u16_be(cfg.audio_channels)
+    e.push_u16_be(16)
+    e.push_u16_be(0)
+    e.push_u16_be(0)
+    e.push_u32_be(cfg.audio_sample_rate << 16)
+    e.push_bytes(esds.view_of())
+    let entry = wrap_box("mp4a", e.view_of())
+
+    let p = std.bytes.Bytes.with_capacity(4 + entry.len())
+    p.push_u32_be(1)
+    p.push_bytes(entry.view_of())
+    wrap_full_box("stsd", 0, 0, p.view_of())
+}
+
+fn build_video_trak(cfg: Mp4Config) -> std.bytes.Bytes {
+    let tkhd = build_tkhd(1, cfg.width, cfg.height, false)
+    let mdhd = build_mdhd(VIDEO_TIMESCALE)
+    let hdlr = build_hdlr("vide", "VideoHandler")
+    let vmhd_p = std.bytes.Bytes.with_capacity(8)
+    vmhd_p.push_u16_be(0)
+    vmhd_p.push_u16_be(0)
+    vmhd_p.push_u16_be(0)
+    vmhd_p.push_u16_be(0)
+    let vmhd = wrap_full_box("vmhd", 0, 1, vmhd_p.view_of())
+    let dinf = build_dinf()
+    let stbl = build_empty_stbl(build_video_stsd(cfg))
+
+    let minf_p = std.bytes.Bytes.with_capacity(vmhd.len() + dinf.len() + stbl.len())
+    minf_p.push_bytes(vmhd.view_of())
+    minf_p.push_bytes(dinf.view_of())
+    minf_p.push_bytes(stbl.view_of())
+    let minf = wrap_box("minf", minf_p.view_of())
+
+    let mdia_p = std.bytes.Bytes.with_capacity(mdhd.len() + hdlr.len() + minf.len())
+    mdia_p.push_bytes(mdhd.view_of())
+    mdia_p.push_bytes(hdlr.view_of())
+    mdia_p.push_bytes(minf.view_of())
+    let mdia = wrap_box("mdia", mdia_p.view_of())
+
+    let trak_p = std.bytes.Bytes.with_capacity(tkhd.len() + mdia.len())
+    trak_p.push_bytes(tkhd.view_of())
+    trak_p.push_bytes(mdia.view_of())
+    wrap_box("trak", trak_p.view_of())
+}
+
+fn build_audio_trak(track_id: u32, cfg: Mp4Config) -> std.bytes.Bytes {
+    let tkhd = build_tkhd(track_id, 0, 0, true)
+    let mdhd = build_mdhd(cfg.audio_sample_rate)
+    let hdlr = build_hdlr("soun", "SoundHandler")
+    let smhd_p = std.bytes.Bytes.with_capacity(4)
+    smhd_p.push_u16_be(0)
+    smhd_p.push_u16_be(0)
+    let smhd = wrap_full_box("smhd", 0, 0, smhd_p.view_of())
+    let dinf = build_dinf()
+    let stbl = build_empty_stbl(build_audio_stsd(cfg))
+
+    let minf_p = std.bytes.Bytes.with_capacity(smhd.len() + dinf.len() + stbl.len())
+    minf_p.push_bytes(smhd.view_of())
+    minf_p.push_bytes(dinf.view_of())
+    minf_p.push_bytes(stbl.view_of())
+    let minf = wrap_box("minf", minf_p.view_of())
+
+    let mdia_p = std.bytes.Bytes.with_capacity(mdhd.len() + hdlr.len() + minf.len())
+    mdia_p.push_bytes(mdhd.view_of())
+    mdia_p.push_bytes(hdlr.view_of())
+    mdia_p.push_bytes(minf.view_of())
+    let mdia = wrap_box("mdia", mdia_p.view_of())
+
+    let trak_p = std.bytes.Bytes.with_capacity(tkhd.len() + mdia.len())
+    trak_p.push_bytes(tkhd.view_of())
+    trak_p.push_bytes(mdia.view_of())
+    wrap_box("trak", trak_p.view_of())
+}
+
+fn build_trex(track_id: u32) -> std.bytes.Bytes {
+    let p = std.bytes.Bytes.with_capacity(20)
+    p.push_u32_be(track_id)
+    p.push_u32_be(1)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    p.push_u32_be(0)
+    wrap_full_box("trex", 0, 0, p.view_of())
+}
+
+fn build_moov(cfg: Mp4Config) -> std.bytes.Bytes {
+    let audio_n = if cfg.audio_tracks > 4 { 4 } else { cfg.audio_tracks }
+    let next_id: u32 = 2 + audio_n.to_u32()
+    let mvhd = build_mvhd(next_id)
+    let vtrak = build_video_trak(cfg)
+
+    let mvex_p = std.bytes.Bytes.with_capacity(128)
+    let vtrex = build_trex(1)
+    mvex_p.push_bytes(vtrex.view_of())
+
+    let moov_p = std.bytes.Bytes.with_capacity(mvhd.len() + vtrak.len() + 512)
+    moov_p.push_bytes(mvhd.view_of())
+    moov_p.push_bytes(vtrak.view_of())
+
+    for ti in 0..audio_n.to_u64() {
+        let tid = 2 + ti.to_u32()
+        let atrak = build_audio_trak(tid, cfg)
+        moov_p.push_bytes(atrak.view_of())
+        let atrex = build_trex(tid)
+        mvex_p.push_bytes(atrex.view_of())
+    }
+
+    let mvex = wrap_box("mvex", mvex_p.view_of())
+    moov_p.push_bytes(mvex.view_of())
+    wrap_box("moov", moov_p.view_of())
+}
+
+pub fn muxer_start(move cfg: Mp4Config) -> FragmentedMuxer {
+    let ftyp = build_ftyp()
+    let moov = build_moov(cfg)
+    let out = std.bytes.Bytes.with_capacity(ftyp.len() + moov.len() + 4096)
+    out.push_bytes(ftyp.view_of())
+    out.push_bytes(moov.view_of())
+    FragmentedMuxer {
+        state: ContainerState.Recording,
+        config: move cfg,
+        seq_no: 1,
+        out: move out,
+        pending: [],
+    }
+}
+
+pub fn muxer_push(mut m: FragmentedMuxer, move sample: MediaSample) {
+    if m.state != ContainerState.Recording {
+        return
+    }
+    m.pending.push(move sample)
+}
+
+fn build_traf(track_id: u32, samples: [MediaSample], mdat_rel_offset: u32) -> std.bytes.Bytes {
+    let tfhd_p = std.bytes.Bytes.with_capacity(4)
+    tfhd_p.push_u32_be(track_id)
+    let tfhd = wrap_full_box("tfhd", 0, 0x020000, tfhd_p.view_of())
+
+    let base_dts = if samples.len() > 0 { samples[0].dts } else { 0 }
+    let tfdt_p = std.bytes.Bytes.with_capacity(8)
+    tfdt_p.push_u64_be(base_dts)
+    let tfdt = wrap_full_box("tfdt", 1, 0, tfdt_p.view_of())
+
+    let trun_p = std.bytes.Bytes.with_capacity(8 + samples.len() * 12)
+    trun_p.push_u32_be(samples.len().to_u32())
+    trun_p.push_u32_be(mdat_rel_offset)
+    for i in 0..samples.len() {
+        trun_p.push_u32_be(samples[i].duration)
+        trun_p.push_u32_be(samples[i].data.len().to_u32())
+        let flags: u32 = if samples[i].keyframe { 0x02000000 } else { 0x01010000 }
+        trun_p.push_u32_be(flags)
+    }
+    let trun = wrap_full_box("trun", 0, 0x000701, trun_p.view_of())
+
+    let traf_p = std.bytes.Bytes.with_capacity(tfhd.len() + tfdt.len() + trun.len())
+    traf_p.push_bytes(tfhd.view_of())
+    traf_p.push_bytes(tfdt.view_of())
+    traf_p.push_bytes(trun.view_of())
+    wrap_box("traf", traf_p.view_of())
+}
+
+pub fn muxer_flush_fragment(mut m: FragmentedMuxer) -> bool {
+    if m.pending.len() == 0 {
+        return false
+    }
+    let audio_n = if m.config.audio_tracks > 4 { 4 } else { m.config.audio_tracks }
+    let max_tid: u32 = 1 + audio_n.to_u32()
+
+    let mfhd_p = std.bytes.Bytes.with_capacity(4)
+    mfhd_p.push_u32_be(m.seq_no)
+    let mfhd = wrap_full_box("mfhd", 0, 0, mfhd_p.view_of())
+
+    let grouped: Vec<(u32, Vec<MediaSample>)> = []
+    for tid in 1..=(max_tid.to_u64()) {
+        let t = tid.to_u32()
+        let bucket: Vec<MediaSample> = []
+        for i in 0..m.pending.len() {
+            if m.pending[i].track_id == t {
+                bucket.push(m.pending[i].clone())
+            }
+        }
+        if bucket.len() > 0 {
+            grouped.push((t, move bucket))
+        }
+    }
+
+    let draft_moof_p = std.bytes.Bytes.with_capacity(256)
+    draft_moof_p.push_bytes(mfhd.view_of())
+    for gi in 0..grouped.len() {
+        let (tid, bucket) = grouped[gi]
+        let traf = build_traf(tid, bucket.view_of(), 0)
+        draft_moof_p.push_bytes(traf.view_of())
+    }
+    let moof_size = (8 + draft_moof_p.len()).to_u32()
+
+    let final_moof_p = std.bytes.Bytes.with_capacity(draft_moof_p.len())
+    final_moof_p.push_bytes(mfhd.view_of())
+    let mdat_p = std.bytes.Bytes.with_capacity(4096)
+    let data_cursor: u32 = moof_size + 8
+    for gi in 0..grouped.len() {
+        let (tid, bucket) = grouped[gi]
+        let traf = build_traf(tid, bucket.view_of(), data_cursor)
+        final_moof_p.push_bytes(traf.view_of())
+        for si in 0..bucket.len() {
+            let chunk = bucket[si].data.view_of()
+            mdat_p.push_bytes(chunk)
+            data_cursor += chunk.len().to_u32()
+        }
+    }
+
+    let moof = wrap_box("moof", final_moof_p.view_of())
+    let mdat = wrap_box("mdat", mdat_p.view_of())
+    m.out.push_bytes(moof.view_of())
+    m.out.push_bytes(mdat.view_of())
+    m.seq_no += 1
+    m.pending.clear()
+    true
+}
+
+pub fn muxer_finish(mut m: FragmentedMuxer) -> Vec<u8> {
+    muxer_flush_fragment(mut m)
+    m.state = ContainerState.Finalized
+    m.out.view_of().to_vec()
+}
+
+pub fn write_mp4_file(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, bytes.to_vec())?
+}
+
+pub fn repair_mp4_bytes(data: [u8]) -> (Vec<u8>, RepairReport) {
+    let orig = data.len()
+    let pos: u64 = 0
+    let last_good: u64 = 0
+    let saw_ftyp = false
+    let saw_moov = false
+    let pending_moof_start: Option<u64> = .None
+    let complete_frags: u32 = 0
+
+    while pos + 8 <= orig {
+        let box_size = read_u32_be(data, pos).to_u64()
+        if box_size < 8 || pos + box_size > orig {
+            break
+        }
+        let is_ftyp = match_fourcc(data, pos + 4, "ftyp")
+        let is_moov = match_fourcc(data, pos + 4, "moov")
+        let is_moof = match_fourcc(data, pos + 4, "moof")
+        let is_mdat = match_fourcc(data, pos + 4, "mdat")
+
+        if is_ftyp {
+            saw_ftyp = true
+            last_good = pos + box_size
+        } else if is_moov {
+            saw_moov = true
+            last_good = pos + box_size
+        } else if is_moof {
+            pending_moof_start = .Some(pos)
+        } else if is_mdat {
+            if pending_moof_start.is_some() {
+                complete_frags += 1
+                pending_moof_start = .None
+                last_good = pos + box_size
+            } else if saw_moov {
+                last_good = pos + box_size
+            }
+        } else if saw_moov && pending_moof_start.is_none() {
+            last_good = pos + box_size
+        }
+        pos += box_size
+    }
+
+    let valid_header = saw_ftyp && saw_moov
+    let keep = if valid_header { last_good } else { 0 }
+    let out = std.bytes.Bytes.with_capacity(keep)
+    for i in 0..keep {
+        out.push_byte(data[i])
+    }
+    let report = RepairReport {
+        original_bytes: orig,
+        repaired_bytes: keep,
+        complete_fragments: complete_frags,
+        dropped_tail_bytes: orig - keep,
+        valid_header: valid_header,
+    }
+    (std.bytes.Bytes.into_vec(move out), report)
+}
+
+pub fn repair_mp4_file(path: str) -> RepairReport needs { std.sys.Fs } fails { std.sys.IoError } {
+    let raw = std.sys.Fs.read(path)?
+    let (fixed, report) = repair_mp4_bytes(raw.view_of())
+    if report.dropped_tail_bytes > 0 && report.valid_header {
+        std.sys.Fs.write(path, fixed)?
+    }
+    report
+}
+
+pub fn inspect_mp4_tracks(data: [u8]) -> Vec<TrackInfo> {
+    let tracks: Vec<TrackInfo> = []
+    let pos: u64 = 0
+    while pos + 8 <= data.len() {
+        let size = read_u32_be(data, pos).to_u64()
+        if size < 8 || pos + size > data.len() {
+            break
+        }
+        if match_fourcc(data, pos + 4, "moov") {
+            let end = pos + size
+            let p = pos + 8
+            while p + 8 <= end {
+                let csize = read_u32_be(data, p).to_u64()
+                if csize < 8 || p + csize > end {
+                    break
+                }
+                if match_fourcc(data, p + 4, "trak") {
+                    let info = parse_trak_info(data, p + 8, p + csize)
+                    if info is .Some(ti) {
+                        tracks.push(ti)
+                    }
+                }
+                p += csize
+            }
+        }
+        pos += size
+    }
+    tracks
+}
+
+fn parse_trak_info(data: [u8], start: u64, end: u64) -> Option<TrackInfo> {
+    let track_id: u32 = 0
+    let timescale: u32 = 0
+    let kind: Option<MediaKind> = .None
+    let p = start
+    while p + 8 <= end {
+        let size = read_u32_be(data, p).to_u64()
+        if size < 8 || p + size > end {
+            break
+        }
+        if match_fourcc(data, p + 4, "tkhd") && size >= 28 {
+            track_id = read_u32_be(data, p + 20)
+        } else if match_fourcc(data, p + 4, "mdia") {
+            let mp = p + 8
+            let mend = p + size
+            while mp + 8 <= mend {
+                let msize = read_u32_be(data, mp).to_u64()
+                if msize < 8 || mp + msize > mend {
+                    break
+                }
+                if match_fourcc(data, mp + 4, "mdhd") && msize >= 24 {
+                    timescale = read_u32_be(data, mp + 20)
+                } else if match_fourcc(data, mp + 4, "hdlr") && msize >= 20 {
+                    if match_fourcc(data, mp + 16, "vide") {
+                        kind = .Some(MediaKind.Video)
+                    } else if match_fourcc(data, mp + 16, "soun") {
+                        kind = .Some(MediaKind.Audio)
+                    }
+                }
+                mp += msize
+            }
+        }
+        p += size
+    }
+    let .Some(k) = kind else { return .None }
+    .Some(TrackInfo { track_id: track_id, kind: k, timescale: timescale })
 }
