@@ -1,0 +1,26 @@
+namespace bloodcam.ui;
+
+pub fn draw_studio(s: StudioState, mut v: ui.View<StudioMsg>) {
+    let st_void = v.style(style_void())
+
+    v.col("studio_root", ui.Box { h: .Fill, gap: 8.0, style: st_void }.with_pad_all(8.0)) { mut v =>
+        draw_menu_bar(s, mut v)
+        draw_preview_stage(s, mut v)
+        draw_active_modal(s, mut v)
+        draw_bottom_docks(s, mut v)
+        draw_status_bar(s, mut v)
+    }
+}
+
+pub fn on_studio(mut s: StudioState, move msg: StudioMsg, mut cmds: ui.Cmds<StudioMsg>) {
+    let quit = msg == StudioMsg.QuitApp
+    studio_reduce(mut s, move msg)
+    if quit {
+        cmds.quit()
+    }
+}
+
+pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u32) -> u8 needs { ui.WindowHost } {
+    let state = studio_state_new(has_d3d11, move displays, windows_count)
+    ui.app.run("BloodCam Studio", 1180.0, 760.0, move state, draw_studio, on_studio)
+}

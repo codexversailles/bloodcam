@@ -1,0 +1,226 @@
+namespace bloodcam.ui;
+
+fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMsg>) {
+    let st_card = v.style(style_modal_card())
+    let st_hdr = v.style(style_dock_header())
+    let st_txt = v.style(style_text_primary())
+    let st_sec = v.style(style_text_secondary())
+    let st_on = v.style(style_tab_active())
+    let st_off = v.style(style_tab_idle())
+    let st_btn = v.style(style_button_secondary())
+
+    v.col("modal_settings", ui.Box { w: .Fixed(660.0), gap: 10.0, style: st_card }) { mut v =>
+        v.row("set_hdr", ui.Box { gap: 8.0, style: st_hdr }) { mut v =>
+            v.text("set_title", bc_core.tr(s.lang, bc_core.UiKey.BtnSettings), st_txt)
+            v.button_styled("set_close", "Close", st_btn, StudioMsg.CloseModal)
+        }
+        v.row("set_tabs", ui.Box { gap: 4.0 }) { mut v =>
+            v.button_styled("t_gen", bc_core.tr(s.lang, bc_core.UiKey.TabGeneral), if tab == SettingsTab.General { st_on } else { st_off }, StudioMsg.OpenModal(StudioModal.Settings(SettingsTab.General)))
+            v.button_styled("t_out", bc_core.tr(s.lang, bc_core.UiKey.TabOutput), if tab == SettingsTab.Output { st_on } else { st_off }, StudioMsg.OpenModal(StudioModal.Settings(SettingsTab.Output)))
+            v.button_styled("t_vid", bc_core.tr(s.lang, bc_core.UiKey.TabVideo), if tab == SettingsTab.Video { st_on } else { st_off }, StudioMsg.OpenModal(StudioModal.Settings(SettingsTab.Video)))
+            v.button_styled("t_aud", bc_core.tr(s.lang, bc_core.UiKey.TabAudio), if tab == SettingsTab.Audio { st_on } else { st_off }, StudioMsg.OpenModal(StudioModal.Settings(SettingsTab.Audio)))
+            v.button_styled("t_str", bc_core.tr(s.lang, bc_core.UiKey.TabStream), if tab == SettingsTab.Stream { st_on } else { st_off }, StudioMsg.OpenModal(StudioModal.Settings(SettingsTab.Stream)))
+            v.button_styled("t_hot", bc_core.tr(s.lang, bc_core.UiKey.TabHotkeys), if tab == SettingsTab.Hotkeys { st_on } else { st_off }, StudioMsg.OpenModal(StudioModal.Settings(SettingsTab.Hotkeys)))
+        }
+
+        match tab {
+            SettingsTab.General => {
+                v.text("gen_lang_lbl", "Interface Language (12 built-in locales)", st_sec)
+                let langs = bc_core.all_languages()
+                v.row("gen_langs_1", ui.Box { gap: 4.0 }) { mut v =>
+                    for i in 0..6 {
+                        let l = langs[i]
+                        let code = bc_core.language_code(l)
+                        v.button_styled("lg_${i}", code, if s.lang == l { st_on } else { st_off }, StudioMsg.SetLanguage(l))
+                    }
+                }
+                v.row("gen_langs_2", ui.Box { gap: 4.0 }) { mut v =>
+                    for i in 6..12 {
+                        let l = langs[i]
+                        let code = bc_core.language_code(l)
+                        v.button_styled("lg_${i}", code, if s.lang == l { st_on } else { st_off }, StudioMsg.SetLanguage(l))
+                    }
+                }
+            }
+            SettingsTab.Output => {
+                v.text("out_codec_lbl", "Video Codec: ${codec_label(s.config.output.codec)}", st_txt)
+                v.row("out_codecs", ui.Box { gap: 6.0 }) { mut v =>
+                    v.button_styled("c_h264", "H.264", if s.config.output.codec == bc_core.VideoCodec.H264 { st_on } else { st_off }, StudioMsg.SetCodec(bc_core.VideoCodec.H264))
+                    v.button_styled("c_hevc", "HEVC", if s.config.output.codec == bc_core.VideoCodec.Hevc { st_on } else { st_off }, StudioMsg.SetCodec(bc_core.VideoCodec.Hevc))
+                    v.button_styled("c_av1", "AV1", if s.config.output.codec == bc_core.VideoCodec.Av1 { st_on } else { st_off }, StudioMsg.SetCodec(bc_core.VideoCodec.Av1))
+                }
+                v.text("out_q_lbl", "Recording Quality: ${quality_label(s.config.output.quality)}", st_txt)
+                v.row("out_q", ui.Box { gap: 6.0 }) { mut v =>
+                    v.button_styled("q_lo", "Low", if s.config.output.quality == bc_core.Quality.Low { st_on } else { st_off }, StudioMsg.SetQuality(bc_core.Quality.Low))
+                    v.button_styled("q_med", "Medium", if s.config.output.quality == bc_core.Quality.Medium { st_on } else { st_off }, StudioMsg.SetQuality(bc_core.Quality.Medium))
+                    v.button_styled("q_hi", "High", if s.config.output.quality == bc_core.Quality.High { st_on } else { st_off }, StudioMsg.SetQuality(bc_core.Quality.High))
+                }
+            }
+            SettingsTab.Video => {
+                v.text("vid_res_lbl", "Output Resolution: ${resolution_label(s.config.output.resolution)}", st_txt)
+                v.row("vid_res", ui.Box { gap: 6.0 }) { mut v =>
+                    v.button_styled("r_nat", "Native", st_btn, StudioMsg.SetResolutionPreset(0))
+                    v.button_styled("r_1440", "1440p", st_btn, StudioMsg.SetResolutionPreset(1))
+                    v.button_styled("r_1080", "1080p", st_btn, StudioMsg.SetResolutionPreset(2))
+                    v.button_styled("r_720", "720p", st_btn, StudioMsg.SetResolutionPreset(4))
+                }
+                v.text("vid_fps_lbl", "Framerate: ${s.config.output.fps} FPS", st_txt)
+                v.row("vid_fps", ui.Box { gap: 6.0 }) { mut v =>
+                    v.button_styled("fps_30", "30 FPS", if s.config.output.fps == 30 { st_on } else { st_off }, StudioMsg.SetFps(30))
+                    v.button_styled("fps_60", "60 FPS", if s.config.output.fps == 60 { st_on } else { st_off }, StudioMsg.SetFps(60))
+                    v.button_styled("fps_120", "120 FPS", if s.config.output.fps == 120 { st_on } else { st_off }, StudioMsg.SetFps(120))
+                }
+            }
+            SettingsTab.Audio => {
+                v.text("aud_tr_lbl", "AAC Recording Tracks: ${s.config.output.audio_tracks}", st_txt)
+                v.row("aud_tracks", ui.Box { gap: 6.0 }) { mut v =>
+                    v.button_styled("at_1", "1 Track", if s.config.output.audio_tracks == 1 { st_on } else { st_off }, StudioMsg.SetAudioTracks(1))
+                    v.button_styled("at_2", "2 Tracks", if s.config.output.audio_tracks == 2 { st_on } else { st_off }, StudioMsg.SetAudioTracks(2))
+                    v.button_styled("at_4", "4 Tracks", if s.config.output.audio_tracks == 4 { st_on } else { st_off }, StudioMsg.SetAudioTracks(4))
+                }
+                v.row("aud_mon", ui.Box { gap: 6.0 }) { mut v =>
+                    v.button_styled("mon_sys", "System: ${monitor_label(s.config.system_audio.monitor)}", st_btn, StudioMsg.CycleMonitor(0))
+                    v.button_styled("mon_mic", "Mic: ${monitor_label(s.config.mic_audio.monitor)}", st_btn, StudioMsg.CycleMonitor(1))
+                }
+            }
+            SettingsTab.Stream => {
+                v.text("str_svc_lbl", "Service: ${service_label(s.config.stream.primary.service)}", st_txt)
+                v.row("str_svcs", ui.Box { gap: 6.0 }) { mut v =>
+                    v.button_styled("sv_tw", "Twitch", if s.config.stream.primary.service == bc_core.StreamService.Twitch { st_on } else { st_off }, StudioMsg.SetStreamService(bc_core.StreamService.Twitch))
+                    v.button_styled("sv_yt", "YouTube", if s.config.stream.primary.service == bc_core.StreamService.YouTube { st_on } else { st_off }, StudioMsg.SetStreamService(bc_core.StreamService.YouTube))
+                    v.button_styled("sv_kk", "Kick", if s.config.stream.primary.service == bc_core.StreamService.Kick { st_on } else { st_off }, StudioMsg.SetStreamService(bc_core.StreamService.Kick))
+                    v.button_styled("sv_tt", "TikTok", if s.config.stream.primary.service == bc_core.StreamService.TikTok { st_on } else { st_off }, StudioMsg.SetStreamService(bc_core.StreamService.TikTok))
+                }
+                v.row("str_br", ui.Box { gap: 6.0 }) { mut v =>
+                    v.text("str_br_t", "Bitrate: ${s.config.stream.bitrate_kbps} kbps", st_txt)
+                    v.button_styled("br_dn", "-500", st_btn, StudioMsg.AdjustStreamBitrate(-500))
+                    v.button_styled("br_up", "+500", st_btn, StudioMsg.AdjustStreamBitrate(500))
+                    v.text("str_dl_t", "Delay: ${s.config.stream.delay_secs}s", st_txt)
+                    v.button_styled("dl_dn", "-5s", st_btn, StudioMsg.AdjustStreamDelay(-5))
+                    v.button_styled("dl_up", "+5s", st_btn, StudioMsg.AdjustStreamDelay(5))
+                }
+            }
+            SettingsTab.Hotkeys => {
+                v.text("hk_1", "Start / Stop Recording: Ctrl+Shift+R", st_txt)
+                v.text("hk_2", "Pause / Resume Recording: Ctrl+Shift+P", st_sec)
+                v.text("hk_3", "Start / Stop Streaming: Ctrl+Shift+S", st_sec)
+                v.text("hk_4", "Save Replay Clip: Ctrl+Shift+B", st_sec)
+                v.text("hk_5", "Screenshot (PNG): Ctrl+Shift+F12", st_sec)
+            }
+        }
+    }
+}
+
+fn draw_filters_modal(s: StudioState, ch_idx: u32, mut v: ui.View<StudioMsg>) {
+    let st_card = v.style(style_modal_card())
+    let st_hdr = v.style(style_dock_header())
+    let st_txt = v.style(style_text_primary())
+    let st_on = v.style(style_tab_active())
+    let st_off = v.style(style_tab_idle())
+    let st_btn = v.style(style_button_secondary())
+
+    let ch = if ch_idx == 0 { s.config.system_audio } else { s.config.mic_audio }
+    let title = if ch_idx == 0 { "Audio Filters — System Audio" } else { "Audio Filters — Microphone" }
+
+    v.col("modal_filters", ui.Box { w: .Fixed(480.0), gap: 8.0, style: st_card }) { mut v =>
+        v.row("flt_hdr", ui.Box { gap: 8.0, style: st_hdr }) { mut v =>
+            v.text("flt_t", title, st_txt)
+            v.button_styled("flt_close", "Close", st_btn, StudioMsg.CloseModal)
+        }
+        v.button_styled("flt_rn", if ch.filters.rnnoise { "RNNoise Suppression: ON" } else { "RNNoise Suppression: OFF" }, if ch.filters.rnnoise { st_on } else { st_off }, StudioMsg.ToggleRnnoise(ch_idx))
+        v.button_styled("flt_gt", if ch.filters.gate.enabled { "Noise Gate: ON" } else { "Noise Gate: OFF" }, if ch.filters.gate.enabled { st_on } else { st_off }, StudioMsg.ToggleGate(ch_idx))
+        v.button_styled("flt_cp", if ch.filters.compressor.enabled { "Compressor: ON" } else { "Compressor: OFF" }, if ch.filters.compressor.enabled { st_on } else { st_off }, StudioMsg.ToggleCompressor(ch_idx))
+        v.button_styled("flt_dk", if ch.filters.ducking.enabled { "Sidechain Ducking: ON" } else { "Sidechain Ducking: OFF" }, if ch.filters.ducking.enabled { st_on } else { st_off }, StudioMsg.ToggleDucking(ch_idx))
+    }
+}
+
+fn draw_stats_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
+    let st_card = v.style(style_modal_card())
+    let st_hdr = v.style(style_dock_header())
+    let st_txt = v.style(style_text_primary())
+    let st_sec = v.style(style_text_secondary())
+    let st_btn = v.style(style_button_secondary())
+
+    v.col("modal_stats", ui.Box { w: .Fixed(460.0), gap: 8.0, style: st_card }) { mut v =>
+        v.row("st_hdr", ui.Box { gap: 8.0, style: st_hdr }) { mut v =>
+            v.text("st_t", bc_core.tr(s.lang, bc_core.UiKey.BtnStats), st_txt)
+            v.button_styled("st_close", "Close", st_btn, StudioMsg.CloseModal)
+        }
+        v.text("st_gpu", "D3D11 Hardware Pipeline: ${s.has_d3d11}", st_txt)
+        v.text("st_disp", "Detected Displays: ${s.displays.len()} | Windows: ${s.windows_count}", st_sec)
+        v.text("st_enc", "Encoder: ${codec_label(s.config.output.codec)} @ ${s.config.output.fps}fps", st_sec)
+        v.text("st_net", "Stream Bitrate: ${s.stream_kbps} kbps | Dropped: ${s.dropped_frames}", st_sec)
+    }
+}
+
+fn draw_profiles_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
+    let st_card = v.style(style_modal_card())
+    let st_hdr = v.style(style_dock_header())
+    let st_txt = v.style(style_text_primary())
+    let st_sel = v.style(style_row_selected())
+    let st_row = v.style(style_row())
+    let st_pri = v.style(style_button_primary())
+    let st_btn = v.style(style_button_secondary())
+
+    v.col("modal_profiles", ui.Box { w: .Fixed(440.0), gap: 8.0, style: st_card }) { mut v =>
+        v.row("pr_hdr", ui.Box { gap: 8.0, style: st_hdr }) { mut v =>
+            v.text("pr_t", "Studio Profiles", st_txt)
+            v.button_styled("pr_close", "Close", st_btn, StudioMsg.CloseModal)
+        }
+        for i in 0..s.profiles.profiles.len() {
+            let p = s.profiles.profiles[i]
+            let is_cur = p.name == s.config.active_profile
+            v.button_styled("pr_${i}", p.name, if is_cur { st_sel } else { st_row }, StudioMsg.SelectProfile(i))
+        }
+        v.button_styled("pr_new", "+ Save Current as New Profile", st_pri, StudioMsg.CreateProfile)
+    }
+}
+
+fn draw_tiktok_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
+    let st_card = v.style(style_modal_card())
+    let st_hdr = v.style(style_dock_header())
+    let st_txt = v.style(style_text_primary())
+    let st_sec = v.style(style_text_secondary())
+    let st_pri = v.style(style_button_primary())
+    let st_live = v.style(style_button_live())
+    let st_btn = v.style(style_button_secondary())
+    let st_sel = v.style(style_row_selected())
+    let st_row = v.style(style_row())
+
+    let auth_lbl = match s.tiktok.state {
+        bc_proto.TikTokAuthState.SignedOut => "Signed Out (Edge CDP)",
+        bc_proto.TikTokAuthState.AwaitingBrowserLogin => "Awaiting Browser Login",
+        bc_proto.TikTokAuthState.SignedIn => "Signed In: ${s.tiktok.user_handle}",
+        bc_proto.TikTokAuthState.Live => "LIVE: ${s.tiktok.user_handle}",
+    }
+
+    v.col("modal_tiktok", ui.Box { w: .Fixed(520.0), gap: 8.0, style: st_card }) { mut v =>
+        v.row("tt_hdr", ui.Box { gap: 8.0, style: st_hdr }) { mut v =>
+            v.text("tt_t", "TikTok LIVE Studio Bridge", st_txt)
+            v.button_styled("tt_close", "Close", st_btn, StudioMsg.CloseModal)
+        }
+        v.text("tt_auth", auth_lbl, st_sec)
+        v.row("tt_actions", ui.Box { gap: 6.0 }) { mut v =>
+            v.button_styled("tt_signin", if s.tiktok.state == bc_proto.TikTokAuthState.SignedOut { "Sign In via Edge" } else { "Sign Out" }, st_btn, StudioMsg.TikTokToggleAuth)
+            if s.tiktok.state != bc_proto.TikTokAuthState.SignedOut {
+                v.button_styled("tt_live", if s.tiktok.state == bc_proto.TikTokAuthState.Live { "End TikTok Room" } else { "Go Live on TikTok" }, if s.tiktok.state == bc_proto.TikTokAuthState.Live { st_live } else { st_pri }, StudioMsg.TikTokToggleRoom)
+            }
+        }
+        v.text("tt_cat_hdr", "Category / Game Tag:", st_txt)
+        for i in 0..s.tiktok.categories.len() {
+            let c = s.tiktok.categories[i]
+            v.button_styled("tt_c_${i}", c.name, if i == s.tiktok_selected_cat { st_sel } else { st_row }, StudioMsg.TikTokSelectCategory(i))
+        }
+    }
+}
+
+pub fn draw_active_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
+    match s.modal {
+        StudioModal.None => {}
+        StudioModal.Settings(tab) => draw_settings_modal(s, tab, mut v),
+        StudioModal.AudioFilters(ch) => draw_filters_modal(s, ch, mut v),
+        StudioModal.Stats => draw_stats_modal(s, mut v),
+        StudioModal.Profiles => draw_profiles_modal(s, mut v),
+        StudioModal.TikTok => draw_tiktok_modal(s, mut v),
+    }
+}
