@@ -3,12 +3,306 @@ namespace bloodshot;
 pub const APP_NAME: str = "BloodShot";
 pub const APP_VERSION: str = "0.1.0";
 
-pub fn main() -> u8 needs { std.sys.Stdio } {
-    provide { bs_ffi.BsNative } {
+fn strip_extension(path: str) -> str {
+    if path.ends_with(".mp4") && path.len() > 4 {
+        return path[0..(path.len() - 4)].clone()
+    }
+    path.clone()
+}
+
+fn parse_u32_flag(arg: str, prefix: str) -> Option<u32> {
+    if !arg.starts_with(prefix) {
+        return .None
+    }
+    let tail = arg[prefix.len()..arg.len()]
+    let parsed: Option<u64> = try std.num.parse_u64(tail)
+    match parsed {
+        .Some(v) => .Some(v.to_u32()),
+        .None => .None,
+    }
+}
+
+fn run_selftest(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, bs_ffi.BsNative } {
+    let seconds: u64 = 3
+    let out_path: str = "selftest.mp4"
+    let pause = false
+    let replay = false
+    let preview_fps: u32 = 0
+    let shot = false
+    let p720 = false
+    let use_region = false
+    let webcam = false
+    let tracks: u32 = 1
+    let codec_id: u32 = 0
+
+    if args.len() > 1 {
+        let parsed: Option<u64> = try std.num.parse_u64(args[1])
+        if parsed is .Some(v) {
+            if v >= 1 && v <= 60 {
+                seconds = v
+            }
+        }
+    }
+    if args.len() > 2 && !args[2].starts_with("-") && args[2].ends_with(".mp4") {
+        out_path = args[2].clone()
+    }
+
+    for i in 1..args.len() {
+        let a = args[i]
+        if a == "pause" {
+            pause = true
+        } else if a == "replay" {
+            replay = true
+        } else if a == "preview" {
+            preview_fps = 5
+        } else if a == "shot" {
+            shot = true
+        } else if a == "720" {
+            p720 = true
+        } else if a == "region" {
+            use_region = true
+        } else if a == "webcam" {
+            webcam = true
+        } else if a == "codec=hevc" {
+            codec_id = 1
+        } else if a == "codec=av1" {
+            codec_id = 2
+        } else {
+            if parse_u32_flag(a, "preview=") is .Some(pf) {
+                preview_fps = if pf < 1 { 1 } else if pf > 60 { 60 } else { pf }
+            }
+            if parse_u32_flag(a, "tracks=") is .Some(tr_n) {
+                tracks = if tr_n < 1 { 1 } else if tr_n > 4 { 4 } else { tr_n }
+            }
+        }
+    }
+
+    let cfg = bs_ffi.BsSessionConfig {
+        display_index: 0,
+        fps: 30,
+        out_width: if p720 { 1280 } else if use_region { 960 } else { 1280 },
+        out_height: if p720 { 720 } else if use_region { 540 } else { 720 },
+        crop_x: if use_region { 480 } else { 0 },
+        crop_y: if use_region { 270 } else { 0 },
+        crop_w: if use_region { 960 } else { 0 },
+        crop_h: if use_region { 540 } else { 0 },
+        codec: codec_id,
+        bitrate_bps: 8_000_000,
+        audio_tracks: tracks,
+        preview_fps: preview_fps,
+        webcam_overlay: webcam,
+    }
+
+    let handle: u64 = 0
+    let start_rc = bs_ffi.BsNative.session_start(cfg, mut handle)
+    if start_rc != 0 || handle == 0 {
+        std.sys.Stdio.eprintln("selftest: bs_session_start failed (${start_rc})")
+        return 10
+    }
+
+    let vcodec = match codec_id {
+        1 => bs_core.VideoCodec.Hevc,
+        2 => bs_core.VideoCodec.Av1,
+        _ => bs_core.VideoCodec.H264,
+    }
+    let router = bs_proto.router_new(bs_proto.Mp4Config {
+        codec: vcodec,
+        width: cfg.out_width,
+        height: cfg.out_height,
+        audio_tracks: tracks.to_u8(),
+    })
+    let router_started = false
+    let buffered: Vec<bs_proto.MediaSample> = []
+
+    let pkt_cap: u64 = 524_288
+    let vcfg_cap: u64 = 256
+    let snap_cap: u64 = cfg.out_width.to_u64() * cfg.out_height.to_u64() * 4
+    let prev_cap: u64 = snap_cap
+    let pkt_buf = Vec.filled<u8>(pkt_cap, 0)
+    let vcfg_buf = Vec.filled<u8>(vcfg_cap, 0)
+    let snap_buf = Vec.filled<u8>(snap_cap, 0)
+    let prev_buf = Vec.filled<u8>(prev_cap, 0)
+
+    let total_ms = seconds * 1000
+    let third_ms = total_ms / 3
+    let two_third_ms = (total_ms * 2) / 3
+    let half_ms = total_ms / 2
+    let shot_taken = false
+    let preview_seen: u64 = 0
+    let last_v_dts: u64 = 0
+    let last_a_dts: u64 = 0
+
+    let timer = std.time.Timer.start()
+    while timer.elapsed_ms() < total_ms {
+        let elapsed = timer.elapsed_ms()
+        if pause && router_started {
+            let should_pause = elapsed >= third_ms && elapsed < two_third_ms
+            bs_proto.router_set_paused(mut router, should_pause, last_v_dts, last_a_dts)
+        }
+
+        if shot && !shot_taken && elapsed >= half_ms {
+            let info = bs_ffi.BsFrameInfo { width: 0, height: 0, byte_len: 0, seq: 0 }
+            let src_rc = bs_ffi.BsNative.session_copy_snapshot(handle, mut info, mut snap_buf.items.slice_mut(0, snap_cap), snap_cap.to_u32())
+            if src_rc == 0 && info.byte_len > 0 {
+                let stem = strip_extension(out_path)
+                let shot_path = "${stem}-shot.png"
+                let slice = snap_buf.slice(0, info.byte_len.to_u64())
+                let ok: Option<()> = try {
+                    bs_proto.write_screenshot_png(shot_path, info.width, info.height, slice.view_of())?
+                }
+                if ok.is_some() {
+                    try {
+                        std.sys.Stdio.write_out("screenshot: ${shot_path} (${info.width}x${info.height})\n")?
+                    } catch {
+                        std.sys.IoError { .. } => {},
+                    }
+                } else {
+                    std.sys.Stdio.eprintln("selftest: png write failed")
+                }
+                shot_taken = true
+            }
+        }
+
+        if preview_fps > 0 {
+            let pinfo = bs_ffi.BsFrameInfo { width: 0, height: 0, byte_len: 0, seq: 0 }
+            let prc = bs_ffi.BsNative.session_copy_preview(handle, mut pinfo, mut prev_buf.items.slice_mut(0, prev_cap), prev_cap.to_u32())
+            if prc == 0 && pinfo.seq > preview_seen {
+                preview_seen = pinfo.seq
+            }
+        }
+
+        let draining = true
+        while draining {
+            let hdr = bs_ffi.BsPacketHeader { track_id: 0, dts: 0, duration: 0, payload_len: 0, keyframe: false }
+            let prc = bs_ffi.BsNative.session_pop_packet(handle, mut hdr, mut pkt_buf.items.slice_mut(0, pkt_cap), pkt_cap.to_u32())
+            if prc != 0 {
+                draining = false
+            } else {
+                let payload = pkt_buf.slice(0, hdr.payload_len.to_u64())
+                if hdr.track_id == 1 {
+                    last_v_dts = hdr.dts
+                } else {
+                    last_a_dts = hdr.dts
+                }
+                let sample = bs_proto.MediaSample {
+                    track_id: hdr.track_id,
+                    dts: hdr.dts,
+                    duration: hdr.duration,
+                    keyframe: hdr.keyframe,
+                    data: move payload,
+                }
+                if !router_started {
+                    let vclen = bs_ffi.BsNative.session_copy_video_config(handle, mut vcfg_buf.items.slice_mut(0, vcfg_cap), vcfg_cap.to_u32())
+                    if vclen > 0 {
+                        router.replay_cfg.video_config = vcfg_buf.slice(0, vclen.to_u64())
+                        bs_proto.router_start_file(mut router, out_path.clone())
+                        if replay {
+                            bs_proto.router_enable_replay(mut router, 3)
+                        }
+                        for bi in 0..buffered.len() {
+                            bs_proto.router_push_sample(mut router, buffered[bi].clone())
+                        }
+                        buffered.clear()
+                        router_started = true
+                        bs_proto.router_push_sample(mut router, move sample)
+                    } else {
+                        buffered.push(move sample)
+                    }
+                } else {
+                    bs_proto.router_push_sample(mut router, move sample)
+                }
+            }
+        }
+        std.time.sleep(std.time.millis(10))
+    }
+
+    let _ = bs_ffi.BsNative.session_stop(handle)
+    let draining_end = true
+    while draining_end {
+        let hdr = bs_ffi.BsPacketHeader { track_id: 0, dts: 0, duration: 0, payload_len: 0, keyframe: false }
+        let prc = bs_ffi.BsNative.session_pop_packet(handle, mut hdr, mut pkt_buf.items.slice_mut(0, pkt_cap), pkt_cap.to_u32())
+        if prc != 0 {
+            draining_end = false
+        } else {
+            let payload = pkt_buf.slice(0, hdr.payload_len.to_u64())
+            let sample = bs_proto.MediaSample {
+                track_id: hdr.track_id,
+                dts: hdr.dts,
+                duration: hdr.duration,
+                keyframe: hdr.keyframe,
+                data: move payload,
+            }
+            if !router_started {
+                let vclen = bs_ffi.BsNative.session_copy_video_config(handle, mut vcfg_buf.items.slice_mut(0, vcfg_cap), vcfg_cap.to_u32())
+                if vclen > 0 {
+                    router.replay_cfg.video_config = vcfg_buf.slice(0, vclen.to_u64())
+                }
+                bs_proto.router_start_file(mut router, out_path.clone())
+                if replay {
+                    bs_proto.router_enable_replay(mut router, 3)
+                }
+                for bi in 0..buffered.len() {
+                    bs_proto.router_push_sample(mut router, buffered[bi].clone())
+                }
+                buffered.clear()
+                router_started = true
+            }
+            bs_proto.router_push_sample(mut router, move sample)
+        }
+    }
+    let _ = bs_ffi.BsNative.session_destroy(handle)
+
+    if !router_started {
+        std.sys.Stdio.eprintln("selftest: encoder produced zero packets")
+        return 11
+    }
+
+    if replay {
+        let stem = strip_extension(out_path)
+        let replay_path = "${stem}-replay.mp4"
+        try {
+            let _ = bs_proto.router_save_replay_file(router, replay_path)?
+            std.sys.Stdio.write_out("replay: ${replay_path}\n")?
+        } catch {
+            std.sys.IoError { .. } => std.sys.Stdio.eprintln("selftest: replay write failed"),
+        }
+    }
+
+    let final_bytes: u64 = try {
+        let sz = bs_proto.router_finish_file(mut router)?
+        sz ?? 0
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("selftest: mp4 write failed")
+            return 12
+        },
+    }
+
+    let track_count: u64 = try {
+        let raw = std.sys.Fs.read(out_path)?
+        bs_proto.inspect_mp4_tracks(raw.view_of()).len()
+    } catch {
+        std.sys.IoError { .. } => 0,
+    }
+
+    try {
+        std.sys.Stdio.write_out("selftest ok: ${out_path} (${final_bytes} bytes, video_frames=${router.video_frames_written}, audio_frames=${router.audio_frames_written}, tracks=${track_count}, previews=${preview_seen})\n")?
+    } catch {
+        std.sys.IoError { .. } => return 13,
+    }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, bs_ffi.BsNative } {
         let abi = bs_ffi.BsNative.abi_version()
         if abi != bs_ffi.ABI_VERSION {
             std.sys.Stdio.eprintln("bs_native ABI mismatch: expected ${bs_ffi.ABI_VERSION}, got ${abi}")
             return 1
+        }
+        let args = std.os.args()
+        if args.len() > 0 && args[0] == "--selftest" {
+            return run_selftest(args.view_of())
         }
         let ver = bs_ffi.BsVersion { abi: 0, major: 0, minor: 0, patch: 0 }
         let rc = bs_ffi.BsNative.query_version(mut ver)
@@ -31,8 +325,9 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
             std.sys.Stdio.eprintln("bs_probe_capabilities failed: ${cap_rc}")
             return 3
         }
+        let displays = bs_ffi.BsNative.source_display_count()
         try {
-            std.sys.Stdio.write_out("${APP_NAME} ${APP_VERSION} (native ABI v${ver.abi}, engine ${ver.major}.${ver.minor}.${ver.patch}, d3d11=${caps.has_d3d11})\n")?
+            std.sys.Stdio.write_out("${APP_NAME} ${APP_VERSION} (native ABI v${ver.abi}, engine ${ver.major}.${ver.minor}.${ver.patch}, d3d11=${caps.has_d3d11}, displays=${displays})\n")?
         } catch {
             std.sys.IoError { .. } => return 4,
         }
