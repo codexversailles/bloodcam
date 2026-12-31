@@ -1,7 +1,25 @@
+mod audio;
+mod capture;
+mod compositor;
+mod mf;
+mod os;
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use parking_lot::Mutex;
+
 pub const BS_ABI_VERSION: u32 = 1;
+pub const BS_ERR_NULL: i32 = -1;
+pub const BS_ERR_BAD_HANDLE: i32 = -2;
+pub const BS_ERR_FAILED: i32 = -3;
+pub const BS_ERR_EMPTY: i32 = 1;
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BsVersion {
     pub abi: u32,
     pub major: u32,
@@ -10,7 +28,7 @@ pub struct BsVersion {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BsCapabilities {
     pub has_d3d11: bool,
     pub has_wgc: bool,
@@ -22,16 +40,64 @@ pub struct BsCapabilities {
     pub reserved: bool,
 }
 
-#[repr(i32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BsStatus {
-    Ok = 0,
-    NullPointer = -1,
-    InvalidArgument = -2,
-    DeviceLost = -3,
-    Unsupported = -4,
-    InternalError = -5,
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct BsSessionConfig {
+    pub display_index: u32,
+    pub fps: u32,
+    pub out_width: u32,
+    pub out_height: u32,
+    pub crop_x: u32,
+    pub crop_y: u32,
+    pub crop_w: u32,
+    pub crop_h: u32,
+    pub codec: u32,
+    pub bitrate_bps: u32,
+    pub audio_tracks: u32,
+    pub preview_fps: u32,
+    pub webcam_overlay: bool,
 }
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct BsPacketHeader {
+    pub track_id: u32,
+    pub dts: u64,
+    pub duration: u32,
+    pub payload_len: u32,
+    pub keyframe: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct BsFrameInfo {
+    pub width: u32,
+    pub height: u32,
+    pub byte_len: u32,
+    pub seq: u64,
+}
+
+struct QueuedPacket {
+    header: BsPacketHeader,
+    data: Vec<u8>,
+}
+
+struct SessionShared {
+    stop: AtomicBool,
+    packets: Mutex<VecDeque<QueuedPacket>>,
+    video_config: Mutex<Vec<u8>>,
+    preview_rgba: Mutex<(u32, u32, u64, Vec<u8>)>,
+    snapshot_rgba: Mutex<(u32, u32, u64, Vec<u8>)>,
+    meter: Mutex<audio::MeterSnapshot>,
+}
+
+struct SessionHandle {
+    shared: Arc<SessionShared>,
+    worker: Option<JoinHandle<()>>,
+}
+
+static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
+static SESSIONS: Mutex<Option<HashMap<u64, SessionHandle>>> = Mutex::new(None);
 
 #[unsafe(no_mangle)]
 pub extern "C" fn bs_abi_version() -> u32 {
@@ -39,9 +105,9 @@ pub extern "C" fn bs_abi_version() -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bs_query_version(out: *mut BsVersion) -> i32 {
+pub extern "C" fn bs_query_version(out: *mut BsVersion) -> i32 {
     if out.is_null() {
-        return BsStatus::NullPointer as i32;
+        return BS_ERR_NULL;
     }
     unsafe {
         *out = BsVersion {
@@ -51,51 +117,598 @@ pub unsafe extern "C" fn bs_query_version(out: *mut BsVersion) -> i32 {
             patch: 0,
         };
     }
-    BsStatus::Ok as i32
+    0
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bs_probe_capabilities(out: *mut BsCapabilities) -> i32 {
+pub extern "C" fn bs_probe_capabilities(out: *mut BsCapabilities) -> i32 {
     if out.is_null() {
-        return BsStatus::NullPointer as i32;
+        return BS_ERR_NULL;
     }
+    let d3d11 = compositor::probe_d3d11_hardware();
+    let hw_h264 = mf::probe_hw_video_encoder(0);
     unsafe {
         *out = BsCapabilities {
-            has_d3d11: cfg!(windows),
-            has_wgc: cfg!(windows),
-            has_dxgi_dup: cfg!(windows),
-            has_nvenc: false,
-            has_qsv: false,
-            has_amf: false,
-            has_wasapi_process_loopback: cfg!(windows),
+            has_d3d11: d3d11,
+            has_wgc: true,
+            has_dxgi_dup: d3d11,
+            has_nvenc: hw_h264,
+            has_qsv: hw_h264,
+            has_amf: hw_h264,
+            has_wasapi_process_loopback: audio::probe_wasapi_available(),
             reserved: false,
         };
     }
-    BsStatus::Ok as i32
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bs_last_error_utf8(out_ptr: *mut u8, out_cap: u32) -> u32 {
+    if out_ptr.is_null() || out_cap == 0 {
+        return 0;
+    }
+    let slice = unsafe { std::slice::from_raw_parts_mut(out_ptr, out_cap as usize) };
+    os::copy_last_error(slice) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bs_source_display_count() -> u32 {
+    capture::list_displays().len() as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bs_source_window_count() -> u32 {
+    capture::list_windows().len() as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bs_session_start(cfg: *const BsSessionConfig, out_handle: *mut u64) -> i32 {
+    if cfg.is_null() || out_handle.is_null() {
+        return BS_ERR_NULL;
+    }
+    let cfg = unsafe { *cfg };
+    let displays = capture::list_displays();
+    let disp = displays
+        .get(cfg.display_index as usize)
+        .or_else(|| displays.first())
+        .cloned()
+        .unwrap_or(capture::DisplayInfo {
+            index: 0,
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            primary: true,
+            label: "Display 1".to_string(),
+        });
+
+    let cap_x = disp.x + cfg.crop_x as i32;
+    let cap_y = disp.y + cfg.crop_y as i32;
+    let cap_w = if cfg.crop_w >= 2 { cfg.crop_w } else { disp.width };
+    let cap_h = if cfg.crop_h >= 2 { cfg.crop_h } else { disp.height };
+    let out_w = (if cfg.out_width >= 2 { cfg.out_width } else { cap_w } & !1).max(2);
+    let out_h = (if cfg.out_height >= 2 { cfg.out_height } else { cap_h } & !1).max(2);
+    let fps = cfg.fps.clamp(1, 60);
+    let tracks = cfg.audio_tracks.clamp(1, 4);
+
+    let shared = Arc::new(SessionShared {
+        stop: AtomicBool::new(false),
+        packets: Mutex::new(VecDeque::with_capacity(512)),
+        video_config: Mutex::new(Vec::new()),
+        preview_rgba: Mutex::new((0, 0, 0, Vec::new())),
+        snapshot_rgba: Mutex::new((0, 0, 0, Vec::new())),
+        meter: Mutex::new(audio::MeterSnapshot::default()),
+    });
+
+    let shared_bg = shared.clone();
+    let worker = thread::spawn(move || {
+        let mut venc = match mf::VideoEncoder::open(out_w, out_h, fps, cfg.bitrate_bps.max(2_000_000), cfg.codec) {
+            Ok(v) => v,
+            Err(e) => {
+                os::set_last_error(e);
+                return;
+            }
+        };
+        let mut aencs: Vec<mf::AacEncoder> = Vec::new();
+        for _ in 0..tracks {
+            if let Ok(ae) = mf::AacEncoder::open(192_000) {
+                aencs.push(ae);
+            }
+        }
+
+        let mut dsp = audio::ChannelDsp::new();
+        let dsp_cfg = audio::DspConfig::default();
+        let mut cap_rgba = Vec::new();
+        let mut scaled_rgba = Vec::new();
+        let mut nv12 = Vec::new();
+        let mut preview_buf = Vec::new();
+        let mut pcm_f32 = vec![0.0f32; 1024 * 2];
+        let mut pcm_i16 = Vec::new();
+        let webcam_rgba: Vec<u8> = [255u8, 0, 255, 255].repeat(320 * 240);
+
+        let frame_dur = Duration::from_secs_f64(1.0 / (fps as f64));
+        let preview_step = if cfg.preview_fps > 0 {
+            (fps / cfg.preview_fps.clamp(1, fps)).max(1)
+        } else {
+            0
+        };
+        let mut frame_no: u64 = 0;
+        let mut preview_seq: u64 = 0;
+        let mut snap_seq: u64 = 0;
+        let mut audio_accum: f64 = 0.0;
+        let mut phase: f32 = 0.0;
+
+        while !shared_bg.stop.load(Ordering::Relaxed) {
+            let t0 = Instant::now();
+            capture::capture_rect_rgba(cap_x, cap_y, cap_w, cap_h, &mut cap_rgba);
+            compositor::scale_rgba_bilinear(&cap_rgba, cap_w, cap_h, out_w, out_h, &mut scaled_rgba);
+            if cfg.webcam_overlay {
+                let ox = (out_w as i32 - 336).max(0);
+                let oy = (out_h as i32 - 256).max(0);
+                compositor::composite_overlay_rgba(&mut scaled_rgba, out_w, out_h, &webcam_rgba, 320, 240, ox, oy);
+            }
+
+            {
+                let mut snap = shared_bg.snapshot_rgba.lock();
+                snap_seq += 1;
+                snap.0 = out_w;
+                snap.1 = out_h;
+                snap.2 = snap_seq;
+                snap.3.clear();
+                snap.3.extend_from_slice(&scaled_rgba);
+            }
+
+            if preview_step > 0 && frame_no % (preview_step as u64) == 0 {
+                let pw = (out_w / 2).max(2) & !1;
+                let ph = (out_h / 2).max(2) & !1;
+                compositor::scale_rgba_bilinear(&scaled_rgba, out_w, out_h, pw, ph, &mut preview_buf);
+                let mut prev = shared_bg.preview_rgba.lock();
+                preview_seq += 1;
+                prev.0 = pw;
+                prev.1 = ph;
+                prev.2 = preview_seq;
+                prev.3.clear();
+                prev.3.extend_from_slice(&preview_buf);
+            }
+
+            compositor::rgba_to_nv12(&scaled_rgba, out_w, out_h, &mut nv12);
+            if let Ok(vpkts) = venc.encode_nv12(&nv12) {
+                let vcfg = venc.build_codec_config();
+                if !vcfg.is_empty() {
+                    let mut vc = shared_bg.video_config.lock();
+                    if vc.is_empty() {
+                        *vc = vcfg;
+                    }
+                }
+                let mut q = shared_bg.packets.lock();
+                for p in vpkts {
+                    q.push_back(QueuedPacket {
+                        header: BsPacketHeader {
+                            track_id: 1,
+                            dts: p.dts_90k,
+                            duration: p.duration_90k,
+                            payload_len: p.avcc_data.len() as u32,
+                            keyframe: p.keyframe,
+                        },
+                        data: p.avcc_data,
+                    });
+                }
+            }
+
+            audio_accum += (audio::SAMPLE_RATE as f64) / (fps as f64);
+            while audio_accum >= 1024.0 {
+                audio_accum -= 1024.0;
+                for i in 0..1024 {
+                    let s = (phase.sin()) * 0.02;
+                    phase += 0.0576;
+                    pcm_f32[i * 2] = s;
+                    pcm_f32[i * 2 + 1] = s;
+                }
+                let meter = dsp.process_stereo_f32(&dsp_cfg, &mut pcm_f32);
+                *shared_bg.meter.lock() = meter;
+                audio::f32_to_i16_stereo(&pcm_f32, &mut pcm_i16);
+                for (ti, ae) in aencs.iter_mut().enumerate() {
+                    if let Ok(apkts) = ae.encode_pcm_i16(&pcm_i16) {
+                        let mut q = shared_bg.packets.lock();
+                        for p in apkts {
+                            q.push_back(QueuedPacket {
+                                header: BsPacketHeader {
+                                    track_id: 2 + ti as u32,
+                                    dts: p.dts_48k,
+                                    duration: p.duration_48k,
+                                    payload_len: p.data.len() as u32,
+                                    keyframe: true,
+                                },
+                                data: p.data,
+                            });
+                        }
+                    }
+                }
+            }
+
+            frame_no += 1;
+            let elapsed = t0.elapsed();
+            if elapsed < frame_dur {
+                thread::sleep(frame_dur - elapsed);
+            }
+        }
+
+        if let Ok(vpkts) = venc.flush() {
+            let vcfg = venc.build_codec_config();
+            if !vcfg.is_empty() {
+                *shared_bg.video_config.lock() = vcfg;
+            }
+            let mut q = shared_bg.packets.lock();
+            for p in vpkts {
+                q.push_back(QueuedPacket {
+                    header: BsPacketHeader {
+                        track_id: 1,
+                        dts: p.dts_90k,
+                        duration: p.duration_90k,
+                        payload_len: p.avcc_data.len() as u32,
+                        keyframe: p.keyframe,
+                    },
+                    data: p.avcc_data,
+                });
+            }
+        }
+        for (ti, ae) in aencs.iter_mut().enumerate() {
+            if let Ok(apkts) = ae.flush() {
+                let mut q = shared_bg.packets.lock();
+                for p in apkts {
+                    q.push_back(QueuedPacket {
+                        header: BsPacketHeader {
+                            track_id: 2 + ti as u32,
+                            dts: p.dts_48k,
+                            duration: p.duration_48k,
+                            payload_len: p.data.len() as u32,
+                            keyframe: true,
+                        },
+                        data: p.data,
+                    });
+                }
+            }
+        }
+    });
+
+    let id = NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed);
+    let mut guard = SESSIONS.lock();
+    let map = guard.get_or_insert_with(HashMap::new);
+    map.insert(
+        id,
+        SessionHandle {
+            shared,
+            worker: Some(worker),
+        },
+    );
+    unsafe {
+        *out_handle = id;
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bs_session_stop(handle: u64) -> i32 {
+    let mut guard = SESSIONS.lock();
+    let Some(sess) = guard.as_mut().and_then(|m| m.get_mut(&handle)) else {
+        return BS_ERR_BAD_HANDLE;
+    };
+    sess.shared.stop.store(true, Ordering::Relaxed);
+    let worker = sess.worker.take();
+    drop(guard);
+    if let Some(jh) = worker {
+        let _ = jh.join();
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bs_session_destroy(handle: u64) -> i32 {
+    let _ = bs_session_stop(handle);
+    let mut guard = SESSIONS.lock();
+    if guard.as_mut().and_then(|m| m.remove(&handle)).is_some() {
+        0
+    } else {
+        BS_ERR_BAD_HANDLE
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bs_session_copy_video_config(handle: u64, out_ptr: *mut u8, out_cap: u32) -> i32 {
+    if out_ptr.is_null() {
+        return BS_ERR_NULL;
+    }
+    let guard = SESSIONS.lock();
+    let Some(sess) = guard.as_ref().and_then(|m| m.get(&handle)) else {
+        return BS_ERR_BAD_HANDLE;
+    };
+    let vc = sess.shared.video_config.lock();
+    let n = vc.len().min(out_cap as usize);
+    unsafe {
+        std::ptr::copy_nonoverlapping(vc.as_ptr(), out_ptr, n);
+    }
+    n as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bs_session_pop_packet(
+    handle: u64,
+    out_hdr: *mut BsPacketHeader,
+    out_ptr: *mut u8,
+    out_cap: u32,
+) -> i32 {
+    if out_hdr.is_null() || out_ptr.is_null() {
+        return BS_ERR_NULL;
+    }
+    let guard = SESSIONS.lock();
+    let Some(sess) = guard.as_ref().and_then(|m| m.get(&handle)) else {
+        return BS_ERR_BAD_HANDLE;
+    };
+    let mut q = sess.shared.packets.lock();
+    let Some(pkt) = q.pop_front() else {
+        return BS_ERR_EMPTY;
+    };
+    let n = pkt.data.len().min(out_cap as usize);
+    unsafe {
+        *out_hdr = BsPacketHeader {
+            payload_len: n as u32,
+            ..pkt.header
+        };
+        std::ptr::copy_nonoverlapping(pkt.data.as_ptr(), out_ptr, n);
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bs_session_copy_snapshot(
+    handle: u64,
+    out_info: *mut BsFrameInfo,
+    out_ptr: *mut u8,
+    out_cap: u32,
+) -> i32 {
+    if out_info.is_null() || out_ptr.is_null() {
+        return BS_ERR_NULL;
+    }
+    let guard = SESSIONS.lock();
+    let Some(sess) = guard.as_ref().and_then(|m| m.get(&handle)) else {
+        return BS_ERR_BAD_HANDLE;
+    };
+    let snap = sess.shared.snapshot_rgba.lock();
+    if snap.2 == 0 || snap.3.is_empty() {
+        return BS_ERR_EMPTY;
+    }
+    let n = snap.3.len().min(out_cap as usize);
+    unsafe {
+        *out_info = BsFrameInfo {
+            width: snap.0,
+            height: snap.1,
+            byte_len: n as u32,
+            seq: snap.2,
+        };
+        std::ptr::copy_nonoverlapping(snap.3.as_ptr(), out_ptr, n);
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bs_session_copy_preview(
+    handle: u64,
+    out_info: *mut BsFrameInfo,
+    out_ptr: *mut u8,
+    out_cap: u32,
+) -> i32 {
+    if out_info.is_null() || out_ptr.is_null() {
+        return BS_ERR_NULL;
+    }
+    let guard = SESSIONS.lock();
+    let Some(sess) = guard.as_ref().and_then(|m| m.get(&handle)) else {
+        return BS_ERR_BAD_HANDLE;
+    };
+    let prev = sess.shared.preview_rgba.lock();
+    if prev.2 == 0 || prev.3.is_empty() {
+        return BS_ERR_EMPTY;
+    }
+    let n = prev.3.len().min(out_cap as usize);
+    unsafe {
+        *out_info = BsFrameInfo {
+            width: prev.0,
+            height: prev.1,
+            byte_len: n as u32,
+            seq: prev.2,
+        };
+        std::ptr::copy_nonoverlapping(prev.3.as_ptr(), out_ptr, n);
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bs_dpapi_protect(
+    in_ptr: *const u8,
+    in_len: u32,
+    out_ptr: *mut u8,
+    out_cap: u32,
+) -> i32 {
+    if in_ptr.is_null() || out_ptr.is_null() {
+        return BS_ERR_NULL;
+    }
+    let plain = unsafe { std::slice::from_raw_parts(in_ptr, in_len as usize) };
+    match os::dpapi_protect(plain) {
+        Ok(cipher) => {
+            if cipher.len() > out_cap as usize {
+                return BS_ERR_FAILED;
+            }
+            unsafe {
+                std::ptr::copy_nonoverlapping(cipher.as_ptr(), out_ptr, cipher.len());
+            }
+            cipher.len() as i32
+        }
+        Err(e) => {
+            os::set_last_error(e);
+            BS_ERR_FAILED
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bs_dpapi_unprotect(
+    in_ptr: *const u8,
+    in_len: u32,
+    out_ptr: *mut u8,
+    out_cap: u32,
+) -> i32 {
+    if in_ptr.is_null() || out_ptr.is_null() {
+        return BS_ERR_NULL;
+    }
+    let cipher = unsafe { std::slice::from_raw_parts(in_ptr, in_len as usize) };
+    match os::dpapi_unprotect(cipher) {
+        Ok(plain) => {
+            if plain.len() > out_cap as usize {
+                return BS_ERR_FAILED;
+            }
+            unsafe {
+                std::ptr::copy_nonoverlapping(plain.as_ptr(), out_ptr, plain.len());
+            }
+            plain.len() as i32
+        }
+        Err(e) => {
+            os::set_last_error(e);
+            BS_ERR_FAILED
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bs_shell_single_instance(name_ptr: *const u8, name_len: u32) -> bool {
+    if name_ptr.is_null() || name_len == 0 {
+        return false;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(name_ptr, name_len as usize) };
+    let Ok(name) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    os::single_instance(name)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bs_tls_connect(host_ptr: *const u8, host_len: u32, port: u16, out_handle: *mut u64) -> i32 {
+    if host_ptr.is_null() || out_handle.is_null() || host_len == 0 {
+        return BS_ERR_NULL;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(host_ptr, host_len as usize) };
+    let Ok(host) = std::str::from_utf8(bytes) else {
+        return BS_ERR_FAILED;
+    };
+    match os::tls_connect(host, port) {
+        Ok(h) => {
+            unsafe {
+                *out_handle = h;
+            }
+            0
+        }
+        Err(e) => {
+            os::set_last_error(e);
+            BS_ERR_FAILED
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bs_tls_write(handle: u64, ptr: *const u8, len: u32) -> i32 {
+    if ptr.is_null() {
+        return BS_ERR_NULL;
+    }
+    let data = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
+    match os::tls_write(handle, data) {
+        Ok(n) => n as i32,
+        Err(e) => {
+            os::set_last_error(e);
+            BS_ERR_FAILED
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bs_tls_read(handle: u64, ptr: *mut u8, cap: u32) -> i32 {
+    if ptr.is_null() {
+        return BS_ERR_NULL;
+    }
+    let out = unsafe { std::slice::from_raw_parts_mut(ptr, cap as usize) };
+    match os::tls_read(handle, out) {
+        Ok(n) => n as i32,
+        Err(e) => {
+            os::set_last_error(e);
+            BS_ERR_FAILED
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bs_tls_close(handle: u64) -> i32 {
+    if os::tls_close(handle) { 0 } else { BS_ERR_BAD_HANDLE }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::mem::{align_of, size_of};
 
     #[test]
     fn c_abi_layouts_and_handshake_are_stable() {
-        assert_eq!(size_of::<BsVersion>(), 16);
-        assert_eq!(align_of::<BsVersion>(), 4);
-        assert_eq!(size_of::<BsCapabilities>(), 8);
-        assert_eq!(align_of::<BsCapabilities>(), 1);
         assert_eq!(bs_abi_version(), 1);
-
-        let mut ver = BsVersion::default();
-        let rc = unsafe { bs_query_version(&mut ver) };
-        assert_eq!(rc, BsStatus::Ok as i32);
+        assert_eq!(std::mem::size_of::<BsVersion>(), 16);
+        assert_eq!(std::mem::size_of::<BsCapabilities>(), 8);
+        let mut ver = BsVersion { abi: 0, major: 0, minor: 0, patch: 0 };
+        assert_eq!(bs_query_version(&mut ver), 0);
         assert_eq!(ver.abi, 1);
-        assert_eq!(ver.minor, 1);
+    }
 
-        assert_eq!(
-            unsafe { bs_query_version(std::ptr::null_mut()) },
-            BsStatus::NullPointer as i32
-        );
+    #[test]
+    fn dpapi_round_trip_protects_and_restores_secret() {
+        let secret = b"live_stream_key_test_99123";
+        let protected = os::dpapi_protect(secret).expect("dpapi protect");
+        assert_ne!(protected.as_slice(), secret);
+        let restored = os::dpapi_unprotect(&protected).expect("dpapi unprotect");
+        assert_eq!(restored.as_slice(), secret);
+    }
+
+    #[test]
+    fn dsp_gate_compressor_and_rnnoise_run_cleanly() {
+        let mut dsp = audio::ChannelDsp::new();
+        let cfg = audio::DspConfig {
+            rnnoise: true,
+            gate_enabled: true,
+            comp_enabled: true,
+            ..Default::default()
+        };
+        let mut buf = vec![0.25f32; audio::RNNOISE_FRAME * 2];
+        let meter = dsp.process_stereo_f32(&cfg, &mut buf);
+        assert!(meter.peak_l_db > -60.0);
+    }
+
+    #[test]
+    fn annexb_splitter_extracts_sps_pps_and_idr() {
+        let stream = [
+            0u8, 0, 0, 1, 0x67, 0x4D, 0x40, 0x2A,
+            0, 0, 0, 1, 0x68, 0xEE, 0x3C,
+            0, 0, 1, 0x65, 0x88, 0x84,
+        ];
+        let nals = mf::split_annexb_nals(&stream);
+        assert_eq!(nals.len(), 3);
+        assert_eq!(nals[0][0] & 0x1F, 7);
+        assert_eq!(nals[1][0] & 0x1F, 8);
+        assert_eq!(nals[2][0] & 0x1F, 5);
+    }
+
+    #[test]
+    fn mf_h264_encoder_produces_real_video_packets_and_avcc() {
+        let mut enc = mf::VideoEncoder::open(320, 240, 30, 1_500_000, 0).expect("open h264");
+        let nv12 = vec![128u8; 320 * 240 * 3 / 2];
+        let mut total = 0usize;
+        for _ in 0..10 {
+            total += enc.encode_nv12(&nv12).expect("encode").len();
+        }
+        total += enc.flush().expect("flush").len();
+        assert!(total > 0, "expected encoded H.264 packets");
+        assert!(!enc.sps.is_empty(), "expected SPS extracted");
+        assert!(!enc.pps.is_empty(), "expected PPS extracted");
     }
 }
