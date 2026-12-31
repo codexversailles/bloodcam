@@ -1,4 +1,4 @@
-namespace bs_core;
+namespace bc_core;
 
 test "region fits inside canvas bounds" {
     let canvas = CanvasSize { width: 1920, height: 1080 }

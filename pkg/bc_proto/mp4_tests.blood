@@ -1,8 +1,8 @@
-namespace bs_proto;
+namespace bc_proto;
 
 test "fragmented mp4 writes video plus 1 to 4 audio tracks" {
     let cfg = Mp4Config {
-        codec: bs_core.VideoCodec.H264,
+        codec: bc_core.VideoCodec.H264,
         width: 1920,
         height: 1080,
         video_config: [1, 0x64, 0x00, 0x2A, 0xFF, 0xE1, 0x00, 0x04, 0x67, 0x64, 0x00, 0x2A, 0x01, 0x00, 0x02, 0x68, 0xEE],
@@ -49,7 +49,7 @@ test "crash-cut mp4 repair recovers complete fragments under MemFs" {
 }
 
 test "mp4 repair never traps on arbitrary truncation cuts" (seed: u64, mut t: std.Tape) {
-    let mux = muxer_start(Mp4Config { codec: bs_core.VideoCodec.Hevc, audio_tracks: 1 })
+    let mux = muxer_start(Mp4Config { codec: bc_core.VideoCodec.Hevc, audio_tracks: 1 })
     muxer_push(mut mux, MediaSample { track_id: 1, dts: 0, duration: 3000, keyframe: true, data: [0x26, 0x01, 0xAF, 0x08] })
     muxer_flush_fragment(mut mux)
     muxer_push(mut mux, MediaSample { track_id: 1, dts: 3000, duration: 3000, keyframe: false, data: [0x02, 0x01, 0xD0, 0x11] })

@@ -1,4 +1,4 @@
-namespace bs_proto;
+namespace bc_proto;
 
 pub struct RgbaBitmap {
     pub width: u32,

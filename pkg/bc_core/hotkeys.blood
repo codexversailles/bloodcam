@@ -1,4 +1,4 @@
-namespace bs_core;
+namespace bc_core;
 
 @derive(Copy, Eq, std.Json)
 pub struct KeyMods {

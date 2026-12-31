@@ -1,4 +1,4 @@
-namespace bs_core;
+namespace bc_core;
 
 test "qr encoder generates valid version 1 and version 3 matrices" {
     let m1 = qr_encode("http://10.0.0.2")
@@ -12,7 +12,7 @@ test "qr encoder generates valid version 1 and version 3 matrices" {
     assert !qr_get(q1, 1, 1)
     assert qr_get(q1, 8, 13)
 
-    let m3 = qr_encode("http://192.168.1.42:49152/pair?token=bloodshot_9a8b7c6d")
+    let m3 = qr_encode("http://192.168.1.42:49152/pair?token=bloodcam_9a8b7c6d")
     assert m3.is_some()
     let .Some(q3) = m3 else { return }
     assert q3.version == 4

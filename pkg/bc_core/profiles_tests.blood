@@ -1,4 +1,4 @@
-namespace bs_core;
+namespace bc_core;
 
 test "profile name sanitization strips filesystem hazards" {
     assert sanitize_profile_name("  ") == "Default"

@@ -1,4 +1,4 @@
-namespace bs_core;
+namespace bc_core;
 
 test "hotkey validation rejects bare typing keys and bare modifiers" {
     let bare_a = HotkeyBinding { key_code: 0x41, mods: KeyMods {} }

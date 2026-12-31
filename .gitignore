@@ -1,5 +1,5 @@
 /native/target/
-/pkg/bs_ffi/lib/
+/pkg/bc_ffi/lib/
 /dist/
 /vendor/
 *.exe

@@ -1,4 +1,4 @@
-namespace bs_core;
+namespace bc_core;
 
 pub const CONFIG_SCHEMA_VERSION: u32 = 1;
 pub const MIN_VIDEO_BITRATE: u32 = 1_500_000;
@@ -275,7 +275,7 @@ pub fn resolve_settings_path(exe_dir: str, portable_exists: bool, appdata_dir: s
     if portable_exists {
         return "${exe_dir}\\settings.json"
     }
-    "${appdata_dir}\\bloodshot\\settings.json"
+    "${appdata_dir}\\bloodcam\\settings.json"
 }
 
 pub fn default_config() -> Config {

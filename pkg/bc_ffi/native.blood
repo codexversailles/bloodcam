@@ -1,0 +1,86 @@
+namespace bc_ffi;
+
+pub const ABI_VERSION: u32 = 1;
+pub const ERR_EMPTY: i32 = 1;
+
+@repr(C)
+@derive(Copy, Eq)
+pub struct BcVersion {
+    pub abi: u32,
+    pub major: u32,
+    pub minor: u32,
+    pub patch: u32,
+}
+
+@repr(C)
+@derive(Copy, Eq)
+pub struct BcCapabilities {
+    pub has_d3d11: bool,
+    pub has_wgc: bool,
+    pub has_dxgi_dup: bool,
+    pub has_nvenc: bool,
+    pub has_qsv: bool,
+    pub has_amf: bool,
+    pub has_wasapi_process_loopback: bool,
+    pub reserved: bool,
+}
+
+@repr(C)
+@derive(Copy, Eq)
+pub struct BcSessionConfig {
+    pub display_index: u32,
+    pub fps: u32,
+    pub out_width: u32,
+    pub out_height: u32,
+    pub crop_x: u32,
+    pub crop_y: u32,
+    pub crop_w: u32,
+    pub crop_h: u32,
+    pub codec: u32,
+    pub bitrate_bps: u32,
+    pub audio_tracks: u32,
+    pub preview_fps: u32,
+    pub webcam_overlay: bool,
+}
+
+@repr(C)
+@derive(Copy, Eq)
+pub struct BcPacketHeader {
+    pub track_id: u32,
+    pub dts: u64,
+    pub duration: u32,
+    pub payload_len: u32,
+    pub keyframe: bool,
+}
+
+@repr(C)
+@derive(Copy, Eq)
+pub struct BcFrameInfo {
+    pub width: u32,
+    pub height: u32,
+    pub byte_len: u32,
+    pub seq: u64,
+}
+
+pub shareable extern service BcNative {
+    fn abi_version() -> u32 = "bc_abi_version";
+    fn query_version(mut out: BcVersion) -> i32 = "bc_query_version";
+    fn probe_capabilities(mut out: BcCapabilities) -> i32 = "bc_probe_capabilities";
+    fn last_error_utf8(mut out: [u8], cap: u32) -> u32 = "bc_last_error_utf8";
+    fn source_display_count() -> u32 = "bc_source_display_count";
+    fn source_window_count() -> u32 = "bc_source_window_count";
+    fn session_start(cfg: BcSessionConfig, mut out_handle: u64) -> i32 = "bc_session_start";
+    fn session_stop(handle: u64) -> i32 = "bc_session_stop";
+    fn session_destroy(handle: u64) -> i32 = "bc_session_destroy";
+    fn session_copy_video_config(handle: u64, mut out: [u8], cap: u32) -> i32 = "bc_session_copy_video_config";
+    fn session_pop_packet(handle: u64, mut out_hdr: BcPacketHeader, mut out_buf: [u8], cap: u32) -> i32 = "bc_session_pop_packet";
+    fn session_copy_snapshot(handle: u64, mut out_info: BcFrameInfo, mut out_buf: [u8], cap: u32) -> i32 = "bc_session_copy_snapshot";
+    fn session_copy_preview(handle: u64, mut out_info: BcFrameInfo, mut out_buf: [u8], cap: u32) -> i32 = "bc_session_copy_preview";
+    fn dpapi_protect(input: [u8], in_len: u32, mut out: [u8], out_cap: u32) -> i32 = "bc_dpapi_protect";
+    fn dpapi_unprotect(input: [u8], in_len: u32, mut out: [u8], out_cap: u32) -> i32 = "bc_dpapi_unprotect";
+    fn shell_single_instance(name: [u8], name_len: u32) -> bool = "bc_shell_single_instance";
+    fn tls_connect(host: [u8], host_len: u32, port: u16, mut out_handle: u64) -> i32 = "bc_tls_connect";
+    fn tls_write(handle: u64, data: [u8], len: u32) -> i32 = "bc_tls_write";
+    fn tls_read(handle: u64, mut out: [u8], cap: u32) -> i32 = "bc_tls_read";
+    fn tls_close(handle: u64) -> i32 = "bc_tls_close";
+}

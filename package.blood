@@ -1,22 +1,22 @@
 Package {
-    name: "bloodshot"
+    name: "bloodcam"
     version: "0.1.0"
     src: "src"
-    entry: "bloodshot.main"
+    entry: "bloodcam.main"
     caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler]
     test_caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler]
     deps: [
-        Dep { name: "bs_core", caps: [] },
-        Dep { name: "bs_proto", caps: [.Fs, .Net, .Clock, .Random] },
-        Dep { name: "bs_ffi", caps: [], allow_ffi: true },
+        Dep { name: "bc_core", caps: [] },
+        Dep { name: "bc_proto", caps: [.Fs, .Net, .Clock, .Random] },
+        Dep { name: "bc_ffi", caps: [], allow_ffi: true },
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
         Dep { name: "ui.app", source: .Blood, allow_ffi: true },
         Dep { name: "image", source: .Blood },
     ]
     windows: Windows {
-        product: "BloodShot"
+        product: "BloodCam"
         description: "Lightweight native Blood and Rust screen recorder and livestream studio"
-        company: "BloodShot Project"
+        company: "BloodCam Project"
         copyright: "MIT License"
     }
 }

@@ -1,4 +1,4 @@
-namespace bs_core;
+namespace bc_core;
 
 test "all 12 languages translate every UI key with matching placeholders" {
     let langs = all_languages()

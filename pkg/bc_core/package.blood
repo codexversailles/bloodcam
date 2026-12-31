@@ -1,5 +1,5 @@
 Package {
-    name: "bs_core"
+    name: "bc_core"
     src: "."
     caps: []
     test_caps: []

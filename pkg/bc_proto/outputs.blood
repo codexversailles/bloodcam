@@ -1,4 +1,4 @@
-namespace bs_proto;
+namespace bc_proto;
 
 pub struct OutputRouter {
     pub has_file: bool,

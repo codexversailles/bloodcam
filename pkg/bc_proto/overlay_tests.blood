@@ -1,4 +1,4 @@
-namespace bs_proto;
+namespace bc_proto;
 
 test "screenshot PNG round-trips through overlay decoder under MemFs" {
     provide { std.sys.MemFs } {

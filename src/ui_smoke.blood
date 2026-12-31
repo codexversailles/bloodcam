@@ -1,4 +1,4 @@
-namespace bloodshot.ui_smoke;
+namespace bloodcam.ui_smoke;
 
 @derive(Copy, Eq)
 pub enum SmokeMsg {
@@ -12,7 +12,7 @@ pub struct SmokeState {
 
 fn draw(s: SmokeState, mut v: ui.View<SmokeMsg>) {
     v.col("root", ui.Box { gap: 12.0 }) { mut v =>
-        v.label("BloodShot Gate A — D3D12 / DirectWrite / 日本語 / 中文")
+        v.label("BloodCam Gate A — D3D12 / DirectWrite / 日本語 / 中文")
         v.label(if s.live { "LIVE" } else { "READY" })
         v.button("toggle", "Toggle", SmokeMsg.ToggleLive)
     }
@@ -26,6 +26,6 @@ fn on(mut s: SmokeState, move msg: SmokeMsg, mut _cmds: ui.Cmds<SmokeMsg>) {
 
 pub fn main() -> u8 {
     provide { ui.WindowHost } {
-        ui.app.run("BloodShot Gate A", 900.0, 620.0, SmokeState {}, draw, on)
+        ui.app.run("BloodCam Gate A", 900.0, 620.0, SmokeState {}, draw, on)
     }
 }

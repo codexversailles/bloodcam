@@ -1,12 +1,12 @@
 [package]
-name = "bs_native"
+name = "bc_native"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Windows COM, Direct3D 11, Media Foundation, WASAPI, DSP, and OS shell C-ABI engine for BloodShot"
+description = "Windows COM, Direct3D 11, Media Foundation, WASAPI, DSP, and OS shell C-ABI engine for BloodCam"
 
 [lib]
-name = "bs_native"
+name = "bc_native"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]

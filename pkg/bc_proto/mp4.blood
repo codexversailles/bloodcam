@@ -1,4 +1,4 @@
-namespace bs_proto;
+namespace bc_proto;
 
 pub const VIDEO_TIMESCALE: u32 = 90_000;
 pub const AUDIO_TIMESCALE: u32 = 48_000;
@@ -27,7 +27,7 @@ pub struct MediaSample {
 
 @derive(Eq)
 pub struct Mp4Config {
-    pub codec: bs_core.VideoCodec = bs_core.VideoCodec.H264,
+    pub codec: bc_core.VideoCodec = bc_core.VideoCodec.H264,
     pub width: u32 = 1920,
     pub height: u32 = 1080,
     pub video_config: Vec<u8> = [],
@@ -225,14 +225,14 @@ fn build_empty_stbl(stsd: std.bytes.Bytes) -> std.bytes.Bytes {
 
 fn build_video_stsd(cfg: Mp4Config) -> std.bytes.Bytes {
     let entry_tag = match cfg.codec {
-        bs_core.VideoCodec.H264 => "avc1",
-        bs_core.VideoCodec.Hevc => "hvc1",
-        bs_core.VideoCodec.Av1 => "av01",
+        bc_core.VideoCodec.H264 => "avc1",
+        bc_core.VideoCodec.Hevc => "hvc1",
+        bc_core.VideoCodec.Av1 => "av01",
     }
     let cfg_tag = match cfg.codec {
-        bs_core.VideoCodec.H264 => "avcC",
-        bs_core.VideoCodec.Hevc => "hvcC",
-        bs_core.VideoCodec.Av1 => "av1C",
+        bc_core.VideoCodec.H264 => "avcC",
+        bc_core.VideoCodec.Hevc => "hvcC",
+        bc_core.VideoCodec.Av1 => "av1C",
     }
     let cfg_box = wrap_box(cfg_tag, cfg.video_config.view_of())
     let e = std.bytes.Bytes.with_capacity(78 + cfg_box.len())

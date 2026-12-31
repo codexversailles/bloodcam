@@ -1,4 +1,4 @@
-namespace bs_core;
+namespace bc_core;
 
 @derive(Eq, std.Json)
 pub struct Profile {

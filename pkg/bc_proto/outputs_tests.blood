@@ -1,4 +1,4 @@
-namespace bs_proto;
+namespace bc_proto;
 
 test "output router handles pause, keyframe-gated resume, and replay export under MemFs" {
     provide { std.sys.MemFs } {

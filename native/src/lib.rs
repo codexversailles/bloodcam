@@ -12,15 +12,15 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 
-pub const BS_ABI_VERSION: u32 = 1;
-pub const BS_ERR_NULL: i32 = -1;
-pub const BS_ERR_BAD_HANDLE: i32 = -2;
-pub const BS_ERR_FAILED: i32 = -3;
-pub const BS_ERR_EMPTY: i32 = 1;
+pub const BC_ABI_VERSION: u32 = 1;
+pub const BC_ERR_NULL: i32 = -1;
+pub const BC_ERR_BAD_HANDLE: i32 = -2;
+pub const BC_ERR_FAILED: i32 = -3;
+pub const BC_ERR_EMPTY: i32 = 1;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BsVersion {
+pub struct BcVersion {
     pub abi: u32,
     pub major: u32,
     pub minor: u32,
@@ -29,7 +29,7 @@ pub struct BsVersion {
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BsCapabilities {
+pub struct BcCapabilities {
     pub has_d3d11: bool,
     pub has_wgc: bool,
     pub has_dxgi_dup: bool,
@@ -42,7 +42,7 @@ pub struct BsCapabilities {
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
-pub struct BsSessionConfig {
+pub struct BcSessionConfig {
     pub display_index: u32,
     pub fps: u32,
     pub out_width: u32,
@@ -60,7 +60,7 @@ pub struct BsSessionConfig {
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
-pub struct BsPacketHeader {
+pub struct BcPacketHeader {
     pub track_id: u32,
     pub dts: u64,
     pub duration: u32,
@@ -70,7 +70,7 @@ pub struct BsPacketHeader {
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
-pub struct BsFrameInfo {
+pub struct BcFrameInfo {
     pub width: u32,
     pub height: u32,
     pub byte_len: u32,
@@ -78,7 +78,7 @@ pub struct BsFrameInfo {
 }
 
 struct QueuedPacket {
-    header: BsPacketHeader,
+    header: BcPacketHeader,
     data: Vec<u8>,
 }
 
@@ -100,18 +100,18 @@ static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 static SESSIONS: Mutex<Option<HashMap<u64, SessionHandle>>> = Mutex::new(None);
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_abi_version() -> u32 {
-    BS_ABI_VERSION
+pub extern "C" fn bc_abi_version() -> u32 {
+    BC_ABI_VERSION
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_query_version(out: *mut BsVersion) -> i32 {
+pub extern "C" fn bc_query_version(out: *mut BcVersion) -> i32 {
     if out.is_null() {
-        return BS_ERR_NULL;
+        return BC_ERR_NULL;
     }
     unsafe {
-        *out = BsVersion {
-            abi: BS_ABI_VERSION,
+        *out = BcVersion {
+            abi: BC_ABI_VERSION,
             major: 0,
             minor: 1,
             patch: 0,
@@ -121,14 +121,14 @@ pub extern "C" fn bs_query_version(out: *mut BsVersion) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_probe_capabilities(out: *mut BsCapabilities) -> i32 {
+pub extern "C" fn bc_probe_capabilities(out: *mut BcCapabilities) -> i32 {
     if out.is_null() {
-        return BS_ERR_NULL;
+        return BC_ERR_NULL;
     }
     let d3d11 = compositor::probe_d3d11_hardware();
     let hw_h264 = mf::probe_hw_video_encoder(0);
     unsafe {
-        *out = BsCapabilities {
+        *out = BcCapabilities {
             has_d3d11: d3d11,
             has_wgc: true,
             has_dxgi_dup: d3d11,
@@ -143,7 +143,7 @@ pub extern "C" fn bs_probe_capabilities(out: *mut BsCapabilities) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_last_error_utf8(out_ptr: *mut u8, out_cap: u32) -> u32 {
+pub extern "C" fn bc_last_error_utf8(out_ptr: *mut u8, out_cap: u32) -> u32 {
     if out_ptr.is_null() || out_cap == 0 {
         return 0;
     }
@@ -152,19 +152,19 @@ pub extern "C" fn bs_last_error_utf8(out_ptr: *mut u8, out_cap: u32) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_source_display_count() -> u32 {
+pub extern "C" fn bc_source_display_count() -> u32 {
     capture::list_displays().len() as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_source_window_count() -> u32 {
+pub extern "C" fn bc_source_window_count() -> u32 {
     capture::list_windows().len() as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_session_start(cfg: *const BsSessionConfig, out_handle: *mut u64) -> i32 {
+pub extern "C" fn bc_session_start(cfg: *const BcSessionConfig, out_handle: *mut u64) -> i32 {
     if cfg.is_null() || out_handle.is_null() {
-        return BS_ERR_NULL;
+        return BC_ERR_NULL;
     }
     let cfg = unsafe { *cfg };
     let displays = capture::list_displays();
@@ -283,7 +283,7 @@ pub extern "C" fn bs_session_start(cfg: *const BsSessionConfig, out_handle: *mut
                 let mut q = shared_bg.packets.lock();
                 for p in vpkts {
                     q.push_back(QueuedPacket {
-                        header: BsPacketHeader {
+                        header: BcPacketHeader {
                             track_id: 1,
                             dts: p.dts_90k,
                             duration: p.duration_90k,
@@ -312,7 +312,7 @@ pub extern "C" fn bs_session_start(cfg: *const BsSessionConfig, out_handle: *mut
                         let mut q = shared_bg.packets.lock();
                         for p in apkts {
                             q.push_back(QueuedPacket {
-                                header: BsPacketHeader {
+                                header: BcPacketHeader {
                                     track_id: 2 + ti as u32,
                                     dts: p.dts_48k,
                                     duration: p.duration_48k,
@@ -341,7 +341,7 @@ pub extern "C" fn bs_session_start(cfg: *const BsSessionConfig, out_handle: *mut
             let mut q = shared_bg.packets.lock();
             for p in vpkts {
                 q.push_back(QueuedPacket {
-                    header: BsPacketHeader {
+                    header: BcPacketHeader {
                         track_id: 1,
                         dts: p.dts_90k,
                         duration: p.duration_90k,
@@ -357,7 +357,7 @@ pub extern "C" fn bs_session_start(cfg: *const BsSessionConfig, out_handle: *mut
                 let mut q = shared_bg.packets.lock();
                 for p in apkts {
                     q.push_back(QueuedPacket {
-                        header: BsPacketHeader {
+                        header: BcPacketHeader {
                             track_id: 2 + ti as u32,
                             dts: p.dts_48k,
                             duration: p.duration_48k,
@@ -388,10 +388,10 @@ pub extern "C" fn bs_session_start(cfg: *const BsSessionConfig, out_handle: *mut
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_session_stop(handle: u64) -> i32 {
+pub extern "C" fn bc_session_stop(handle: u64) -> i32 {
     let mut guard = SESSIONS.lock();
     let Some(sess) = guard.as_mut().and_then(|m| m.get_mut(&handle)) else {
-        return BS_ERR_BAD_HANDLE;
+        return BC_ERR_BAD_HANDLE;
     };
     sess.shared.stop.store(true, Ordering::Relaxed);
     let worker = sess.worker.take();
@@ -403,24 +403,24 @@ pub extern "C" fn bs_session_stop(handle: u64) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_session_destroy(handle: u64) -> i32 {
-    let _ = bs_session_stop(handle);
+pub extern "C" fn bc_session_destroy(handle: u64) -> i32 {
+    let _ = bc_session_stop(handle);
     let mut guard = SESSIONS.lock();
     if guard.as_mut().and_then(|m| m.remove(&handle)).is_some() {
         0
     } else {
-        BS_ERR_BAD_HANDLE
+        BC_ERR_BAD_HANDLE
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_session_copy_video_config(handle: u64, out_ptr: *mut u8, out_cap: u32) -> i32 {
+pub extern "C" fn bc_session_copy_video_config(handle: u64, out_ptr: *mut u8, out_cap: u32) -> i32 {
     if out_ptr.is_null() {
-        return BS_ERR_NULL;
+        return BC_ERR_NULL;
     }
     let guard = SESSIONS.lock();
     let Some(sess) = guard.as_ref().and_then(|m| m.get(&handle)) else {
-        return BS_ERR_BAD_HANDLE;
+        return BC_ERR_BAD_HANDLE;
     };
     let vc = sess.shared.video_config.lock();
     let n = vc.len().min(out_cap as usize);
@@ -431,26 +431,26 @@ pub extern "C" fn bs_session_copy_video_config(handle: u64, out_ptr: *mut u8, ou
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_session_pop_packet(
+pub extern "C" fn bc_session_pop_packet(
     handle: u64,
-    out_hdr: *mut BsPacketHeader,
+    out_hdr: *mut BcPacketHeader,
     out_ptr: *mut u8,
     out_cap: u32,
 ) -> i32 {
     if out_hdr.is_null() || out_ptr.is_null() {
-        return BS_ERR_NULL;
+        return BC_ERR_NULL;
     }
     let guard = SESSIONS.lock();
     let Some(sess) = guard.as_ref().and_then(|m| m.get(&handle)) else {
-        return BS_ERR_BAD_HANDLE;
+        return BC_ERR_BAD_HANDLE;
     };
     let mut q = sess.shared.packets.lock();
     let Some(pkt) = q.pop_front() else {
-        return BS_ERR_EMPTY;
+        return BC_ERR_EMPTY;
     };
     let n = pkt.data.len().min(out_cap as usize);
     unsafe {
-        *out_hdr = BsPacketHeader {
+        *out_hdr = BcPacketHeader {
             payload_len: n as u32,
             ..pkt.header
         };
@@ -460,26 +460,26 @@ pub extern "C" fn bs_session_pop_packet(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_session_copy_snapshot(
+pub extern "C" fn bc_session_copy_snapshot(
     handle: u64,
-    out_info: *mut BsFrameInfo,
+    out_info: *mut BcFrameInfo,
     out_ptr: *mut u8,
     out_cap: u32,
 ) -> i32 {
     if out_info.is_null() || out_ptr.is_null() {
-        return BS_ERR_NULL;
+        return BC_ERR_NULL;
     }
     let guard = SESSIONS.lock();
     let Some(sess) = guard.as_ref().and_then(|m| m.get(&handle)) else {
-        return BS_ERR_BAD_HANDLE;
+        return BC_ERR_BAD_HANDLE;
     };
     let snap = sess.shared.snapshot_rgba.lock();
     if snap.2 == 0 || snap.3.is_empty() {
-        return BS_ERR_EMPTY;
+        return BC_ERR_EMPTY;
     }
     let n = snap.3.len().min(out_cap as usize);
     unsafe {
-        *out_info = BsFrameInfo {
+        *out_info = BcFrameInfo {
             width: snap.0,
             height: snap.1,
             byte_len: n as u32,
@@ -491,26 +491,26 @@ pub extern "C" fn bs_session_copy_snapshot(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_session_copy_preview(
+pub extern "C" fn bc_session_copy_preview(
     handle: u64,
-    out_info: *mut BsFrameInfo,
+    out_info: *mut BcFrameInfo,
     out_ptr: *mut u8,
     out_cap: u32,
 ) -> i32 {
     if out_info.is_null() || out_ptr.is_null() {
-        return BS_ERR_NULL;
+        return BC_ERR_NULL;
     }
     let guard = SESSIONS.lock();
     let Some(sess) = guard.as_ref().and_then(|m| m.get(&handle)) else {
-        return BS_ERR_BAD_HANDLE;
+        return BC_ERR_BAD_HANDLE;
     };
     let prev = sess.shared.preview_rgba.lock();
     if prev.2 == 0 || prev.3.is_empty() {
-        return BS_ERR_EMPTY;
+        return BC_ERR_EMPTY;
     }
     let n = prev.3.len().min(out_cap as usize);
     unsafe {
-        *out_info = BsFrameInfo {
+        *out_info = BcFrameInfo {
             width: prev.0,
             height: prev.1,
             byte_len: n as u32,
@@ -522,20 +522,20 @@ pub extern "C" fn bs_session_copy_preview(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_dpapi_protect(
+pub extern "C" fn bc_dpapi_protect(
     in_ptr: *const u8,
     in_len: u32,
     out_ptr: *mut u8,
     out_cap: u32,
 ) -> i32 {
     if in_ptr.is_null() || out_ptr.is_null() {
-        return BS_ERR_NULL;
+        return BC_ERR_NULL;
     }
     let plain = unsafe { std::slice::from_raw_parts(in_ptr, in_len as usize) };
     match os::dpapi_protect(plain) {
         Ok(cipher) => {
             if cipher.len() > out_cap as usize {
-                return BS_ERR_FAILED;
+                return BC_ERR_FAILED;
             }
             unsafe {
                 std::ptr::copy_nonoverlapping(cipher.as_ptr(), out_ptr, cipher.len());
@@ -544,26 +544,26 @@ pub extern "C" fn bs_dpapi_protect(
         }
         Err(e) => {
             os::set_last_error(e);
-            BS_ERR_FAILED
+            BC_ERR_FAILED
         }
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_dpapi_unprotect(
+pub extern "C" fn bc_dpapi_unprotect(
     in_ptr: *const u8,
     in_len: u32,
     out_ptr: *mut u8,
     out_cap: u32,
 ) -> i32 {
     if in_ptr.is_null() || out_ptr.is_null() {
-        return BS_ERR_NULL;
+        return BC_ERR_NULL;
     }
     let cipher = unsafe { std::slice::from_raw_parts(in_ptr, in_len as usize) };
     match os::dpapi_unprotect(cipher) {
         Ok(plain) => {
             if plain.len() > out_cap as usize {
-                return BS_ERR_FAILED;
+                return BC_ERR_FAILED;
             }
             unsafe {
                 std::ptr::copy_nonoverlapping(plain.as_ptr(), out_ptr, plain.len());
@@ -572,13 +572,13 @@ pub extern "C" fn bs_dpapi_unprotect(
         }
         Err(e) => {
             os::set_last_error(e);
-            BS_ERR_FAILED
+            BC_ERR_FAILED
         }
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_shell_single_instance(name_ptr: *const u8, name_len: u32) -> bool {
+pub extern "C" fn bc_shell_single_instance(name_ptr: *const u8, name_len: u32) -> bool {
     if name_ptr.is_null() || name_len == 0 {
         return false;
     }
@@ -590,13 +590,13 @@ pub extern "C" fn bs_shell_single_instance(name_ptr: *const u8, name_len: u32) -
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_tls_connect(host_ptr: *const u8, host_len: u32, port: u16, out_handle: *mut u64) -> i32 {
+pub extern "C" fn bc_tls_connect(host_ptr: *const u8, host_len: u32, port: u16, out_handle: *mut u64) -> i32 {
     if host_ptr.is_null() || out_handle.is_null() || host_len == 0 {
-        return BS_ERR_NULL;
+        return BC_ERR_NULL;
     }
     let bytes = unsafe { std::slice::from_raw_parts(host_ptr, host_len as usize) };
     let Ok(host) = std::str::from_utf8(bytes) else {
-        return BS_ERR_FAILED;
+        return BC_ERR_FAILED;
     };
     match os::tls_connect(host, port) {
         Ok(h) => {
@@ -607,44 +607,44 @@ pub extern "C" fn bs_tls_connect(host_ptr: *const u8, host_len: u32, port: u16, 
         }
         Err(e) => {
             os::set_last_error(e);
-            BS_ERR_FAILED
+            BC_ERR_FAILED
         }
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_tls_write(handle: u64, ptr: *const u8, len: u32) -> i32 {
+pub extern "C" fn bc_tls_write(handle: u64, ptr: *const u8, len: u32) -> i32 {
     if ptr.is_null() {
-        return BS_ERR_NULL;
+        return BC_ERR_NULL;
     }
     let data = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
     match os::tls_write(handle, data) {
         Ok(n) => n as i32,
         Err(e) => {
             os::set_last_error(e);
-            BS_ERR_FAILED
+            BC_ERR_FAILED
         }
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_tls_read(handle: u64, ptr: *mut u8, cap: u32) -> i32 {
+pub extern "C" fn bc_tls_read(handle: u64, ptr: *mut u8, cap: u32) -> i32 {
     if ptr.is_null() {
-        return BS_ERR_NULL;
+        return BC_ERR_NULL;
     }
     let out = unsafe { std::slice::from_raw_parts_mut(ptr, cap as usize) };
     match os::tls_read(handle, out) {
         Ok(n) => n as i32,
         Err(e) => {
             os::set_last_error(e);
-            BS_ERR_FAILED
+            BC_ERR_FAILED
         }
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bs_tls_close(handle: u64) -> i32 {
-    if os::tls_close(handle) { 0 } else { BS_ERR_BAD_HANDLE }
+pub extern "C" fn bc_tls_close(handle: u64) -> i32 {
+    if os::tls_close(handle) { 0 } else { BC_ERR_BAD_HANDLE }
 }
 
 #[cfg(test)]
@@ -653,11 +653,11 @@ mod tests {
 
     #[test]
     fn c_abi_layouts_and_handshake_are_stable() {
-        assert_eq!(bs_abi_version(), 1);
-        assert_eq!(std::mem::size_of::<BsVersion>(), 16);
-        assert_eq!(std::mem::size_of::<BsCapabilities>(), 8);
-        let mut ver = BsVersion { abi: 0, major: 0, minor: 0, patch: 0 };
-        assert_eq!(bs_query_version(&mut ver), 0);
+        assert_eq!(bc_abi_version(), 1);
+        assert_eq!(std::mem::size_of::<BcVersion>(), 16);
+        assert_eq!(std::mem::size_of::<BcCapabilities>(), 8);
+        let mut ver = BcVersion { abi: 0, major: 0, minor: 0, patch: 0 };
+        assert_eq!(bc_query_version(&mut ver), 0);
         assert_eq!(ver.abi, 1);
     }
 

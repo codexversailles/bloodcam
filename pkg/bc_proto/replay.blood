@@ -1,4 +1,4 @@
-namespace bs_proto;
+namespace bc_proto;
 
 pub struct ReplayRing {
     pub max_duration_ticks: u64,
