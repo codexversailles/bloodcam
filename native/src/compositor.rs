@@ -1,7 +1,21 @@
+use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0};
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
+    D3D11_BIND_RENDER_TARGET, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+    D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
+    D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+    D3D11_VIDEO_PROCESSOR_CONTENT_DESC, D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC,
+    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0, D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC,
+    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0, D3D11_VIDEO_PROCESSOR_STREAM,
+    D3D11_VIDEO_USAGE_PLAYBACK_NORMAL, D3D11_VPIV_DIMENSION_TEXTURE2D,
+    D3D11_VPOV_DIMENSION_TEXTURE2D, D3D11_TEX2D_VPIV, D3D11_TEX2D_VPOV, D3D11CreateDevice,
+    ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, ID3D11VideoContext, ID3D11VideoDevice,
+    ID3D11VideoProcessor, ID3D11VideoProcessorEnumerator, ID3D11VideoProcessorOutputView,
 };
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_SAMPLE_DESC,
+};
+use windows::core::Interface;
 
 pub fn probe_d3d11_hardware() -> bool {
     unsafe {
@@ -20,6 +34,372 @@ pub fn probe_d3d11_hardware() -> bool {
         )
         .is_ok()
             && dev.is_some()
+    }
+}
+
+pub struct GpuOverlayLayer {
+    pub tex: ID3D11Texture2D,
+    pub src_w: u32,
+    pub src_h: u32,
+    pub dst_rect: RECT,
+    pub alpha: f32,
+}
+
+pub struct D3D11GpuCompositor {
+    device: ID3D11Device,
+    context: ID3D11DeviceContext,
+    video_device: ID3D11VideoDevice,
+    video_context: ID3D11VideoContext,
+    nv12_enum: ID3D11VideoProcessorEnumerator,
+    nv12_proc: ID3D11VideoProcessor,
+    nv12_tex: ID3D11Texture2D,
+    nv12_out_view: ID3D11VideoProcessorOutputView,
+    nv12_staging: ID3D11Texture2D,
+    prev_enum: ID3D11VideoProcessorEnumerator,
+    prev_proc: ID3D11VideoProcessor,
+    prev_tex: ID3D11Texture2D,
+    prev_out_view: ID3D11VideoProcessorOutputView,
+    prev_staging: ID3D11Texture2D,
+    pub src_w: u32,
+    pub src_h: u32,
+    pub out_w: u32,
+    pub out_h: u32,
+    pub prev_w: u32,
+    pub prev_h: u32,
+}
+
+impl D3D11GpuCompositor {
+    pub fn new(
+        device: ID3D11Device,
+        context: ID3D11DeviceContext,
+        src_w: u32,
+        src_h: u32,
+        out_w: u32,
+        out_h: u32,
+        prev_w: u32,
+        prev_h: u32,
+    ) -> Option<Self> {
+        unsafe {
+            let video_device: ID3D11VideoDevice = device.cast().ok()?;
+            let video_context: ID3D11VideoContext = context.cast().ok()?;
+
+            let nv12_desc = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
+                InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+                InputWidth: src_w,
+                InputHeight: src_h,
+                OutputWidth: out_w,
+                OutputHeight: out_h,
+                Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
+                ..Default::default()
+            };
+            let nv12_enum = video_device.CreateVideoProcessorEnumerator(&nv12_desc).ok()?;
+            let nv12_proc = video_device.CreateVideoProcessor(&nv12_enum, 0).ok()?;
+
+            let nv12_tex = create_tex(&device, out_w, out_h, DXGI_FORMAT_NV12, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0 as u32, 0)?;
+            let nv12_staging = create_tex(&device, out_w, out_h, DXGI_FORMAT_NV12, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32)?;
+            let out_view_desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
+                ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
+                Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 {
+                    Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 },
+                },
+            };
+            let mut nv12_out_view: Option<ID3D11VideoProcessorOutputView> = None;
+            video_device
+                .CreateVideoProcessorOutputView(&nv12_tex, &nv12_enum, &out_view_desc, Some(&mut nv12_out_view))
+                .ok()?;
+            let nv12_out_view = nv12_out_view?;
+
+            let prev_desc = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
+                InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+                InputWidth: src_w,
+                InputHeight: src_h,
+                OutputWidth: prev_w,
+                OutputHeight: prev_h,
+                Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
+                ..Default::default()
+            };
+            let prev_enum = video_device.CreateVideoProcessorEnumerator(&prev_desc).ok()?;
+            let prev_proc = video_device.CreateVideoProcessor(&prev_enum, 0).ok()?;
+
+            let prev_tex = create_tex(&device, prev_w, prev_h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0 as u32, 0)?;
+            let prev_staging = create_tex(&device, prev_w, prev_h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32)?;
+            let mut prev_out_view: Option<ID3D11VideoProcessorOutputView> = None;
+            video_device
+                .CreateVideoProcessorOutputView(&prev_tex, &prev_enum, &out_view_desc, Some(&mut prev_out_view))
+                .ok()?;
+            let prev_out_view = prev_out_view?;
+
+            Some(Self {
+                device,
+                context,
+                video_device,
+                video_context,
+                nv12_enum,
+                nv12_proc,
+                nv12_tex,
+                nv12_out_view,
+                nv12_staging,
+                prev_enum,
+                prev_proc,
+                prev_tex,
+                prev_out_view,
+                prev_staging,
+                src_w,
+                src_h,
+                out_w,
+                out_h,
+                prev_w,
+                prev_h,
+            })
+        }
+    }
+
+    pub fn create_bgra_layer(&self, bgra: &[u8], w: u32, h: u32, dst_rect: RECT, alpha: f32) -> Option<GpuOverlayLayer> {
+        unsafe {
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: w,
+                Height: h,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_DEFAULT,
+                BindFlags: 0,
+                CPUAccessFlags: 0,
+                MiscFlags: 0,
+            };
+            let init = windows::Win32::Graphics::Direct3D11::D3D11_SUBRESOURCE_DATA {
+                pSysMem: bgra.as_ptr() as *const _,
+                SysMemPitch: w * 4,
+                SysMemSlicePitch: 0,
+            };
+            let mut tex: Option<ID3D11Texture2D> = None;
+            self.device.CreateTexture2D(&desc, Some(&init), Some(&mut tex)).ok()?;
+            Some(GpuOverlayLayer {
+                tex: tex?,
+                src_w: w,
+                src_h: h,
+                dst_rect,
+                alpha,
+            })
+        }
+    }
+
+    pub fn compose_to_nv12(
+        &self,
+        src_tex: &ID3D11Texture2D,
+        crop: RECT,
+        overlays: &[GpuOverlayLayer],
+        out_nv12: &mut Vec<u8>,
+    ) -> bool {
+        unsafe {
+            let in_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
+                FourCC: 0,
+                ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
+                Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 {
+                    Texture2D: D3D11_TEX2D_VPIV { MipSlice: 0, ArraySlice: 0 },
+                },
+            };
+            let mut base_view = None;
+            if self
+                .video_device
+                .CreateVideoProcessorInputView(src_tex, &self.nv12_enum, &in_desc, Some(&mut base_view))
+                .is_err()
+            {
+                return false;
+            }
+            let Some(base_view) = base_view else {
+                return false;
+            };
+
+            let dst_full = RECT {
+                left: 0,
+                top: 0,
+                right: self.out_w as i32,
+                bottom: self.out_h as i32,
+            };
+            self.video_context.VideoProcessorSetStreamSourceRect(&self.nv12_proc, 0, true, Some(&crop));
+            self.video_context.VideoProcessorSetStreamDestRect(&self.nv12_proc, 0, true, Some(&dst_full));
+            self.video_context.VideoProcessorSetStreamAlpha(&self.nv12_proc, 0, false, 1.0);
+
+            let mut streams = Vec::with_capacity(1 + overlays.len());
+            streams.push(D3D11_VIDEO_PROCESSOR_STREAM {
+                Enable: true.into(),
+                pInputSurface: std::mem::ManuallyDrop::new(Some(base_view)),
+                ..Default::default()
+            });
+
+            let mut ov_views = Vec::with_capacity(overlays.len());
+            for (idx, ov) in overlays.iter().enumerate() {
+                let mut v = None;
+                if self
+                    .video_device
+                    .CreateVideoProcessorInputView(&ov.tex, &self.nv12_enum, &in_desc, Some(&mut v))
+                    .is_ok()
+                {
+                    if let Some(iv) = v {
+                        let s_idx = (idx + 1) as u32;
+                        let ov_src = RECT {
+                            left: 0,
+                            top: 0,
+                            right: ov.src_w as i32,
+                            bottom: ov.src_h as i32,
+                        };
+                        self.video_context.VideoProcessorSetStreamSourceRect(&self.nv12_proc, s_idx, true, Some(&ov_src));
+                        self.video_context.VideoProcessorSetStreamDestRect(&self.nv12_proc, s_idx, true, Some(&ov.dst_rect));
+                        self.video_context.VideoProcessorSetStreamAlpha(&self.nv12_proc, s_idx, true, ov.alpha);
+                        ov_views.push(iv.clone());
+                        streams.push(D3D11_VIDEO_PROCESSOR_STREAM {
+                            Enable: true.into(),
+                            pInputSurface: std::mem::ManuallyDrop::new(Some(iv)),
+                            ..Default::default()
+                        });
+                    }
+                }
+            }
+
+            let blt_ok = self
+                .video_context
+                .VideoProcessorBlt(&self.nv12_proc, &self.nv12_out_view, 0, &streams)
+                .is_ok();
+
+            for st in &mut streams {
+                std::mem::ManuallyDrop::drop(&mut st.pInputSurface);
+            }
+            drop(ov_views);
+
+            if !blt_ok {
+                return false;
+            }
+
+            self.context.CopyResource(&self.nv12_staging, &self.nv12_tex);
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            if self.context.Map(&self.nv12_staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped)).is_err() {
+                return false;
+            }
+            let pitch = mapped.RowPitch as usize;
+            let w = self.out_w as usize;
+            let h = self.out_h as usize;
+            let y_size = w * h;
+            let uv_h = h / 2;
+            out_nv12.resize(y_size + y_size / 2, 128);
+            let src = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * (h + uv_h));
+            for row in 0..h {
+                out_nv12[row * w..(row + 1) * w].copy_from_slice(&src[row * pitch..row * pitch + w]);
+            }
+            let uv_src_base = h * pitch;
+            for row in 0..uv_h {
+                let s0 = uv_src_base + row * pitch;
+                let d0 = y_size + row * w;
+                out_nv12[d0..d0 + w].copy_from_slice(&src[s0..s0 + w]);
+            }
+            self.context.Unmap(&self.nv12_staging, 0);
+            true
+        }
+    }
+
+    pub fn compose_to_preview_bgra(
+        &self,
+        src_tex: &ID3D11Texture2D,
+        crop: RECT,
+        out_bgra: &mut Vec<u8>,
+    ) -> bool {
+        unsafe {
+            let in_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
+                FourCC: 0,
+                ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
+                Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 {
+                    Texture2D: D3D11_TEX2D_VPIV { MipSlice: 0, ArraySlice: 0 },
+                },
+            };
+            let mut base_view = None;
+            if self
+                .video_device
+                .CreateVideoProcessorInputView(src_tex, &self.prev_enum, &in_desc, Some(&mut base_view))
+                .is_err()
+            {
+                return false;
+            }
+            let Some(base_view) = base_view else {
+                return false;
+            };
+            let dst_full = RECT {
+                left: 0,
+                top: 0,
+                right: self.prev_w as i32,
+                bottom: self.prev_h as i32,
+            };
+            self.video_context.VideoProcessorSetStreamSourceRect(&self.prev_proc, 0, true, Some(&crop));
+            self.video_context.VideoProcessorSetStreamDestRect(&self.prev_proc, 0, true, Some(&dst_full));
+            let mut streams = [D3D11_VIDEO_PROCESSOR_STREAM {
+                Enable: true.into(),
+                pInputSurface: std::mem::ManuallyDrop::new(Some(base_view)),
+                ..Default::default()
+            }];
+            let blt_ok = self
+                .video_context
+                .VideoProcessorBlt(&self.prev_proc, &self.prev_out_view, 0, &streams)
+                .is_ok();
+            std::mem::ManuallyDrop::drop(&mut streams[0].pInputSurface);
+            if !blt_ok {
+                return false;
+            }
+
+            self.context.CopyResource(&self.prev_staging, &self.prev_tex);
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            if self.context.Map(&self.prev_staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped)).is_err() {
+                return false;
+            }
+            let pitch = mapped.RowPitch as usize;
+            let row_bytes = (self.prev_w as usize) * 4;
+            let h = self.prev_h as usize;
+            out_bgra.resize(row_bytes * h, 255);
+            let src = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * h);
+            for row in 0..h {
+                out_bgra[row * row_bytes..(row + 1) * row_bytes]
+                    .copy_from_slice(&src[row * pitch..row * pitch + row_bytes]);
+            }
+            self.context.Unmap(&self.prev_staging, 0);
+            true
+        }
+    }
+}
+
+fn create_tex(
+    device: &ID3D11Device,
+    w: u32,
+    h: u32,
+    format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT,
+    usage: windows::Win32::Graphics::Direct3D11::D3D11_USAGE,
+    bind: u32,
+    cpu: u32,
+) -> Option<ID3D11Texture2D> {
+    let desc = D3D11_TEXTURE2D_DESC {
+        Width: w,
+        Height: h,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: format,
+        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Usage: usage,
+        BindFlags: bind,
+        CPUAccessFlags: cpu,
+        MiscFlags: 0,
+    };
+    let mut tex: Option<ID3D11Texture2D> = None;
+    unsafe {
+        device.CreateTexture2D(&desc, None, Some(&mut tex)).ok()?;
+    }
+    tex
+}
+
+pub fn bgra_to_rgba(bgra: &[u8], out_rgba: &mut Vec<u8>) {
+    out_rgba.resize(bgra.len(), 255);
+    for (dst, src) in out_rgba.chunks_exact_mut(4).zip(bgra.chunks_exact(4)) {
+        dst[0] = src[2];
+        dst[1] = src[1];
+        dst[2] = src[0];
+        dst[3] = 255;
     }
 }
 

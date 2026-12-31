@@ -106,6 +106,15 @@ pub struct BcTelemetry {
     pub cpu_tenths_pct: u32,
 }
 
+@repr(C)
+@derive(Copy, Eq)
+pub struct BcRtmpStatus {
+    pub state: u32,
+    pub kbps: u32,
+    pub dropped_frames: u64,
+    pub bytes_sent: u64,
+}
+
 pub shareable extern service BcNative {
     fn abi_version() -> u32 = "bc_abi_version";
     fn query_version(mut out: BcVersion) -> i32 = "bc_query_version";
@@ -137,4 +146,9 @@ pub shareable extern service BcNative {
     fn tls_write(handle: u64, data: [u8], len: u32) -> i32 = "bc_tls_write";
     fn tls_read(handle: u64, mut out: [u8], cap: u32) -> i32 = "bc_tls_read";
     fn tls_close(handle: u64) -> i32 = "bc_tls_close";
+    fn rtmp_start(url: [u8], url_len: u32, key: [u8], key_len: u32, codec: u32, width: u32, height: u32, fps: u32, bitrate_kbps: u32, mut out_handle: u64) -> i32 = "bc_rtmp_start";
+    fn rtmp_set_video_config(handle: u64, cfg: [u8], cfg_len: u32) -> i32 = "bc_rtmp_set_video_config";
+    fn rtmp_push_packet(handle: u64, track_id: u32, dts_ms: u32, keyframe: bool, data: [u8], data_len: u32) -> i32 = "bc_rtmp_push_packet";
+    fn rtmp_status(handle: u64, mut out: BcRtmpStatus) -> i32 = "bc_rtmp_status";
+    fn rtmp_stop(handle: u64) -> i32 = "bc_rtmp_stop";
 }

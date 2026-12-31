@@ -2,9 +2,10 @@ use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::core::{BOOL, Interface};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0};
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAP_READ,
-    D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
-    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+    D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+    D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
+    D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device,
+    ID3D11DeviceContext, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::{
     DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIDevice, IDXGIOutput1,
@@ -205,6 +206,9 @@ pub struct DxgiDuplicator {
     staging: Option<ID3D11Texture2D>,
     staging_w: u32,
     staging_h: u32,
+    gpu_copy: Option<ID3D11Texture2D>,
+    gpu_w: u32,
+    gpu_h: u32,
 }
 
 impl DxgiDuplicator {
@@ -239,7 +243,59 @@ impl DxgiDuplicator {
                 staging: None,
                 staging_w: 0,
                 staging_h: 0,
+                gpu_copy: None,
+                gpu_w: 0,
+                gpu_h: 0,
             })
+        }
+    }
+
+    pub fn device(&self) -> ID3D11Device {
+        self.device.clone()
+    }
+
+    pub fn context(&self) -> ID3D11DeviceContext {
+        self.context.clone()
+    }
+
+    pub fn acquire_gpu_copy(&mut self, timeout_ms: u32) -> Result<Option<(ID3D11Texture2D, u32, u32)>, ()> {
+        unsafe {
+            let mut frame_info = DXGI_OUTDUPL_FRAME_INFO::default();
+            let mut resource: Option<IDXGIResource> = None;
+            match self.dupl.AcquireNextFrame(timeout_ms, &mut frame_info, &mut resource) {
+                Ok(()) => {}
+                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(None),
+                Err(_) => return Err(()),
+            }
+            let Some(res) = resource else {
+                let _ = self.dupl.ReleaseFrame();
+                return Ok(None);
+            };
+            let Ok(tex) = res.cast::<ID3D11Texture2D>() else {
+                let _ = self.dupl.ReleaseFrame();
+                return Err(());
+            };
+            let mut desc = D3D11_TEXTURE2D_DESC::default();
+            tex.GetDesc(&mut desc);
+            if self.gpu_copy.is_none() || self.gpu_w != desc.Width || self.gpu_h != desc.Height {
+                let mut gdesc = desc;
+                gdesc.Usage = D3D11_USAGE_DEFAULT;
+                gdesc.BindFlags = D3D11_BIND_SHADER_RESOURCE.0 as u32;
+                gdesc.CPUAccessFlags = 0;
+                gdesc.MiscFlags = 0;
+                let mut gt: Option<ID3D11Texture2D> = None;
+                if self.device.CreateTexture2D(&gdesc, None, Some(&mut gt)).is_err() || gt.is_none() {
+                    let _ = self.dupl.ReleaseFrame();
+                    return Err(());
+                }
+                self.gpu_copy = gt;
+                self.gpu_w = desc.Width;
+                self.gpu_h = desc.Height;
+            }
+            let dst = self.gpu_copy.as_ref().unwrap();
+            self.context.CopyResource(dst, &tex);
+            let _ = self.dupl.ReleaseFrame();
+            Ok(Some((dst.clone(), self.gpu_w, self.gpu_h)))
         }
     }
 
