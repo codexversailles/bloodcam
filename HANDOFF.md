@@ -165,6 +165,16 @@ blood build bloodcam.main -o dist/bloodcam.exe
 - [x] **Phase 4.3 (`pkg/bc_proto/tiktok.blood`, `tiktok_tests.blood`):** Implemented isolated Edge CDP launch args & `Network.getAllCookies` JSON-RPC parsing, `sessionid`/`sessionid_ss` cookie validation & header extraction, TikTok LIVE room create/finish payloads & response parsing, and case-insensitive category/game tag search.
 - [x] **Verification:** `blood test` (**32/32 passed**, 0 failed, 0 refused — 17 `bc_core` + 15 `bc_proto` tests).
 
+### Phase 5 — Native Blood `pkg/ui` Studio UI (Red & Black) & Shell Integration — Complete
+- [x] **Phase 5.1 (`native/src/{lib,os}.rs`, `pkg/bc_ffi/native.blood`):** Added `BcAudioMeters` (`bc_session_audio_meters`), live display/window label enumeration (`bc_source_display_label`, `bc_source_window_title`), and OS shell helpers (`bc_shell_release_instance`, `bc_shell_open_folder`).
+- [x] **Phase 5.2 (`src/ui/{theme,state,docks,dialogs,app}.blood`):** Built the native Red & Black Control Room Studio UI in Blood `pkg/ui` — top menu bar with non-blinking tally badge, 16:9 preview stage with transition controls (`Cut`/`Fade`/`Slide`), 4 OBS-familiar bottom docks (`Scenes`, `Sources`, `Audio Mixer` with stereo dB meters & RNNoise/Filters, `Controls`), bottom status bar, and 5 modal overlays (`Settings` with 6 tabs + 12-language switcher, `Audio Filters`, `Stats`, `Profiles`, `TikTok LIVE`).
+- [x] **Phase 5.3 (`src/main.blood`, `src/ui/ui_tests.blood`):** Wired `bloodcam.exe` to launch `BloodCam Studio` by default (while preserving `--selftest` and `--version` CLI modes) and added headless `ui.FakeShell` + `ui.Scene.open` layout tests covering all 12 languages at `900×620` and all 10 modal states.
+- [x] **Verification:**
+  - `cargo test --manifest-path native/Cargo.toml`: **5/5 passed**.
+  - `blood test`: **34/34 passed**, 0 failed, 0 refused (17 `bc_core` + 15 `bc_proto` + 2 `bloodcam.ui` tests).
+  - `blood build bloodcam.main -o dist/bloodcam.exe`: produced **2.31 MB** (`2,420,224 bytes`) native Windows executable.
+  - `.\dist\bloodcam.exe --version`: exited `0` (`BloodCam 0.1.0 (native ABI v1, engine 0.1.0, d3d11=true, displays=1)`).
+  - Live 3-second launch of `.\dist\bloodcam.exe`: verified live Win32 D3D12/DirectWrite window (`WINDOW_ALIVE title='BloodCam Studio'`, clean exit, zero crashes).
+
 ### Upcoming Phases
-- [ ] **Phase 5:** Build native Blood `pkg/ui` Studio UI (`src/ui/*.blood`, red-and-black Control Room theme via `src/ui/theme.blood`, 8-handle Preview Canvas, 4 bottom docks, dialogs, 12-language layout contract tests).
 - [ ] **Phase 6:** Companion phone sources, headless Edge browser source, Font Browser, FFmpeg 1440p/4K upscaler, updater, and WiX v6 per-user MSI packaging.
