@@ -69,7 +69,7 @@ Copy-Item native/target/release/bc_native.lib pkg/bc_ffi/lib/bc_native.lib -Forc
 blood check
 blood test
 New-Item -ItemType Directory -Force -Path dist | Out-Null
-blood build bloodcam.main -o dist/bloodcam.exe
+blood build bloodcam.main --release --lto=thin -o dist/bloodcam.exe
 .\dist\bloodcam.exe
 ```
 
@@ -176,5 +176,14 @@ blood build bloodcam.main -o dist/bloodcam.exe
   - `.\dist\bloodcam.exe --version`: exited `0` (`BloodCam 0.1.0 (native ABI v1, engine 0.1.0, d3d11=true, displays=1)`).
   - Live 3-second launch of `.\dist\bloodcam.exe`: verified live Win32 D3D12/DirectWrite window (`WINDOW_ALIVE title='BloodCam Studio'`, clean exit, zero crashes).
 
-### Upcoming Phases
-- [ ] **Phase 6:** Companion phone sources, headless Edge browser source, Font Browser, FFmpeg 1440p/4K upscaler, updater, and WiX v6 per-user MSI packaging.
+- [x] **Phase 5.4 — Live DXGI Preview, Studio Polish & Real Recording (`3c2e5eb`..`fcefdf8`):**
+  - **Capture & Preview Performance:** Added `DxgiDuplicator` (`IDXGIOutputDuplication` + reusable staging texture + `DXGI_ERROR_WAIT_TIMEOUT` zero-polling idle) with BGRA GDI fallback, area-averaged box-filter downscaling (`scale_pitched_bgra_box`), `preview_only` standby mode (`PixelOrder.Bgra8` `768×432` direct D3D12 upload via `ui.Window.upload_external`), and live Windows `BcTelemetry` (`GetDiskFreeSpaceExW` + `GetSystemTimes`).
+  - **Studio UI & Controls:** Matched OBS-familiar Red & Black layout (`File | View | Profile` floating dropdowns, dynamic 16:9 preview + live zoom `%`, rounded `○ Standby` / `● REC` / `● LIVE` / `⏸ Paused` tally pill, 4 equal-height full-width bottom docks with 3px red selection bars, 24-step blood-red Audio Mixer sliders, 2-pane `680×460` floating Settings dialog over scrim, and **Facebook Live** service option).
+  - **Real Recording & Screenshots:** Wired **Start/Stop Recording** + **Pause/Resume** to live Media Foundation H.264/HEVC/AV1 + AAC sessions muxed via `bc_proto.OutputRouter` to `recordings/bloodcam-<ts>.mp4`, **File → Take Screenshot** to real PNG output, and **File → Show Recordings** to Explorer.
+  - **Verification (`fcefdf8`):** `cargo test` **5/5**, `blood test` **34/34**, `blood build bloodcam.main --release --lto=thin -o dist/bloodcam.exe` (**2.58 MB**, `2,705,408 bytes`), live `PrintWindow` inspection + launch benchmark (`OPEN_MS=1151`, `RAM=138.4 MB`).
+
+### Remaining Parity Backlog & Upcoming Phases
+- [ ] **Phase 5.5 — Live WASAPI Audio Engine:** Real WASAPI desktop loopback, per-app process loopback, mic capture, live peak/RMS meters in Standby + Recording, monitoring output, and live mixer slider/mute/RNNoise/gate/compressor wiring (`bc_session_set_audio_channel`).
+- [ ] **Phase 5.6 — Live RTMP/RTMPS Streaming:** Stream Key (DPAPI-protected) & Custom URL text fields in Settings → Stream, wiring **Start Streaming** to live `rtmp://`/`rtmps://` (Schannel TLS) publish + live bitrate/health telemetry.
+- [ ] **Phase 5.7 — GPU D3D11 Compositor, WGC & Interactive Preview:** Upgrade recording path to DXGI/WGC + D3D11 multi-layer GPU compositor, wire 8-handle preview drag/resize/Alt-crop, Source Properties dialog, and live Replay Buffer save wiring.
+- [ ] **Phase 6:** Companion phone sources, isolated headless Edge browser source, Font Browser, FFmpeg 1440p/4K upscaler, updater, and WiX v6 per-user MSI packaging.
