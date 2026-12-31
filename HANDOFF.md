@@ -133,12 +133,19 @@ blood build bloodshot.main -o dist/bloodshot.exe
 
 ---
 
-## 7. Next Tasks (Phase 1 Ready)
+## 7. Progress Log & Next Tasks
 
+### Phase 0 — Complete
 - [x] Install `LLVM 23.1.7` (`C:\Users\eijoj\.llvm\LLVM\bin`) and `blood 0.0.29` (`C:\Users\eijoj\.blood\0.0.29\bin`).
 - [x] Close **Decision Gate B** (`dist/bloodshot.exe` 121.5 KB linked against `bs_native.lib`; `/MD` dynamic CRT locked).
 - [x] Close **Decision Gate A** (`dist/ui_smoke.exe` 1.48 MB opened live Windows D3D12 + DirectWrite window; native `pkg/ui` locked).
-- [ ] **Phase 1.1:** Implement `pkg/bs_core/{config,profiles}.blood` with JSON round-trip tests.
-- [ ] **Phase 1.2:** Implement `pkg/bs_core/scene.blood` (scene graph, `Composition`, 8-handle resize/crop/snap math) with `std.Tape` property tests.
-- [ ] **Phase 1.3:** Implement `qr.blood`, `hotkeys.blood`, and the 12-language `i18n` tables in `pkg/bs_core/` (`caps: []`).
-- [ ] **Phase 2:** Implement `pkg/bs_proto/mp4.blood` (regular/fragmented muxer, 1–4 tracks, crash-cut repair) under `std.sys.MemFs` with randomized truncation property tests.
+
+### Phase 1 — `pkg/bs_core` (`caps: []`) — Complete
+- [x] **Phase 1.1 (`config.blood`, `profiles.blood`):** Implemented `Config` schema (`@derive(std.Json)`), `Quality` power-law bitrate scaling, macroblock-capped 16:9 `canvas_size`, `Resolution` downscaling/clamping, portable vs `%APPDATA%\bloodshot` path resolution, and `ProfileStore` CRUD + JSON import/export.
+- [x] **Phase 1.2 (`scene.blood`):** Implemented `Scene`, `SceneItem`, 9 `LayerKind` variants, `Transform`, `Crop`, `Fit`, `MotionBlur` presets, `Composition` compilation, `Cut`/`Fade`/`Slide` transition blending, 8-handle hit-testing/drag-resize/Alt-crop, canvas magnetic snapping, and `std.Tape` property tests.
+- [x] **Phase 1.3 (`hotkeys.blood`, `qr.blood`, `i18n.blood`):** Implemented dual-combo hotkey validation + push-to-talk refcount reducer, pure GF(256)/Reed-Solomon QR Version 1–4 matrix encoder, and 12-language localization tables (`en`, `es`, `de`, `fr`, `id`, `it`, `ja`, `pl`, `pt_br`, `ru`, `zh_hans`, `zh_hant`) with placeholder parity tests.
+- [x] **Verification:** `blood check` (`ok: check`) and `blood test pkg/bs_core` (**17/17 passed**, 0 failed, `caps: []` zero-capability verified).
+
+### Upcoming Phases
+- [ ] **Phase 2:** Implement `pkg/bs_proto/{mp4,replay,outputs,overlay}.blood` (fragmented ISO-BMFF muxer, 1–4 AAC tracks, crash-cut repair, replay ring, `pkg/image` overlays) under `std.sys.MemFs` + `std.Tape` truncation tests.
+- [ ] **Phase 3:** Implement `native/src/{os,capture,compositor,mf,audio}.rs`, `pkg/bs_ffi/native.blood`, and `src/main.blood --selftest` hardware recording CLI.
