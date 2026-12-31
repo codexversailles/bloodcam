@@ -159,7 +159,12 @@ blood build bloodcam.main -o dist/bloodcam.exe
   - `cargo test --manifest-path native/Cargo.toml`: **5/5 passed** (ABI layouts, DPAPI round-trip, RNNoise/Gate/Compressor DSP, Annex-B NAL splitter, live Media Foundation H.264 encode + SPS/PPS extraction).
   - Live `.\dist\bloodcam.exe --selftest 3 dist/selftest.mp4 pause replay preview=10 shot tracks=2`: exited `0`, produced `dist/selftest.mp4` (`281,893 bytes`, 22 video frames, 68 audio frames, 3 tracks: 1 video + 2 AAC), `dist/selftest-replay.mp4` (`618,616 bytes`), `dist/selftest-shot.png` (`1280×720`, `265,926 bytes`), and 24 preview frames.
 
+### Phase 4 — `pkg/bc_proto` (RTMP/RTMPS, Multistream, Local Ingest & TikTok LIVE) — Complete
+- [x] **Phase 4.1 (`pkg/bc_proto/rtmp.blood`, `rtmp_tests.blood`):** Implemented `rtmp://` / `rtmps://` URL parsing, C0/C1/C2 handshake framing, AMF0 codec (`connect`, `createStream`, `publish`), Type-0/Type-3 RTMP chunking & reassembly, FLV + Enhanced-RTMP (`hvc1` HEVC, `av01` AV1) video & AAC audio builders, sliding-window `BitrateMeter`, `CongestionController` (non-keyframe dropping under backpressure), `StreamDelayQueue`, and `MultistreamRouter`.
+- [x] **Phase 4.2 (`pkg/bc_proto/rtmp_ingest.blood`, `rtmp_ingest_tests.blood`):** Implemented local RTMP ingest server state machine (`AwaitHandshake` → `AwaitC2` → `AwaitConnect` → `AwaitPublish` → `Publishing`), stream-key validation, AMF0 `_result`/`onStatus` responses, and FLV/Enhanced-RTMP media frame extraction.
+- [x] **Phase 4.3 (`pkg/bc_proto/tiktok.blood`, `tiktok_tests.blood`):** Implemented isolated Edge CDP launch args & `Network.getAllCookies` JSON-RPC parsing, `sessionid`/`sessionid_ss` cookie validation & header extraction, TikTok LIVE room create/finish payloads & response parsing, and case-insensitive category/game tag search.
+- [x] **Verification:** `blood test` (**32/32 passed**, 0 failed, 0 refused — 17 `bc_core` + 15 `bc_proto` tests).
+
 ### Upcoming Phases
-- [ ] **Phase 4:** Implement `pkg/bc_proto/{rtmp,rtmp_ingest,tiktok}.blood` (RTMP/RTMPS over Schannel `bc_tls_*`, multistream fan-out, stream delay, local RTMP ingest, TikTok LIVE Edge CDP).
 - [ ] **Phase 5:** Build native Blood `pkg/ui` Studio UI (`src/ui/*.blood`, red-and-black Control Room theme via `src/ui/theme.blood`, 8-handle Preview Canvas, 4 bottom docks, dialogs, 12-language layout contract tests).
 - [ ] **Phase 6:** Companion phone sources, headless Edge browser source, Font Browser, FFmpeg 1440p/4K upscaler, updater, and WiX v6 per-user MSI packaging.
