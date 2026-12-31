@@ -103,10 +103,18 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                             draw_choice_pill(mut v, "sv_tt", "TikTok LIVE", s.config.stream.primary.service == bc_core.StreamService.TikTok, StudioMsg.SetStreamService(bc_core.StreamService.TikTok))
                             draw_choice_pill(mut v, "sv_cu", "Custom RTMP", s.config.stream.primary.service == bc_core.StreamService.Custom, StudioMsg.SetStreamService(bc_core.StreamService.Custom))
                         }
-                        draw_section_title(mut v, "sec_srv", "Ingest Server & Bitrate")
+                        draw_section_title(mut v, "sec_srv", "Ingest Server & Stream Key")
                         let url_shown = if s.config.stream.primary.url.len() > 0 { s.config.stream.primary.url } else { service_default_url(s.config.stream.primary.service) }
-                        v.row("str_url_box", ui.Box { w: .Fill, style: st_in }) { mut v =>
-                            v.text("str_url_t", url_shown, st_sec)
+                        v.field("str_url_in", "Server URL", url_shown, ui.FieldSpec { h: .Fixed(28.0), style: st_in }, { move txt => StudioMsg.SetStreamUrl(move txt) })
+                        v.row("str_key_row", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                            if s.show_stream_key || s.stream_key.len() == 0 {
+                                v.field("str_key_in", "Stream Key", s.stream_key, ui.FieldSpec { h: .Fixed(28.0), style: st_in }, { move txt => StudioMsg.SetStreamKey(move txt) })
+                            } else {
+                                v.row("str_key_mask", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center, style: st_in }) { mut v =>
+                                    v.text("str_key_dots", "••••••••••••••••••••••••", st_sec)
+                                }
+                            }
+                            v.button_styled("str_key_vis", if s.show_stream_key { "Hide" } else { "Show" }, st_btn, StudioMsg.ToggleShowStreamKey)
                         }
                         v.row("str_br_row", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
                             v.text("str_br_l", "Video Bitrate", st_sec)

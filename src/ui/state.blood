@@ -36,7 +36,7 @@ pub enum SourceAddKind {
     Text,
 }
 
-@derive(Copy, Eq)
+@derive(Eq)
 pub enum StudioMsg {
     ToggleRecord,
     TogglePause,
@@ -81,6 +81,9 @@ pub enum StudioMsg {
     SetQuality(bc_core.Quality),
     AdjustStreamBitrate(i32),
     SetStreamService(bc_core.StreamService),
+    SetStreamUrl(str),
+    SetStreamKey(str),
+    ToggleShowStreamKey,
     AdjustStreamDelay(i32),
     SetAudioTracks(u8),
     SelectProfile(u64),
@@ -123,7 +126,12 @@ pub struct StudioState {
     pub last_saved_file: str,
     pub pending_rec_toggle: bool,
     pub pending_pause_toggle: bool,
+    pub pending_stream_toggle: bool,
     pub pending_screenshot: bool,
+    pub rtmp_handle: u64,
+    pub rtmp_state: u32,
+    pub stream_key: str,
+    pub show_stream_key: bool,
     pub audio_dirty: bool,
     pub pending_loopback_refresh: bool,
     pub loopback_win_idx: u32,
@@ -220,7 +228,12 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         last_saved_file: "",
         pending_rec_toggle: false,
         pending_pause_toggle: false,
+        pending_stream_toggle: false,
         pending_screenshot: false,
+        rtmp_handle: 0,
+        rtmp_state: 0,
+        stream_key: "",
+        show_stream_key: false,
         audio_dirty: true,
         pending_loopback_refresh: false,
         loopback_win_idx: 0,
@@ -358,14 +371,21 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             }
         }
         StudioMsg.ToggleStream => {
-            s.is_streaming = !s.is_streaming
-            if s.is_streaming {
-                s.stream_seconds = 0
-                s.stream_kbps = s.config.stream.bitrate_kbps
-                s.status_notice = "Live stream connected"
+            if !s.is_streaming && s.stream_key.len() == 0 {
+                s.modal = StudioModal.Settings(SettingsTab.Stream)
+                s.status_notice = "Enter a Stream Key in Settings → Stream"
             } else {
-                s.stream_kbps = 0
-                s.status_notice = "Stream ended"
+                s.is_streaming = !s.is_streaming
+                s.pending_stream_toggle = true
+                if s.is_streaming {
+                    s.stream_seconds = 0
+                    s.stream_kbps = 0
+                    s.dropped_frames = 0
+                    s.status_notice = "Connecting to ${service_label(s.config.stream.primary.service)}..."
+                } else {
+                    s.stream_kbps = 0
+                    s.status_notice = "Stopping stream..."
+                }
             }
         }
         StudioMsg.ToggleReplay => {
@@ -661,6 +681,15 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         StudioMsg.SetStreamService(svc) => {
             s.config.stream.primary.service = svc
             s.config.stream.primary.url = service_default_url(svc)
+        }
+        StudioMsg.SetStreamUrl(url) => {
+            s.config.stream.primary.url = move url
+        }
+        StudioMsg.SetStreamKey(key) => {
+            s.stream_key = move key
+        }
+        StudioMsg.ToggleShowStreamKey => {
+            s.show_stream_key = !s.show_stream_key
         }
         StudioMsg.AdjustStreamDelay(delta) => {
             let cur = s.config.stream.delay_secs.to_i32() + delta

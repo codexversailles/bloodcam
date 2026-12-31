@@ -15,8 +15,11 @@ test "studio state reducer handles recording streaming scenes sources mixer and 
     assert !s.is_paused
 
     studio_reduce(mut s, StudioMsg.ToggleStream)
+    assert !s.is_streaming
+    assert s.modal == StudioModal.Settings(SettingsTab.Stream)
+    studio_reduce(mut s, StudioMsg.SetStreamKey("live_test_key_123"))
+    studio_reduce(mut s, StudioMsg.ToggleStream)
     assert s.is_streaming
-    assert s.stream_kbps == s.config.stream.bitrate_kbps
     studio_reduce(mut s, StudioMsg.ToggleStream)
     assert !s.is_streaming
 
