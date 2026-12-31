@@ -3,7 +3,7 @@ namespace bloodcam.ui;
 pub fn draw_studio(s: StudioState, mut v: ui.View<StudioMsg>) {
     let st_void = v.style(style_void())
 
-    v.col("studio_root", ui.Box { h: .Fill, gap: 8.0, style: st_void }.with_pad_all(8.0)) { mut v =>
+    v.col("studio_root", ui.Box { h: .Fill, gap: 4.0, style: st_void }) { mut v =>
         draw_menu_bar(s, mut v)
         draw_preview_stage(s, mut v)
         draw_active_modal(s, mut v)
@@ -20,7 +20,90 @@ pub fn on_studio(mut s: StudioState, move msg: StudioMsg, mut cmds: ui.Cmds<Stud
     }
 }
 
-pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u32) -> u8 needs { ui.WindowHost } {
+pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u32) -> u8 needs { ui.WindowHost, bc_ffi.BcNative } {
     let state = studio_state_new(has_d3d11, move displays, windows_count)
-    ui.app.run("BloodCam Studio", 1180.0, 760.0, move state, draw_studio, on_studio)
+
+    let session_cfg = bc_ffi.BcSessionConfig {
+        display_index: 0,
+        fps: 20,
+        out_width: 1280,
+        out_height: 720,
+        crop_x: 0,
+        crop_y: 0,
+        crop_w: 0,
+        crop_h: 0,
+        codec: 0,
+        bitrate_bps: 4_000_000,
+        audio_tracks: 1,
+        preview_fps: 20,
+        webcam_overlay: false,
+    }
+    let handle: u64 = 0
+    if bc_ffi.BcNative.session_start(session_cfg, mut handle) == 0 {
+        state.active_handle = handle
+    }
+    defer {
+        if state.active_handle != 0 {
+            let _ = bc_ffi.BcNative.session_stop(state.active_handle)
+            let _ = bc_ffi.BcNative.session_destroy(state.active_handle)
+            state.active_handle = 0
+        }
+    }
+
+    let preview_buf: Vec<u8> = []
+    for _ in 0..1_048_576 {
+        preview_buf.push(0)
+    }
+
+    let r = ui.app.Runner.open<ui.app.Main, StudioMsg>()
+    defer r.close()
+
+    while r.next(
+        mut state,
+        { _s, mut sh =>
+            sh.window(ui.app.MAIN, "BloodCam", 1180.0, 760.0)
+            sh.every("preview", std.time.millis(50), StudioMsg.PreviewTick)
+        },
+        { _id, s, mut v => draw_studio(s, mut v) },
+        { mut s, move msg, mut cmds =>
+            let open_dir = msg == StudioMsg.OpenRecordingsFolder
+            on_studio(mut s, move msg, mut cmds)
+            if open_dir {
+                let p = std.bytes.of_str(".")
+                let _ = bc_ffi.BcNative.shell_open_folder(p.view_of(), p.len().to_u32())
+            }
+        },
+    ) {
+        if state.active_handle != 0 {
+            let info = bc_ffi.BcFrameInfo { width: 0, height: 0, byte_len: 0, seq: 0 }
+            let cap = preview_buf.len().to_u32()
+            let rc = bc_ffi.BcNative.session_copy_preview(
+                state.active_handle,
+                mut info,
+                mut preview_buf.items.slice_mut(0, cap.to_u64()),
+                cap,
+            )
+            if rc == 0 && info.seq != state.preview_seq && info.width > 0 && info.height > 0 && info.byte_len <= cap {
+                state.preview_seq = info.seq
+                state.preview_w = info.width
+                state.preview_h = info.height
+                state.preview_ready = true
+                let blen = info.byte_len.to_u64()
+                let pw = info.width.to_u64()
+                let ph = info.height.to_u64()
+                let _ = r.with_window(ui.app.MAIN) { mut w =>
+                    let _ = w.upload_external(
+                        ui.ExternalSlot { raw: PREVIEW_SLOT },
+                        preview_buf.view_of()[0..blen],
+                        pw,
+                        ph,
+                        ui.PixelOrder.Rgba8,
+                    )
+                }
+                r.invalidate(ui.app.MAIN)
+            }
+            let _ = bc_ffi.BcNative.session_audio_meters(state.active_handle, mut state.meters)
+        }
+    }
+    0
 }

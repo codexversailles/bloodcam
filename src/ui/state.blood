@@ -48,6 +48,8 @@ pub enum StudioMsg {
     MoveSourceUp,
     MoveSourceDown,
     SetTransition(bc_core.TransitionKind),
+    CycleTransition,
+    PreviewTick,
     ToggleMute(u32),
     AdjustGain(u32, i32),
     ToggleRnnoise(u32),
@@ -101,6 +103,11 @@ pub struct StudioState {
     pub dropped_frames: u64,
     pub stream_kbps: u32,
     pub active_handle: u64,
+    pub preview_ready: bool,
+    pub preview_seq: u64,
+    pub preview_w: u32,
+    pub preview_h: u32,
+    pub tick_count: u64,
 }
 
 pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count: u32) -> StudioState {
@@ -113,37 +120,12 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
 
     let disp_label = if displays.len() > 0 { displays[0].clone() } else { "Display 1 (1920x1080)".clone() }
     let main_scene = bc_core.Scene {
-        name: "Main Scene",
+        name: "Scene",
         items: [
             bc_core.SceneItem {
                 id: 1,
-                name: move disp_label,
+                name: "Display Capture · ${disp_label}",
                 kind: bc_core.LayerKind.DisplayCapture { display_ix: 0, cursor: true },
-                visible: true,
-                locked: false,
-            },
-            bc_core.SceneItem {
-                id: 2,
-                name: "Webcam Overlay",
-                kind: bc_core.LayerKind.Webcam { device_id: "default" },
-                visible: true,
-                locked: false,
-                transform: bc_core.Transform { x: 1480.0, y: 780.0, width: 400.0, height: 260.0 },
-            },
-        ],
-    }
-    let brb_scene = bc_core.Scene {
-        name: "Be Right Back",
-        items: [
-            bc_core.SceneItem {
-                id: 3,
-                name: "BRB Banner",
-                kind: bc_core.LayerKind.Text {
-                    content: "Starting Soon — BloodCam",
-                    font_family: "Segoe UI",
-                    font_size_px: 48,
-                    color_rgba: 0xF4F4F6FF,
-                },
                 visible: true,
                 locked: false,
             },
@@ -162,10 +144,10 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         config: move cfg,
         lang: bc_core.Language.En,
         profiles: move store,
-        scenes: [move main_scene, move brb_scene],
+        scenes: [move main_scene],
         active_scene: 0,
         selected_source: 0,
-        next_item_id: 4,
+        next_item_id: 2,
         transition: bc_core.TransitionKind.Fade,
         is_recording: false,
         is_paused: false,
@@ -191,6 +173,11 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         dropped_frames: 0,
         stream_kbps: 0,
         active_handle: 0,
+        preview_ready: false,
+        preview_seq: 0,
+        preview_w: 640,
+        preview_h: 360,
+        tick_count: 0,
     }
 }
 
@@ -441,6 +428,24 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         }
         StudioMsg.SetTransition(t) => {
             s.transition = t
+        }
+        StudioMsg.CycleTransition => {
+            s.transition = match s.transition {
+                bc_core.TransitionKind.Cut => bc_core.TransitionKind.Fade,
+                bc_core.TransitionKind.Fade => bc_core.TransitionKind.Slide,
+                bc_core.TransitionKind.Slide => bc_core.TransitionKind.Cut,
+            }
+        }
+        StudioMsg.PreviewTick => {
+            s.tick_count += 1
+            if s.tick_count % 20 == 0 {
+                if s.is_recording && !s.is_paused {
+                    s.rec_seconds += 1
+                }
+                if s.is_streaming {
+                    s.stream_seconds += 1
+                }
+            }
         }
         StudioMsg.ToggleMute(ch) => {
             if ch == 0 {
