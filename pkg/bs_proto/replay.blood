@@ -1,0 +1,90 @@
+namespace bs_proto;
+
+pub struct ReplayRing {
+    pub max_duration_ticks: u64,
+    pub samples: Vec<MediaSample>,
+}
+
+pub fn replay_new(seconds: u32) -> ReplayRing {
+    let clamped = if seconds == 0 { 3 } else if seconds > 300 { 300 } else { seconds }
+    ReplayRing {
+        max_duration_ticks: clamped.to_u64() * VIDEO_TIMESCALE.to_u64(),
+        samples: [],
+    }
+}
+
+pub fn replay_push(mut ring: ReplayRing, move sample: MediaSample) {
+    let is_video = sample.track_id == 1
+    let latest_dts = sample.dts
+    ring.samples.push(move sample)
+    if !is_video {
+        return
+    }
+    if latest_dts <= ring.max_duration_ticks {
+        return
+    }
+    let cutoff = latest_dts - ring.max_duration_ticks
+    let drop_to: u64 = 0
+    for i in 0..ring.samples.len() {
+        let s = ring.samples[i]
+        if s.track_id == 1 && s.keyframe && s.dts <= cutoff {
+            drop_to = i
+        }
+    }
+    if drop_to > 0 {
+        let kept: Vec<MediaSample> = []
+        for i in drop_to..ring.samples.len() {
+            kept.push(ring.samples[i].clone())
+        }
+        ring.samples = move kept
+    }
+}
+
+pub fn replay_export_mp4(ring: ReplayRing, move cfg: Mp4Config) -> Vec<u8> {
+    let start_ix: u64 = ring.samples.len()
+    let base_v_dts: u64 = 0
+    for i in 0..ring.samples.len() {
+        let s = ring.samples[i]
+        if s.track_id == 1 && s.keyframe {
+            start_ix = i
+            base_v_dts = s.dts
+            break
+        }
+    }
+    let mux = muxer_start(move cfg)
+    if start_ix >= ring.samples.len() {
+        return muxer_finish(mut mux)
+    }
+    let base_a_dts: Vec<Option<u64>> = [.None, .None, .None, .None]
+    for i in start_ix..ring.samples.len() {
+        let s = ring.samples[i]
+        if s.track_id == 1 {
+            let rel = if s.dts >= base_v_dts { s.dts - base_v_dts } else { 0 }
+            muxer_push(mut mux, MediaSample {
+                track_id: 1,
+                dts: rel,
+                duration: s.duration,
+                keyframe: s.keyframe,
+                data: s.data.clone(),
+            })
+        } else if s.track_id >= 2 && s.track_id <= 5 {
+            let slot = (s.track_id - 2).to_u64()
+            let base = match base_a_dts[slot] {
+                .Some(b) => b,
+                .None => {
+                    base_a_dts[slot] = .Some(s.dts)
+                    s.dts
+                },
+            }
+            let rel = if s.dts >= base { s.dts - base } else { 0 }
+            muxer_push(mut mux, MediaSample {
+                track_id: s.track_id,
+                dts: rel,
+                duration: s.duration,
+                keyframe: true,
+                data: s.data.clone(),
+            })
+        }
+    }
+    muxer_finish(mut mux)
+}

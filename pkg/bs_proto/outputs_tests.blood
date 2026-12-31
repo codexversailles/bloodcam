@@ -1,0 +1,31 @@
+namespace bs_proto;
+
+test "output router handles pause, keyframe-gated resume, and replay export under MemFs" {
+    provide { std.sys.MemFs } {
+        let r = router_new(Mp4Config { audio_tracks: 1 })
+        router_start_file(mut r, "out.mp4")
+        router_enable_replay(mut r, 3)
+
+        router_push_sample(mut r, MediaSample { track_id: 1, dts: 0, duration: 1500, keyframe: true, data: [1, 2, 3] })
+        router_push_sample(mut r, MediaSample { track_id: 1, dts: 1500, duration: 1500, keyframe: false, data: [4, 5, 6] })
+
+        router_set_paused(mut r, true, 3000, 0)
+        router_push_sample(mut r, MediaSample { track_id: 1, dts: 3000, duration: 1500, keyframe: false, data: [7, 8, 9] })
+        router_set_paused(mut r, false, 6000, 0)
+
+        router_push_sample(mut r, MediaSample { track_id: 1, dts: 6000, duration: 1500, keyframe: false, data: [10, 11] })
+        router_push_sample(mut r, MediaSample { track_id: 1, dts: 7500, duration: 1500, keyframe: true, data: [12, 13, 14] })
+
+        assert r.video_frames_written == 3
+        assert router_save_replay_file(r, "out-replay.mp4")?
+
+        let written = router_finish_file(mut r)?
+        assert written.is_some()
+        assert std.sys.Fs.exists("out.mp4")?
+        assert std.sys.Fs.exists("out-replay.mp4")?
+
+        let main_bytes = std.sys.Fs.read("out.mp4")?
+        let tracks = inspect_mp4_tracks(main_bytes.view_of())
+        assert tracks.len() == 2
+    }
+}

@@ -1,0 +1,140 @@
+namespace bs_proto;
+
+pub struct OutputRouter {
+    pub has_file: bool,
+    pub file_path: str,
+    pub muxer: FragmentedMuxer,
+    pub has_replay: bool,
+    pub replay: ReplayRing,
+    pub replay_cfg: Mp4Config,
+    pub paused: bool,
+    pub waiting_keyframe: bool,
+    pub pause_start_v_dts: u64,
+    pub paused_v_ticks: u64,
+    pub pause_start_a_dts: u64,
+    pub paused_a_ticks: u64,
+    pub video_frames_written: u64,
+    pub audio_frames_written: u64,
+    pub fragment_interval_frames: u64,
+}
+
+pub fn router_new(move cfg: Mp4Config) -> OutputRouter {
+    let init_cfg = cfg.clone()
+    OutputRouter {
+        has_file: false,
+        file_path: "",
+        muxer: muxer_start(move init_cfg),
+        has_replay: false,
+        replay: replay_new(3),
+        replay_cfg: move cfg,
+        paused: false,
+        waiting_keyframe: false,
+        pause_start_v_dts: 0,
+        paused_v_ticks: 0,
+        pause_start_a_dts: 0,
+        paused_a_ticks: 0,
+        video_frames_written: 0,
+        audio_frames_written: 0,
+        fragment_interval_frames: 60,
+    }
+}
+
+pub fn router_start_file(mut r: OutputRouter, move path: str) {
+    let cfg = r.replay_cfg.clone()
+    r.has_file = true
+    r.file_path = move path
+    r.muxer = muxer_start(move cfg)
+    r.paused = false
+    r.waiting_keyframe = false
+    r.paused_v_ticks = 0
+    r.paused_a_ticks = 0
+    r.video_frames_written = 0
+    r.audio_frames_written = 0
+}
+
+pub fn router_enable_replay(mut r: OutputRouter, seconds: u32) {
+    r.has_replay = true
+    r.replay = replay_new(seconds)
+}
+
+pub fn router_set_paused(mut r: OutputRouter, paused: bool, now_v_dts: u64, now_a_dts: u64) {
+    if r.paused == paused {
+        return
+    }
+    if paused {
+        r.paused = true
+        r.pause_start_v_dts = now_v_dts
+        r.pause_start_a_dts = now_a_dts
+    } else {
+        r.paused = false
+        if now_v_dts > r.pause_start_v_dts {
+            r.paused_v_ticks += now_v_dts - r.pause_start_v_dts
+        }
+        if now_a_dts > r.pause_start_a_dts {
+            r.paused_a_ticks += now_a_dts - r.pause_start_a_dts
+        }
+        r.waiting_keyframe = true
+    }
+}
+
+pub fn router_push_sample(mut r: OutputRouter, move sample: MediaSample) {
+    if r.has_replay {
+        replay_push(mut r.replay, sample.clone())
+    }
+
+    if !r.has_file || r.paused {
+        return
+    }
+    if r.waiting_keyframe {
+        if sample.track_id == 1 && sample.keyframe {
+            r.waiting_keyframe = false
+        } else {
+            return
+        }
+    }
+
+    if sample.track_id == 1 {
+        let adj_dts = if sample.dts >= r.paused_v_ticks { sample.dts - r.paused_v_ticks } else { 0 }
+        muxer_push(mut r.muxer, MediaSample {
+            track_id: 1,
+            dts: adj_dts,
+            duration: sample.duration,
+            keyframe: sample.keyframe,
+            data: move sample.data,
+        })
+        r.video_frames_written += 1
+        if r.video_frames_written % r.fragment_interval_frames == 0 {
+            let _ = muxer_flush_fragment(mut r.muxer)
+        }
+    } else {
+        let adj_dts = if sample.dts >= r.paused_a_ticks { sample.dts - r.paused_a_ticks } else { 0 }
+        muxer_push(mut r.muxer, MediaSample {
+            track_id: sample.track_id,
+            dts: adj_dts,
+            duration: sample.duration,
+            keyframe: true,
+            data: move sample.data,
+        })
+        r.audio_frames_written += 1
+    }
+}
+
+pub fn router_save_replay_file(r: OutputRouter, path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !r.has_replay {
+        return false
+    }
+    let bytes = replay_export_mp4(r.replay, r.replay_cfg.clone())
+    write_mp4_file(path, bytes.view_of())?
+    true
+}
+
+pub fn router_finish_file(mut r: OutputRouter) -> Option<u64> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !r.has_file {
+        return .None
+    }
+    let bytes = muxer_finish(mut r.muxer)
+    let len = bytes.len()
+    write_mp4_file(r.file_path, bytes.view_of())?
+    r.has_file = false
+    .Some(len)
+}
