@@ -146,6 +146,10 @@ blood build bloodshot.main -o dist/bloodshot.exe
 - [x] **Phase 1.3 (`hotkeys.blood`, `qr.blood`, `i18n.blood`):** Implemented dual-combo hotkey validation + push-to-talk refcount reducer, pure GF(256)/Reed-Solomon QR Version 1–4 matrix encoder, and 12-language localization tables (`en`, `es`, `de`, `fr`, `id`, `it`, `ja`, `pl`, `pt_br`, `ru`, `zh_hans`, `zh_hant`) with placeholder parity tests.
 - [x] **Verification:** `blood check` (`ok: check`) and `blood test pkg/bs_core` (**17/17 passed**, 0 failed, `caps: []` zero-capability verified).
 
+### Phase 2 — `pkg/bs_proto` (Containers, Replay & Image Overlays) — Complete
+- [x] **Phase 2.1 (`mp4.blood`):** Implemented fragmented ISO-BMFF MP4 muxer (`ftyp`/`moov`/`mvex` + `moof`/`mdat`) supporting H.264 (`avcC`), HEVC (`hvcC`), AV1 (`av1C`), and `1..=4` AAC audio tracks (`mp4a` + `esds`), track inspector (`inspect_mp4_tracks`), and crash-cut tail repair (`repair_mp4_bytes` / `repair_mp4_file`).
+- [x] **Phase 2.2 (`replay.blood`, `outputs.blood`, `overlay.blood`):** Implemented keyframe-aligned circular replay buffer (`ReplayRing`), pause/resume timestamp-shifting + keyframe-gated `OutputRouter`, and pure Blood PNG/JPEG/WebP/BMP overlay decoding + PNG screenshot encoding via Blood's first-party `image` package.
+- [x] **Verification:** `blood check` (`ok: check`) and `blood test pkg/bs_proto` (**5/5 passed**, including `std.sys.MemFs` crash-cut recovery, `std.Tape` arbitrary byte-truncation property tests, pause/replay router, and PNG round-trip).
+
 ### Upcoming Phases
-- [ ] **Phase 2:** Implement `pkg/bs_proto/{mp4,replay,outputs,overlay}.blood` (fragmented ISO-BMFF muxer, 1–4 AAC tracks, crash-cut repair, replay ring, `pkg/image` overlays) under `std.sys.MemFs` + `std.Tape` truncation tests.
 - [ ] **Phase 3:** Implement `native/src/{os,capture,compositor,mf,audio}.rs`, `pkg/bs_ffi/native.blood`, and `src/main.blood --selftest` hardware recording CLI.
