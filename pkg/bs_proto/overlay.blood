@@ -1,0 +1,35 @@
+namespace bs_proto;
+
+pub struct RgbaBitmap {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>,
+}
+
+pub fn encode_screenshot_png(width: u32, height: u32, rgba: [u8]) -> Vec<u8> fails { image.Error } {
+    let img = image.Image {
+        w: width,
+        h: height,
+        pixels: rgba.to_vec(),
+    }
+    image.png_encode(img)?
+}
+
+pub fn write_screenshot_png(path: str, width: u32, height: u32, rgba: [u8]) needs { std.sys.Fs } fails { image.Error, std.sys.IoError } {
+    let png_bytes = encode_screenshot_png(width, height, rgba)?
+    std.sys.Fs.write(path, png_bytes)?
+}
+
+pub fn decode_overlay_rgba(bytes: [u8]) -> RgbaBitmap fails { image.Error } {
+    let img = image.decode(bytes, image.Caps.default())?
+    RgbaBitmap {
+        width: img.w,
+        height: img.h,
+        pixels: move img.pixels,
+    }
+}
+
+pub fn load_overlay_rgba(path: str) -> RgbaBitmap needs { std.sys.Fs } fails { image.Error, std.sys.IoError } {
+    let raw = std.sys.Fs.read(path)?
+    decode_overlay_rgba(raw.view_of())?
+}

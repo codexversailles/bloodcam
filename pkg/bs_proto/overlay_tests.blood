@@ -1,0 +1,15 @@
+namespace bs_proto;
+
+test "screenshot PNG round-trips through overlay decoder under MemFs" {
+    provide { std.sys.MemFs } {
+        let pixels: Vec<u8> = [
+            255, 0, 0, 255,   0, 255, 0, 255,
+            0, 0, 255, 255,   255, 255, 255, 255,
+        ]
+        write_screenshot_png("shot.png", 2, 2, pixels.view_of())?
+        let loaded = load_overlay_rgba("shot.png")?
+        assert loaded.width == 2
+        assert loaded.height == 2
+        assert loaded.pixels == pixels
+    }
+}
