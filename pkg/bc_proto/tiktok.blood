@@ -1,0 +1,229 @@
+namespace bc_proto;
+
+@derive(Copy, Eq, std.Json)
+pub enum TikTokAuthState {
+    SignedOut,
+    AwaitingBrowserLogin,
+    SignedIn,
+    Live,
+}
+
+@derive(Eq, std.Json)
+pub struct TikTokCookie {
+    pub name: str = "",
+    pub value: str = "",
+    pub domain: str = "",
+}
+
+@derive(Eq, std.Json)
+pub struct TikTokSavedAuth {
+    pub user_handle: str = "",
+    pub cookies_dpapi_b64: str = "",
+    pub saved_at_unix: u64 = 0,
+}
+
+@derive(Eq, std.Json)
+pub struct TikTokCategory {
+    pub id: str = "",
+    pub name: str = "",
+    pub game_tag_id: str = "",
+}
+
+@derive(Eq, std.Json)
+pub struct TikTokRoom {
+    pub room_id: str = "",
+    pub title: str = "",
+    pub rtmp_url: str = "",
+    pub stream_key: str = "",
+    pub share_url: str = "",
+}
+
+@derive(Eq, std.Json)
+pub struct TikTokCdpCookieEnvelope {
+    pub cookies: Vec<TikTokCookie> = [],
+}
+
+@derive(Eq, std.Json)
+pub struct TikTokRoomCreatePayload {
+    pub title: str = "",
+    pub category_id: str = "",
+    pub game_tag_id: str = "",
+    pub country_code: str = "US",
+}
+
+@derive(Eq, std.Json)
+pub struct TikTokRoomCreateResponse {
+    pub status_code: i32 = 0,
+    pub room_id: str = "",
+    pub rtmp_push_url: str = "",
+    pub stream_key: str = "",
+    pub share_url: str = "",
+}
+
+@derive(Eq, std.Json)
+pub struct TikTokCategoryListResponse {
+    pub categories: Vec<TikTokCategory> = [],
+}
+
+pub struct TikTokSession {
+    pub state: TikTokAuthState,
+    pub user_handle: str,
+    pub cookie_header: str,
+    pub active_room: Option<TikTokRoom>,
+    pub categories: Vec<TikTokCategory>,
+}
+
+pub fn tiktok_session_new() -> TikTokSession {
+    TikTokSession {
+        state: TikTokAuthState.SignedOut,
+        user_handle: "",
+        cookie_header: "",
+        active_room: .None,
+        categories: [],
+    }
+}
+
+pub fn build_cdp_get_cookies_cmd(id: u32) -> str {
+    "{\"id\":${id},\"method\":\"Network.getAllCookies\"}"
+}
+
+pub fn build_edge_cdp_args(profile_dir: str, debug_port: u16) -> Vec<str> {
+    [
+        "--remote-debugging-port=${debug_port}",
+        "--user-data-dir=${profile_dir}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "https://www.tiktok.com/login",
+    ]
+}
+
+pub fn extract_tiktok_cookie_header(cookies: [TikTokCookie]) -> str {
+    let out = ""
+    let count: u64 = 0
+    for i in 0..cookies.len() {
+        let c = cookies[i]
+        if c.domain.contains("tiktok.com") && c.name.len() > 0 && c.value.len() > 0 {
+            if count > 0 {
+                out = "${out}; ${c.name}=${c.value}"
+            } else {
+                out = "${c.name}=${c.value}"
+            }
+            count += 1
+        }
+    }
+    out
+}
+
+pub fn has_required_tiktok_cookies(cookies: [TikTokCookie]) -> bool {
+    let has_session = false
+    for i in 0..cookies.len() {
+        let c = cookies[i]
+        if c.domain.contains("tiktok.com") && (c.name == "sessionid" || c.name == "sessionid_ss") && c.value.len() > 0 {
+            has_session = true
+        }
+    }
+    has_session
+}
+
+pub fn parse_cdp_cookies_json(json_str: str) -> Option<Vec<TikTokCookie>> {
+    let parsed: Option<TikTokCdpCookieEnvelope> = try std.json.decode<TikTokCdpCookieEnvelope>(json_str)
+    match parsed {
+        .Some(env) => .Some(move env.cookies),
+        .None => .None,
+    }
+}
+
+pub fn tiktok_apply_cookies(mut s: TikTokSession, cookies: [TikTokCookie], handle: str) -> bool {
+    if !has_required_tiktok_cookies(cookies) {
+        return false
+    }
+    s.cookie_header = extract_tiktok_cookie_header(cookies)
+    s.user_handle = handle.clone()
+    s.state = TikTokAuthState.SignedIn
+    true
+}
+
+pub fn build_room_create_json(title: str, category_id: str, game_tag_id: str, country_code: str) -> str {
+    let payload = TikTokRoomCreatePayload {
+        title: title.clone(),
+        category_id: category_id.clone(),
+        game_tag_id: game_tag_id.clone(),
+        country_code: country_code.clone(),
+    }
+    std.json.encode(payload)
+}
+
+pub fn parse_room_create_json(json_str: str, title: str) -> Option<TikTokRoom> {
+    let parsed: Option<TikTokRoomCreateResponse> = try std.json.decode<TikTokRoomCreateResponse>(json_str)
+    match parsed {
+        .Some(resp) => {
+            if resp.status_code != 0 || resp.room_id.len() == 0 || resp.rtmp_push_url.len() == 0 {
+                return .None
+            }
+            .Some(TikTokRoom {
+                room_id: resp.room_id,
+                title: title.clone(),
+                rtmp_url: resp.rtmp_push_url,
+                stream_key: resp.stream_key,
+                share_url: resp.share_url,
+            })
+        }
+        .None => .None,
+    }
+}
+
+pub fn build_room_finish_json(room_id: str) -> str {
+    "{\"room_id\":\"${room_id}\"}"
+}
+
+pub fn parse_categories_json(json_str: str) -> Vec<TikTokCategory> {
+    let parsed: Option<TikTokCategoryListResponse> = try std.json.decode<TikTokCategoryListResponse>(json_str)
+    match parsed {
+        .Some(resp) => move resp.categories,
+        .None => [],
+    }
+}
+
+fn ascii_lower(s: str) -> str {
+    let out: Vec<u8> = []
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch >= 65 && ch <= 90 {
+            out.push(ch + 32)
+        } else {
+            out.push(ch)
+        }
+    }
+    let dec: Option<str> = try std.text.from_utf8(out)
+    match dec {
+        .Some(v) => v,
+        .None => s.clone(),
+    }
+}
+
+pub fn filter_categories(categories: [TikTokCategory], query: str) -> Vec<TikTokCategory> {
+    if query.len() == 0 {
+        let all: Vec<TikTokCategory> = []
+        for i in 0..categories.len() {
+            all.push(TikTokCategory {
+                id: categories[i].id.clone(),
+                name: categories[i].name.clone(),
+                game_tag_id: categories[i].game_tag_id.clone(),
+            })
+        }
+        return all
+    }
+    let q = ascii_lower(query)
+    let out: Vec<TikTokCategory> = []
+    for i in 0..categories.len() {
+        let name_lo = ascii_lower(categories[i].name)
+        if name_lo.contains(q) {
+            out.push(TikTokCategory {
+                id: categories[i].id.clone(),
+                name: categories[i].name.clone(),
+                game_tag_id: categories[i].game_tag_id.clone(),
+            })
+        }
+    }
+    out
+}

@@ -1,0 +1,43 @@
+namespace bc_proto;
+
+test "tiktok cdp cookies parse filter and require sessionid" {
+    let cmd = build_cdp_get_cookies_cmd(7)
+    assert cmd.contains("Network.getAllCookies")
+
+    let raw = "{\"cookies\":[{\"name\":\"sessionid\",\"value\":\"abc123\",\"domain\":\".tiktok.com\"},{\"name\":\"tt_csrf_token\",\"value\":\"tok\",\"domain\":\".tiktok.com\"},{\"name\":\"other\",\"value\":\"skip\",\"domain\":\".example.com\"}]}"
+    let parsed = parse_cdp_cookies_json(raw)
+    match parsed {
+        .Some(cookies) => {
+            assert has_required_tiktok_cookies(cookies.view_of())
+            let hdr = extract_tiktok_cookie_header(cookies.view_of())
+            assert hdr == "sessionid=abc123; tt_csrf_token=tok"
+            let s = tiktok_session_new()
+            assert tiktok_apply_cookies(mut s, cookies.view_of(), "@bloodcam_dev")
+            assert s.state == TikTokAuthState.SignedIn
+        }
+        .None => assert false,
+    }
+}
+
+test "tiktok room lifecycle and category search" {
+    let req = build_room_create_json("Nightly Speedrun", "gaming", "gt_42", "US")
+    assert req.contains("Nightly Speedrun")
+
+    let resp = "{\"status_code\":0,\"room_id\":\"74910022\",\"rtmp_push_url\":\"rtmps://push-rtmp.tiktokcdn.com/game\",\"stream_key\":\"stream-74910022\",\"share_url\":\"https://www.tiktok.com/@dev/live\"}"
+    match parse_room_create_json(resp, "Nightly Speedrun") {
+        .Some(room) => {
+            assert room.room_id == "74910022"
+            assert room.stream_key == "stream-74910022"
+            let ep = parse_rtmp_url(room.rtmp_url, room.stream_key)
+            assert ep != .None
+        }
+        .None => assert false,
+    }
+
+    let cats_json = "{\"categories\":[{\"id\":\"1\",\"name\":\"Just Chatting\",\"game_tag_id\":\"\"},{\"id\":\"2\",\"name\":\"Valorant\",\"game_tag_id\":\"g_val\"},{\"id\":\"3\",\"name\":\"Counter-Strike 2\",\"game_tag_id\":\"g_cs2\"}]}"
+    let cats = parse_categories_json(cats_json)
+    assert cats.len() == 3
+    let matches = filter_categories(cats.view_of(), "val")
+    assert matches.len() == 1
+    assert matches[0].name == "Valorant"
+}
