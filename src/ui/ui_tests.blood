@@ -1,0 +1,67 @@
+namespace bloodcam.ui;
+
+test "studio state reducer handles recording streaming scenes sources mixer and tiktok" {
+    let s = studio_state_new(true, ["Display 1 (1920x1080, Primary)"], 5)
+    assert !s.is_recording
+    assert !s.is_streaming
+    assert s.scenes.len() == 2
+
+    studio_reduce(mut s, StudioMsg.ToggleRecord)
+    assert s.is_recording
+    studio_reduce(mut s, StudioMsg.TogglePause)
+    assert s.is_paused
+    studio_reduce(mut s, StudioMsg.ToggleRecord)
+    assert !s.is_recording
+    assert !s.is_paused
+
+    studio_reduce(mut s, StudioMsg.ToggleStream)
+    assert s.is_streaming
+    assert s.stream_kbps == s.config.stream.bitrate_kbps
+    studio_reduce(mut s, StudioMsg.ToggleStream)
+    assert !s.is_streaming
+
+    studio_reduce(mut s, StudioMsg.AddScene)
+    assert s.scenes.len() == 3
+    studio_reduce(mut s, StudioMsg.AddSource(SourceAddKind.Window))
+    assert s.scenes[s.active_scene].items.len() == 1
+    studio_reduce(mut s, StudioMsg.ToggleMute(1))
+    assert s.config.mic_audio.muted
+    studio_reduce(mut s, StudioMsg.ToggleRnnoise(1))
+    assert s.config.mic_audio.filters.rnnoise
+
+    studio_reduce(mut s, StudioMsg.TikTokToggleAuth)
+    assert s.tiktok.state == bc_proto.TikTokAuthState.SignedIn
+    studio_reduce(mut s, StudioMsg.TikTokToggleRoom)
+    assert s.tiktok.state == bc_proto.TikTokAuthState.Live
+}
+
+test "headless studio ui renders all 12 languages at 900x620 and all modals cleanly" {
+    let s = studio_state_new(true, ["Display 1 (1920x1080, Primary)"], 3)
+    let langs = bc_core.all_languages()
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<StudioMsg>(256, 900.0, 620.0)
+
+    for i in 0..langs.len() {
+        s.lang = langs[i]
+        s.config.language = bc_core.language_code(langs[i])
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_studio)
+    }
+
+    let modals: [StudioModal; 10] = [
+        StudioModal.Settings(SettingsTab.General),
+        StudioModal.Settings(SettingsTab.Output),
+        StudioModal.Settings(SettingsTab.Video),
+        StudioModal.Settings(SettingsTab.Audio),
+        StudioModal.Settings(SettingsTab.Stream),
+        StudioModal.Settings(SettingsTab.Hotkeys),
+        StudioModal.AudioFilters(1),
+        StudioModal.Stats,
+        StudioModal.Profiles,
+        StudioModal.TikTok,
+    ]
+    for j in 0..modals.len() {
+        s.modal = modals[j]
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_studio)
+    }
+    assert w.slab.v.decl.len() > 0
+}

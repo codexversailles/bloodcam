@@ -294,7 +294,7 @@ fn run_selftest(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Cl
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, bc_ffi.BcNative } {
+    provide { std.sys.Host, bc_ffi.BcNative, ui.WindowHost } {
         let abi = bc_ffi.BcNative.abi_version()
         if abi != bc_ffi.ABI_VERSION {
             std.sys.Stdio.eprintln("bc_native ABI mismatch: expected ${bc_ffi.ABI_VERSION}, got ${abi}")
@@ -325,12 +325,42 @@ pub fn main() -> u8 {
             std.sys.Stdio.eprintln("bc_probe_capabilities failed: ${cap_rc}")
             return 3
         }
-        let displays = bc_ffi.BcNative.source_display_count()
-        try {
-            std.sys.Stdio.write_out("${APP_NAME} ${APP_VERSION} (native ABI v${ver.abi}, engine ${ver.major}.${ver.minor}.${ver.patch}, d3d11=${caps.has_d3d11}, displays=${displays})\n")?
-        } catch {
-            std.sys.IoError { .. } => return 4,
+        let displays_count = bc_ffi.BcNative.source_display_count()
+        let windows_count = bc_ffi.BcNative.source_window_count()
+        if args.len() > 0 && (args[0] == "--version" || args[0] == "--info") {
+            try {
+                std.sys.Stdio.write_out("${APP_NAME} ${APP_VERSION} (native ABI v${ver.abi}, engine ${ver.major}.${ver.minor}.${ver.patch}, d3d11=${caps.has_d3d11}, displays=${displays_count})\n")?
+            } catch {
+                std.sys.IoError { .. } => return 4,
+            }
+            return 0
         }
-        0
+
+        let displays: Vec<str> = []
+        let label_buf: Vec<u8> = []
+        for _ in 0..256 {
+            label_buf.push(0)
+        }
+        for i in 0..displays_count.to_u64() {
+            let cap = label_buf.len().to_u32()
+            let n = bc_ffi.BcNative.source_display_label(i.to_u32(), mut label_buf.items.slice_mut(0, cap.to_u64()), cap)
+            if n > 0 {
+                let slice: Vec<u8> = []
+                for j in 0..n.to_u64() {
+                    slice.push(label_buf[j])
+                }
+                let dec: Option<str> = try std.text.from_utf8(slice)
+                match dec {
+                    .Some(s) => displays.push(s),
+                    .None => displays.push("Display ${i + 1}"),
+                }
+            }
+        }
+
+        let mutex_name = std.bytes.of_str("Global\\BloodCamStudioSingleInstance")
+        let _ = bc_ffi.BcNative.shell_single_instance(mutex_name.view_of(), mutex_name.len().to_u32())
+        let ui_rc = bloodcam.ui.run_studio_ui(caps.has_d3d11, move displays, windows_count)
+        bc_ffi.BcNative.shell_release_instance()
+        ui_rc
     }
 }
