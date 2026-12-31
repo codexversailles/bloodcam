@@ -197,11 +197,11 @@ pub extern "C" fn bc_probe_capabilities(out: *mut BcCapabilities) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bc_last_error_utf8(out_ptr: *mut u8, out_cap: u32) -> u32 {
+pub extern "C" fn bc_last_error_utf8(out_ptr: *mut u8, out_cap: usize) -> u32 {
     if out_ptr.is_null() || out_cap == 0 {
         return 0;
     }
-    let slice = unsafe { std::slice::from_raw_parts_mut(out_ptr, out_cap as usize) };
+    let slice = unsafe { std::slice::from_raw_parts_mut(out_ptr, out_cap) };
     os::copy_last_error(slice) as u32
 }
 
@@ -216,7 +216,7 @@ pub extern "C" fn bc_source_window_count() -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bc_source_display_label(index: u32, out_ptr: *mut u8, out_cap: u32) -> u32 {
+pub extern "C" fn bc_source_display_label(index: u32, out_ptr: *mut u8, out_cap: usize) -> u32 {
     if out_ptr.is_null() || out_cap == 0 {
         return 0;
     }
@@ -232,7 +232,7 @@ pub extern "C" fn bc_source_display_label(index: u32, out_ptr: *mut u8, out_cap:
         if d.primary { ", Primary" } else { "" }
     );
     let bytes = text.as_bytes();
-    let n = bytes.len().min(out_cap as usize);
+    let n = bytes.len().min(out_cap);
     unsafe {
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), out_ptr, n);
     }
@@ -240,7 +240,7 @@ pub extern "C" fn bc_source_display_label(index: u32, out_ptr: *mut u8, out_cap:
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bc_source_window_title(index: u32, out_ptr: *mut u8, out_cap: u32) -> u32 {
+pub extern "C" fn bc_source_window_title(index: u32, out_ptr: *mut u8, out_cap: usize) -> u32 {
     if out_ptr.is_null() || out_cap == 0 {
         return 0;
     }
@@ -250,7 +250,7 @@ pub extern "C" fn bc_source_window_title(index: u32, out_ptr: *mut u8, out_cap: 
     };
     let text = format!("{} ({}x{}, 0x{:X})", w.title, w.width, w.height, w.hwnd);
     let bytes = text.as_bytes();
-    let n = bytes.len().min(out_cap as usize);
+    let n = bytes.len().min(out_cap);
     unsafe {
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), out_ptr, n);
     }
@@ -271,7 +271,7 @@ pub extern "C" fn bc_audio_device_count(capture: bool) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bc_audio_device_name(capture: bool, index: u32, out_ptr: *mut u8, out_cap: u32) -> u32 {
+pub extern "C" fn bc_audio_device_name(capture: bool, index: u32, out_ptr: *mut u8, out_cap: usize) -> u32 {
     if out_ptr.is_null() || out_cap == 0 {
         return 0;
     }
@@ -280,7 +280,7 @@ pub extern "C" fn bc_audio_device_name(capture: bool, index: u32, out_ptr: *mut 
         return 0;
     };
     let bytes = dev.name.as_bytes();
-    let n = bytes.len().min(out_cap as usize);
+    let n = bytes.len().min(out_cap);
     unsafe {
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), out_ptr, n);
     }
@@ -775,7 +775,7 @@ pub extern "C" fn bc_session_destroy(handle: u64) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bc_session_copy_video_config(handle: u64, out_ptr: *mut u8, out_cap: u32) -> i32 {
+pub extern "C" fn bc_session_copy_video_config(handle: u64, out_ptr: *mut u8, out_cap: usize) -> i32 {
     if out_ptr.is_null() {
         return BC_ERR_NULL;
     }
@@ -784,7 +784,7 @@ pub extern "C" fn bc_session_copy_video_config(handle: u64, out_ptr: *mut u8, ou
         return BC_ERR_BAD_HANDLE;
     };
     let vc = sess.shared.video_config.lock();
-    let n = vc.len().min(out_cap as usize);
+    let n = vc.len().min(out_cap);
     unsafe {
         std::ptr::copy_nonoverlapping(vc.as_ptr(), out_ptr, n);
     }
@@ -796,7 +796,7 @@ pub extern "C" fn bc_session_pop_packet(
     handle: u64,
     out_hdr: *mut BcPacketHeader,
     out_ptr: *mut u8,
-    out_cap: u32,
+    out_cap: usize,
 ) -> i32 {
     if out_hdr.is_null() || out_ptr.is_null() {
         return BC_ERR_NULL;
@@ -809,7 +809,7 @@ pub extern "C" fn bc_session_pop_packet(
     let Some(pkt) = q.pop_front() else {
         return BC_ERR_EMPTY;
     };
-    let n = pkt.data.len().min(out_cap as usize);
+    let n = pkt.data.len().min(out_cap);
     unsafe {
         *out_hdr = BcPacketHeader {
             payload_len: n as u32,
@@ -825,7 +825,7 @@ pub extern "C" fn bc_session_copy_snapshot(
     handle: u64,
     out_info: *mut BcFrameInfo,
     out_ptr: *mut u8,
-    out_cap: u32,
+    out_cap: usize,
 ) -> i32 {
     if out_info.is_null() || out_ptr.is_null() {
         return BC_ERR_NULL;
@@ -838,7 +838,7 @@ pub extern "C" fn bc_session_copy_snapshot(
     if snap.2 == 0 || snap.3.is_empty() {
         return BC_ERR_EMPTY;
     }
-    let n = snap.3.len().min(out_cap as usize);
+    let n = snap.3.len().min(out_cap);
     unsafe {
         *out_info = BcFrameInfo {
             width: snap.0,
@@ -856,7 +856,7 @@ pub extern "C" fn bc_session_copy_preview(
     handle: u64,
     out_info: *mut BcFrameInfo,
     out_ptr: *mut u8,
-    out_cap: u32,
+    out_cap: usize,
 ) -> i32 {
     if out_info.is_null() || out_ptr.is_null() {
         return BC_ERR_NULL;
@@ -869,7 +869,7 @@ pub extern "C" fn bc_session_copy_preview(
     if prev.2 == 0 || prev.3.is_empty() {
         return BC_ERR_EMPTY;
     }
-    let n = prev.3.len().min(out_cap as usize);
+    let n = prev.3.len().min(out_cap);
     unsafe {
         *out_info = BcFrameInfo {
             width: prev.0,
@@ -885,17 +885,17 @@ pub extern "C" fn bc_session_copy_preview(
 #[unsafe(no_mangle)]
 pub extern "C" fn bc_dpapi_protect(
     in_ptr: *const u8,
-    in_len: u32,
+    in_len: usize,
     out_ptr: *mut u8,
-    out_cap: u32,
+    out_cap: usize,
 ) -> i32 {
     if in_ptr.is_null() || out_ptr.is_null() {
         return BC_ERR_NULL;
     }
-    let plain = unsafe { std::slice::from_raw_parts(in_ptr, in_len as usize) };
+    let plain = unsafe { std::slice::from_raw_parts(in_ptr, in_len) };
     match os::dpapi_protect(plain) {
         Ok(cipher) => {
-            if cipher.len() > out_cap as usize {
+            if cipher.len() > out_cap {
                 return BC_ERR_FAILED;
             }
             unsafe {
@@ -913,17 +913,17 @@ pub extern "C" fn bc_dpapi_protect(
 #[unsafe(no_mangle)]
 pub extern "C" fn bc_dpapi_unprotect(
     in_ptr: *const u8,
-    in_len: u32,
+    in_len: usize,
     out_ptr: *mut u8,
-    out_cap: u32,
+    out_cap: usize,
 ) -> i32 {
     if in_ptr.is_null() || out_ptr.is_null() {
         return BC_ERR_NULL;
     }
-    let cipher = unsafe { std::slice::from_raw_parts(in_ptr, in_len as usize) };
+    let cipher = unsafe { std::slice::from_raw_parts(in_ptr, in_len) };
     match os::dpapi_unprotect(cipher) {
         Ok(plain) => {
-            if plain.len() > out_cap as usize {
+            if plain.len() > out_cap {
                 return BC_ERR_FAILED;
             }
             unsafe {
@@ -939,11 +939,11 @@ pub extern "C" fn bc_dpapi_unprotect(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bc_shell_single_instance(name_ptr: *const u8, name_len: u32) -> bool {
+pub extern "C" fn bc_shell_single_instance(name_ptr: *const u8, name_len: usize) -> bool {
     if name_ptr.is_null() || name_len == 0 {
         return false;
     }
-    let bytes = unsafe { std::slice::from_raw_parts(name_ptr, name_len as usize) };
+    let bytes = unsafe { std::slice::from_raw_parts(name_ptr, name_len) };
     let Ok(name) = std::str::from_utf8(bytes) else {
         return false;
     };
@@ -956,11 +956,11 @@ pub extern "C" fn bc_shell_release_instance() {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bc_shell_open_folder(path_ptr: *const u8, path_len: u32) -> bool {
+pub extern "C" fn bc_shell_open_folder(path_ptr: *const u8, path_len: usize) -> bool {
     if path_ptr.is_null() || path_len == 0 {
         return false;
     }
-    let bytes = unsafe { std::slice::from_raw_parts(path_ptr, path_len as usize) };
+    let bytes = unsafe { std::slice::from_raw_parts(path_ptr, path_len) };
     let Ok(path) = std::str::from_utf8(bytes) else {
         return false;
     };
@@ -983,11 +983,11 @@ pub extern "C" fn bc_query_telemetry(out: *mut BcTelemetry) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bc_tls_connect(host_ptr: *const u8, host_len: u32, port: u16, out_handle: *mut u64) -> i32 {
+pub extern "C" fn bc_tls_connect(host_ptr: *const u8, host_len: usize, port: u16, out_handle: *mut u64) -> i32 {
     if host_ptr.is_null() || out_handle.is_null() || host_len == 0 {
         return BC_ERR_NULL;
     }
-    let bytes = unsafe { std::slice::from_raw_parts(host_ptr, host_len as usize) };
+    let bytes = unsafe { std::slice::from_raw_parts(host_ptr, host_len) };
     let Ok(host) = std::str::from_utf8(bytes) else {
         return BC_ERR_FAILED;
     };
@@ -1006,11 +1006,11 @@ pub extern "C" fn bc_tls_connect(host_ptr: *const u8, host_len: u32, port: u16, 
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bc_tls_write(handle: u64, ptr: *const u8, len: u32) -> i32 {
+pub extern "C" fn bc_tls_write(handle: u64, ptr: *const u8, len: usize) -> i32 {
     if ptr.is_null() {
         return BC_ERR_NULL;
     }
-    let data = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
+    let data = unsafe { std::slice::from_raw_parts(ptr, len) };
     match os::tls_write(handle, data) {
         Ok(n) => n as i32,
         Err(e) => {
@@ -1021,11 +1021,11 @@ pub extern "C" fn bc_tls_write(handle: u64, ptr: *const u8, len: u32) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bc_tls_read(handle: u64, ptr: *mut u8, cap: u32) -> i32 {
+pub extern "C" fn bc_tls_read(handle: u64, ptr: *mut u8, cap: usize) -> i32 {
     if ptr.is_null() {
         return BC_ERR_NULL;
     }
-    let out = unsafe { std::slice::from_raw_parts_mut(ptr, cap as usize) };
+    let out = unsafe { std::slice::from_raw_parts_mut(ptr, cap) };
     match os::tls_read(handle, out) {
         Ok(n) => n as i32,
         Err(e) => {
@@ -1043,9 +1043,9 @@ pub extern "C" fn bc_tls_close(handle: u64) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn bc_rtmp_start(
     url_ptr: *const u8,
-    url_len: u32,
+    url_len: usize,
     key_ptr: *const u8,
-    key_len: u32,
+    key_len: usize,
     codec: u32,
     width: u32,
     height: u32,
@@ -1056,14 +1056,14 @@ pub extern "C" fn bc_rtmp_start(
     if url_ptr.is_null() || out_handle.is_null() || url_len == 0 {
         return BC_ERR_NULL;
     }
-    let url_bytes = unsafe { std::slice::from_raw_parts(url_ptr, url_len as usize) };
+    let url_bytes = unsafe { std::slice::from_raw_parts(url_ptr, url_len) };
     let Ok(url) = std::str::from_utf8(url_bytes) else {
         return BC_ERR_FAILED;
     };
     let key = if key_ptr.is_null() || key_len == 0 {
         ""
     } else {
-        let kb = unsafe { std::slice::from_raw_parts(key_ptr, key_len as usize) };
+        let kb = unsafe { std::slice::from_raw_parts(key_ptr, key_len) };
         std::str::from_utf8(kb).unwrap_or("")
     };
     match rtmp::start_publisher(url, key, codec, width, height, fps, bitrate_kbps) {
@@ -1081,11 +1081,11 @@ pub extern "C" fn bc_rtmp_start(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bc_rtmp_set_video_config(handle: u64, ptr: *const u8, len: u32) -> i32 {
+pub extern "C" fn bc_rtmp_set_video_config(handle: u64, ptr: *const u8, len: usize) -> i32 {
     if ptr.is_null() || len == 0 {
         return BC_ERR_NULL;
     }
-    let cfg = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
+    let cfg = unsafe { std::slice::from_raw_parts(ptr, len) };
     if rtmp::set_video_config(handle, cfg) { 0 } else { BC_ERR_BAD_HANDLE }
 }
 
@@ -1096,12 +1096,12 @@ pub extern "C" fn bc_rtmp_push_packet(
     dts_ms: u32,
     keyframe: bool,
     ptr: *const u8,
-    len: u32,
+    len: usize,
 ) -> i32 {
     if ptr.is_null() || len == 0 {
         return BC_ERR_NULL;
     }
-    let data = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
+    let data = unsafe { std::slice::from_raw_parts(ptr, len) };
     if rtmp::push_packet(handle, track_id, dts_ms, keyframe, data) { 0 } else { BC_ERR_BAD_HANDLE }
 }
 

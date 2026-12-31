@@ -143,7 +143,7 @@ fn run_selftest(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Cl
 
         if shot && !shot_taken && elapsed >= half_ms {
             let info = bc_ffi.BcFrameInfo { width: 0, height: 0, byte_len: 0, seq: 0 }
-            let src_rc = bc_ffi.BcNative.session_copy_snapshot(handle, mut info, mut snap_buf.items.slice_mut(0, snap_cap), snap_cap.to_u32())
+            let src_rc = bc_ffi.BcNative.session_copy_snapshot(handle, mut info, mut snap_buf.items.slice_mut(0, snap_cap))
             if src_rc == 0 && info.byte_len > 0 {
                 let stem = strip_extension(out_path)
                 let shot_path = "${stem}-shot.png"
@@ -166,7 +166,7 @@ fn run_selftest(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Cl
 
         if preview_fps > 0 {
             let pinfo = bc_ffi.BcFrameInfo { width: 0, height: 0, byte_len: 0, seq: 0 }
-            let prc = bc_ffi.BcNative.session_copy_preview(handle, mut pinfo, mut prev_buf.items.slice_mut(0, prev_cap), prev_cap.to_u32())
+            let prc = bc_ffi.BcNative.session_copy_preview(handle, mut pinfo, mut prev_buf.items.slice_mut(0, prev_cap))
             if prc == 0 && pinfo.seq > preview_seen {
                 preview_seen = pinfo.seq
             }
@@ -175,7 +175,7 @@ fn run_selftest(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Cl
         let draining = true
         while draining {
             let hdr = bc_ffi.BcPacketHeader { track_id: 0, dts: 0, duration: 0, payload_len: 0, keyframe: false }
-            let prc = bc_ffi.BcNative.session_pop_packet(handle, mut hdr, mut pkt_buf.items.slice_mut(0, pkt_cap), pkt_cap.to_u32())
+            let prc = bc_ffi.BcNative.session_pop_packet(handle, mut hdr, mut pkt_buf.items.slice_mut(0, pkt_cap))
             if prc != 0 {
                 draining = false
             } else {
@@ -193,7 +193,7 @@ fn run_selftest(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Cl
                     data: move payload,
                 }
                 if !router_started {
-                    let vclen = bc_ffi.BcNative.session_copy_video_config(handle, mut vcfg_buf.items.slice_mut(0, vcfg_cap), vcfg_cap.to_u32())
+                    let vclen = bc_ffi.BcNative.session_copy_video_config(handle, mut vcfg_buf.items.slice_mut(0, vcfg_cap))
                     if vclen > 0 {
                         router.replay_cfg.video_config = vcfg_buf.slice(0, vclen.to_u64())
                         bc_proto.router_start_file(mut router, out_path.clone())
@@ -221,7 +221,7 @@ fn run_selftest(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Cl
     let draining_end = true
     while draining_end {
         let hdr = bc_ffi.BcPacketHeader { track_id: 0, dts: 0, duration: 0, payload_len: 0, keyframe: false }
-        let prc = bc_ffi.BcNative.session_pop_packet(handle, mut hdr, mut pkt_buf.items.slice_mut(0, pkt_cap), pkt_cap.to_u32())
+        let prc = bc_ffi.BcNative.session_pop_packet(handle, mut hdr, mut pkt_buf.items.slice_mut(0, pkt_cap))
         if prc != 0 {
             draining_end = false
         } else {
@@ -234,7 +234,7 @@ fn run_selftest(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Cl
                 data: move payload,
             }
             if !router_started {
-                let vclen = bc_ffi.BcNative.session_copy_video_config(handle, mut vcfg_buf.items.slice_mut(0, vcfg_cap), vcfg_cap.to_u32())
+                let vclen = bc_ffi.BcNative.session_copy_video_config(handle, mut vcfg_buf.items.slice_mut(0, vcfg_cap))
                 if vclen > 0 {
                     router.replay_cfg.video_config = vcfg_buf.slice(0, vclen.to_u64())
                 }
@@ -344,7 +344,7 @@ pub fn main() -> u8 {
         }
         for i in 0..displays_count.to_u64() {
             let cap = label_buf.len().to_u32()
-            let n = bc_ffi.BcNative.source_display_label(i.to_u32(), mut label_buf.items.slice_mut(0, cap.to_u64()), cap)
+            let n = bc_ffi.BcNative.source_display_label(i.to_u32(), mut label_buf.items.slice_mut(0, cap.to_u64()))
             if n > 0 {
                 let slice: Vec<u8> = []
                 for j in 0..n.to_u64() {
@@ -359,7 +359,7 @@ pub fn main() -> u8 {
         }
 
         let mutex_name = std.bytes.of_str("Global\\BloodCamStudioSingleInstance")
-        let _ = bc_ffi.BcNative.shell_single_instance(mutex_name.view_of(), mutex_name.len().to_u32())
+        let _ = bc_ffi.BcNative.shell_single_instance(mutex_name.view_of())
         let ui_rc = bloodcam.ui.run_studio_ui(caps.has_d3d11, move displays, windows_count)
         bc_ffi.BcNative.shell_release_instance()
         ui_rc

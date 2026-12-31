@@ -420,6 +420,18 @@ pub fn muxer_start(move cfg: Mp4Config) -> FragmentedMuxer {
     }
 }
 
+pub fn muxer_set_video_config(mut m: FragmentedMuxer, move vc: Vec<u8>) {
+    m.config.video_config = move vc
+    if m.seq_no == 1 {
+        let ftyp = build_ftyp()
+        let moov = build_moov(m.config)
+        let out = std.bytes.Bytes.with_capacity(ftyp.len() + moov.len() + 4096)
+        out.push_bytes(ftyp.view_of())
+        out.push_bytes(moov.view_of())
+        m.out = move out
+    }
+}
+
 pub fn muxer_push(mut m: FragmentedMuxer, move sample: MediaSample) {
     if m.state != ContainerState.Recording {
         return

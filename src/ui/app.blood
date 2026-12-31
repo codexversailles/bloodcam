@@ -97,7 +97,7 @@ fn query_audio_device_label(capture: bool) -> str needs { bc_ffi.BcNative } {
     for _ in 0..128 {
         buf.push(0)
     }
-    let n = bc_ffi.BcNative.audio_device_name(capture, 0, mut buf.items.slice_mut(0, 128), 128)
+    let n = bc_ffi.BcNative.audio_device_name(capture, 0, mut buf.items.slice_mut(0, 128))
     if n == 0 {
         return "None Detected"
     }
@@ -113,7 +113,7 @@ fn query_window_label(idx: u32) -> str needs { bc_ffi.BcNative } {
     for _ in 0..128 {
         buf.push(0)
     }
-    let n = bc_ffi.BcNative.source_window_title(idx, mut buf.items.slice_mut(0, 128), 128)
+    let n = bc_ffi.BcNative.source_window_title(idx, mut buf.items.slice_mut(0, 128))
     if n == 0 {
         return "Window ${idx}"
     }
@@ -130,7 +130,7 @@ fn query_last_error() -> str needs { bc_ffi.BcNative } {
     for _ in 0..160 {
         buf.push(0)
     }
-    let n = bc_ffi.BcNative.last_error_utf8(mut buf.items.slice_mut(0, 160), 160)
+    let n = bc_ffi.BcNative.last_error_utf8(mut buf.items.slice_mut(0, 160))
     if n == 0 {
         return "Connection failed"
     }
@@ -262,7 +262,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             on_studio(mut s, move msg, mut cmds)
             if open_dir {
                 let p = std.bytes.of_str(s.recordings_dir)
-                let _ = bc_ffi.BcNative.shell_open_folder(p.view_of(), p.len().to_u32())
+                let _ = bc_ffi.BcNative.shell_open_folder(p.view_of())
             }
         },
     ) {
@@ -299,7 +299,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                     let _ = bc_ffi.BcNative.session_stop(h)
                     let hdr = bc_ffi.BcPacketHeader { track_id: 0, dts: 0, duration: 0, payload_len: 0, keyframe: false }
                     let pcap = pkt_buf.len().to_u32()
-                    while bc_ffi.BcNative.session_pop_packet(h, mut hdr, mut pkt_buf.items.slice_mut(0, pcap.to_u64()), pcap) == 0 {
+                    while bc_ffi.BcNative.session_pop_packet(h, mut hdr, mut pkt_buf.items.slice_mut(0, pcap.to_u64())) == 0 {
                         let plen = hdr.payload_len.to_u64()
                         let data: Vec<u8> = []
                         for k in 0..plen {
@@ -353,9 +353,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                     let rh_id: u64 = 0
                     let rc = bc_ffi.BcNative.rtmp_start(
                         ub.view_of(),
-                        ub.len().to_u32(),
                         kb.view_of(),
-                        kb.len().to_u32(),
                         codec_to_u32(state.config.output.codec),
                         rw,
                         rh,
@@ -404,14 +402,14 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             let h = state.active_handle
             if (is_rec_session && !vcfg_set) || (state.rtmp_handle != 0 && !rtmp_vcfg_set) {
                 let ccap = cfg_buf.len().to_u32()
-                let clen = bc_ffi.BcNative.session_copy_video_config(h, mut cfg_buf.items.slice_mut(0, ccap.to_u64()), ccap)
+                let clen = bc_ffi.BcNative.session_copy_video_config(h, mut cfg_buf.items.slice_mut(0, ccap.to_u64()))
                 if clen > 0 {
                     if is_rec_session && !vcfg_set {
                         let vc: Vec<u8> = []
                         for k in 0..clen.to_u64() {
                             vc.push(cfg_buf[k])
                         }
-                        router.muxer.config.video_config = vc.clone()
+                        bc_proto.muxer_set_video_config(mut router.muxer, vc.clone())
                         router.replay_cfg.video_config = move vc
                         vcfg_set = true
                     }
@@ -419,7 +417,6 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                         let _ = bc_ffi.BcNative.rtmp_set_video_config(
                             state.rtmp_handle,
                             cfg_buf.view_of()[0..clen.to_u64()],
-                            clen.to_u32(),
                         )
                         rtmp_vcfg_set = true
                     }
@@ -428,7 +425,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             let hdr = bc_ffi.BcPacketHeader { track_id: 0, dts: 0, duration: 0, payload_len: 0, keyframe: false }
             let pcap = pkt_buf.len().to_u32()
             for _ in 0..48 {
-                if bc_ffi.BcNative.session_pop_packet(h, mut hdr, mut pkt_buf.items.slice_mut(0, pcap.to_u64()), pcap) != 0 {
+                if bc_ffi.BcNative.session_pop_packet(h, mut hdr, mut pkt_buf.items.slice_mut(0, pcap.to_u64())) != 0 {
                     break
                 }
                 if hdr.track_id == 1 {
@@ -449,7 +446,6 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                         dts_ms,
                         hdr.keyframe,
                         pkt_buf.view_of()[0..plen],
-                        hdr.payload_len,
                     )
                 }
                 if is_rec_session {
@@ -496,7 +492,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             state.pending_screenshot = false
             let info = bc_ffi.BcFrameInfo { width: 0, height: 0, byte_len: 0, seq: 0 }
             let cap = preview_buf.len().to_u32()
-            if bc_ffi.BcNative.session_copy_snapshot(state.active_handle, mut info, mut preview_buf.items.slice_mut(0, cap.to_u64()), cap) == 0 && info.width > 0 && info.height > 0 {
+            if bc_ffi.BcNative.session_copy_snapshot(state.active_handle, mut info, mut preview_buf.items.slice_mut(0, cap.to_u64())) == 0 && info.width > 0 && info.height > 0 {
                 let blen = info.byte_len.to_u64()
                 let ts = r.now_ns() / 1_000_000
                 let shot_path = "${state.recordings_dir}/shot-${ts}.png"
@@ -557,7 +553,6 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                 state.active_handle,
                 mut info,
                 mut preview_buf.items.slice_mut(0, cap.to_u64()),
-                cap,
             )
             if rc == 0 && info.seq != state.preview_seq && info.width > 0 && info.height > 0 && info.byte_len <= cap {
                 state.preview_seq = info.seq

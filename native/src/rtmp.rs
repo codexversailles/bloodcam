@@ -10,7 +10,6 @@ use parking_lot::Mutex;
 use schannel::schannel_cred::{Direction as TlsDir, SchannelCred};
 use schannel::tls_stream::{Builder as TlsBuilder, TlsStream};
 
-pub const RTMP_STATE_IDLE: u32 = 0;
 pub const RTMP_STATE_CONNECTING: u32 = 1;
 pub const RTMP_STATE_LIVE: u32 = 2;
 pub const RTMP_STATE_ERROR: u32 = 3;
