@@ -190,7 +190,7 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
     }
 }
 
-fn draw_mono_meter(mut v: ui.View<StudioMsg>, key: str, peak_db: f32, hold_db: f32, muted: bool) {
+fn draw_meter_channel(mut v: ui.View<StudioMsg>, key: str, peak_db: f32, hold_db: f32, muted: bool) {
     let st_lo = v.style(style_meter_green())
     let st_mid = v.style(style_meter_amber())
     let st_hi = v.style(style_meter_red())
@@ -224,7 +224,7 @@ fn draw_mono_meter(mut v: ui.View<StudioMsg>, key: str, peak_db: f32, hold_db: f
             } else {
                 if i < 42 { st_ld } else if i < 55 { st_md } else { st_hd }
             }
-            v.rect("${key}_${i}", ui.Box { w: .Fill, h: .Fixed(8.0), style: st })
+            v.rect("${key}_${i}", ui.Box { w: .Fill, h: .Fixed(5.0), style: st })
         }
     }
 }
@@ -323,7 +323,7 @@ fn draw_sources_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
     }
 }
 
-fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32, ch: bc_core.ChannelSettings, peak_l: f32, peak_r: f32, hold_db: f32) {
+fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32, ch: bc_core.ChannelSettings, peak_l: f32, peak_r: f32, hold_l: f32, hold_r: f32) {
     let st_txt = v.style(style_text_primary())
     let st_sec = v.style(style_text_secondary())
     let st_faint = v.style(style_text_faint())
@@ -331,7 +331,6 @@ fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32
     let st_live = v.style(style_button_live())
     let st_track = v.style(style_meter_track())
 
-    let mono_peak = if peak_l > peak_r { peak_l } else { peak_r }
     let db_str = format_db_tenths(ch.volume_tenths_db, ch.muted)
 
     v.col(key, ui.Box { gap: 4.0 }) { mut v =>
@@ -343,8 +342,9 @@ fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32
             v.text("${key}_db", db_str, st_sec)
         }
 
-        v.col("${key}_meters", ui.Box { gap: 0.0, style: st_track }) { mut v =>
-            draw_mono_meter(mut v, "${key}_mm", mono_peak, hold_db, ch.muted)
+        v.col("${key}_meters", ui.Box { gap: 1.0, style: st_track }) { mut v =>
+            draw_meter_channel(mut v, "${key}_ml", peak_l, hold_l, ch.muted)
+            draw_meter_channel(mut v, "${key}_mr", peak_r, hold_r, ch.muted)
         }
 
         v.row("${key}_scale", ui.Box { justify: .SpaceBetween }) { mut v =>
@@ -395,9 +395,9 @@ fn draw_mixer_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
         }
         v.rect("mixer_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
         v.col("mixer_body", ui.Box { h: .Fill, gap: 8.0 }.with_pad_all(8.0)) { mut v =>
-            draw_mixer_strip(mut v, "mix_sys", "Desktop Audio", 0, s.config.system_audio, s.meters.sys_peak_l_db, s.meters.sys_peak_r_db, s.sys_peak_hold_db)
+            draw_mixer_strip(mut v, "mix_sys", "Desktop Audio", 0, s.config.system_audio, s.meters.sys_peak_l_db, s.meters.sys_peak_r_db, s.sys_peak_hold_l_db, s.sys_peak_hold_r_db)
             v.rect("mixer_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-            draw_mixer_strip(mut v, "mix_mic", "Mic/Aux", 1, s.config.mic_audio, s.meters.mic_peak_l_db, s.meters.mic_peak_r_db, s.mic_peak_hold_db)
+            draw_mixer_strip(mut v, "mix_mic", "Mic/Aux", 1, s.config.mic_audio, s.meters.mic_peak_l_db, s.meters.mic_peak_r_db, s.mic_peak_hold_l_db, s.mic_peak_hold_r_db)
         }
     }
 }

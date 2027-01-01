@@ -394,6 +394,18 @@ fn repair_recordings_on_startup(mut s: StudioState) needs { bc_ffi.BcNative, std
     }
 }
 
+fn step_peak_hold(peak: f32, mut hold: f32, mut ticks: u32) {
+    if peak >= hold {
+        hold = peak
+        ticks = 24
+    } else if ticks > 0 {
+        ticks -= 1
+    } else if hold > -60.0 {
+        let next = hold - 0.45
+        hold = if next < -60.0 { -60.0 } else { next }
+    }
+}
+
 pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u32) -> u8 needs { ui.WindowHost, bc_ffi.BcNative, std.sys.Fs, std.sys.Clock } {
     let state = studio_state_new(has_d3d11, move displays, windows_count)
     load_persisted_settings(mut state)
@@ -848,36 +860,28 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             r.invalidate(ui.app.MAIN)
         }
         if state.active_handle != 0 {
-            let prev_sys = state.meters.sys_peak_l_db
-            let prev_mic = state.meters.mic_peak_l_db
-            let prev_sh = state.sys_peak_hold_db
-            let prev_mh = state.mic_peak_hold_db
+            let prev_sl = state.meters.sys_peak_l_db
+            let prev_sr = state.meters.sys_peak_r_db
+            let prev_ml = state.meters.mic_peak_l_db
+            let prev_mr = state.meters.mic_peak_r_db
+            let prev_shl = state.sys_peak_hold_l_db
+            let prev_shr = state.sys_peak_hold_r_db
+            let prev_mhl = state.mic_peak_hold_l_db
+            let prev_mhr = state.mic_peak_hold_r_db
             if bc_ffi.BcNative.session_audio_meters(state.active_handle, mut state.meters) == 0 {
-                let sys_m = if state.meters.sys_peak_l_db > state.meters.sys_peak_r_db { state.meters.sys_peak_l_db } else { state.meters.sys_peak_r_db }
-                let mic_m = if state.meters.mic_peak_l_db > state.meters.mic_peak_r_db { state.meters.mic_peak_l_db } else { state.meters.mic_peak_r_db }
-                if sys_m >= state.sys_peak_hold_db {
-                    state.sys_peak_hold_db = sys_m
-                    state.sys_peak_hold_ticks = 24
-                } else if state.sys_peak_hold_ticks > 0 {
-                    state.sys_peak_hold_ticks -= 1
-                } else if state.sys_peak_hold_db > -60.0 {
-                    let next_s = state.sys_peak_hold_db - 0.45
-                    state.sys_peak_hold_db = if next_s < -60.0 { -60.0 } else { next_s }
-                }
-                if mic_m >= state.mic_peak_hold_db {
-                    state.mic_peak_hold_db = mic_m
-                    state.mic_peak_hold_ticks = 24
-                } else if state.mic_peak_hold_ticks > 0 {
-                    state.mic_peak_hold_ticks -= 1
-                } else if state.mic_peak_hold_db > -60.0 {
-                    let next_m = state.mic_peak_hold_db - 0.45
-                    state.mic_peak_hold_db = if next_m < -60.0 { -60.0 } else { next_m }
-                }
-                let ds = state.meters.sys_peak_l_db - prev_sys
-                let dm = state.meters.mic_peak_l_db - prev_mic
-                let dsh = state.sys_peak_hold_db - prev_sh
-                let dmh = state.mic_peak_hold_db - prev_mh
-                if ds > 0.3 || ds < -0.3 || dm > 0.3 || dm < -0.3 || dsh > 0.2 || dsh < -0.2 || dmh > 0.2 || dmh < -0.2 {
+                step_peak_hold(state.meters.sys_peak_l_db, mut state.sys_peak_hold_l_db, mut state.sys_peak_ticks_l)
+                step_peak_hold(state.meters.sys_peak_r_db, mut state.sys_peak_hold_r_db, mut state.sys_peak_ticks_r)
+                step_peak_hold(state.meters.mic_peak_l_db, mut state.mic_peak_hold_l_db, mut state.mic_peak_ticks_l)
+                step_peak_hold(state.meters.mic_peak_r_db, mut state.mic_peak_hold_r_db, mut state.mic_peak_ticks_r)
+                let changed = (state.meters.sys_peak_l_db - prev_sl > 0.3) || (prev_sl - state.meters.sys_peak_l_db > 0.3)
+                    || (state.meters.sys_peak_r_db - prev_sr > 0.3) || (prev_sr - state.meters.sys_peak_r_db > 0.3)
+                    || (state.meters.mic_peak_l_db - prev_ml > 0.3) || (prev_ml - state.meters.mic_peak_l_db > 0.3)
+                    || (state.meters.mic_peak_r_db - prev_mr > 0.3) || (prev_mr - state.meters.mic_peak_r_db > 0.3)
+                    || (state.sys_peak_hold_l_db - prev_shl > 0.2) || (prev_shl - state.sys_peak_hold_l_db > 0.2)
+                    || (state.sys_peak_hold_r_db - prev_shr > 0.2) || (prev_shr - state.sys_peak_hold_r_db > 0.2)
+                    || (state.mic_peak_hold_l_db - prev_mhl > 0.2) || (prev_mhl - state.mic_peak_hold_l_db > 0.2)
+                    || (state.mic_peak_hold_r_db - prev_mhr > 0.2) || (prev_mhr - state.mic_peak_hold_r_db > 0.2)
+                if changed {
                     r.invalidate(ui.app.MAIN)
                 }
             }
