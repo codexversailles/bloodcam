@@ -207,15 +207,23 @@ static DWORD WINAPI session_worker(LPVOID param) {
     if (!htimer) htimer = CreateWaitableTimerW(NULL, FALSE, NULL);
     double qpc_per_frame = (double)qpf.QuadPart / (double)s->fps;
 
+    uint64_t next_prev_qpc = (uint64_t)qpc_start.QuadPart;
+    double qpc_per_prev = s->cfg.preview_fps > 0 ? ((double)qpf.QuadPart / (double)s->cfg.preview_fps) : 0.0;
+
     while (!InterlockedCompareExchange(&s->stop, 0, 0)) {
-        bool want_prev = (prev_step > 0 && (frame_no % prev_step) == 0);
+        QueryPerformanceCounter(&qpc_now);
+        bool want_prev = false;
+        if (qpc_per_prev > 0.0 && (uint64_t)qpc_now.QuadPart >= next_prev_qpc) {
+            want_prev = true;
+            next_prev_qpc = (uint64_t)qpc_now.QuadPart + (uint64_t)qpc_per_prev;
+        }
         bool have_nv12 = false;
         bool encoded_gpu = false;
         bool prev_upd = false;
 
         if (dx && bc_mf_video_is_d3d11(venc)) {
             void *gpu_nv12 = NULL;
-            int r = bc_dxgi_capture_nv12_gpu(dx, 4, crop, want_prev, &gpu_nv12, &pbuf, &pcap, &prev_upd);
+            int r = bc_dxgi_capture_nv12_gpu(dx, 0, crop, want_prev, &gpu_nv12, &pbuf, &pcap, &prev_upd);
             if (r > 0 && gpu_nv12) {
                 fails = 0;
                 if (prev_upd && pbuf) {
@@ -229,7 +237,7 @@ static DWORD WINAPI session_worker(LPVOID param) {
                 if (fails >= 3) { bc_dxgi_close(dx); dx = NULL; }
             }
         } else if (dx) {
-            int r = bc_dxgi_capture_nv12_and_preview(dx, 4, crop, want_prev, &nv12, &nv12_cap, &pbuf, &pcap, &prev_upd);
+            int r = bc_dxgi_capture_nv12_and_preview(dx, 0, crop, want_prev, &nv12, &nv12_cap, &pbuf, &pcap, &prev_upd);
             if (r > 0) {
                 have_nv12 = true;
                 fails = 0;

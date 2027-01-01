@@ -281,7 +281,7 @@ static BcVideoEncoder *try_open_video_mft(
         codec_set_u32(capi, &BC_CODECAPI_BufferSize, vbv);
         codec_set_u32(capi, &BC_CODECAPI_GopSize, gop);
         codec_set_u32(capi, &BC_CODECAPI_BPictureCount, 0u);
-        codec_set_u32(capi, &BC_CODECAPI_QualityVsSpeed, 70u);
+        codec_set_u32(capi, &BC_CODECAPI_QualityVsSpeed, 33u);
         codec_set_bool(capi, &BC_CODECAPI_LowLatencyMode, true);
         ICodecAPI_Release(capi);
     }
@@ -463,7 +463,8 @@ bool bc_mf_video_encode_d3d11(BcVideoEncoder *enc, void *d3d_tex, BcPacketEmitFn
     if (!enc || !d3d_tex) return false;
     if (enc->is_async && !async_wait_for_input(enc, emit, ctx)) return false;
     IMFMediaBuffer *buf = NULL;
-    if (FAILED(MFCreateDXGISurfaceBuffer(&BC_IID_ID3D11Texture2D, (IUnknown *)d3d_tex, 0, FALSE, &buf)) || !buf) {
+    HRESULT hr_buf = MFCreateDXGISurfaceBuffer(&BC_IID_ID3D11Texture2D, (IUnknown *)d3d_tex, 0, FALSE, &buf);
+    if (FAILED(hr_buf) || !buf) {
         return false;
     }
     IMF2DBuffer *buf2d = NULL;

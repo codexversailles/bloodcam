@@ -383,7 +383,10 @@ static int acquire_to_gpu(BcDxgiCap *c, uint32_t timeout_ms) {
     if (!c->gpu_copy || c->src_w != desc.Width || c->src_h != desc.Height) {
         if (c->gpu_copy) { ID3D11Texture2D_Release(c->gpu_copy); c->gpu_copy = NULL; }
         if (c->staging_full) { ID3D11Texture2D_Release(c->staging_full); c->staging_full = NULL; }
-        c->gpu_copy = make_tex(c->dev, desc.Width, desc.Height, desc.Format, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0);
+        c->gpu_copy = make_tex(c->dev, desc.Width, desc.Height, desc.Format, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, 0);
+        if (!c->gpu_copy) {
+            c->gpu_copy = make_tex(c->dev, desc.Width, desc.Height, desc.Format, D3D11_USAGE_DEFAULT, 0, 0);
+        }
         c->src_w = desc.Width;
         c->src_h = desc.Height;
         if (!c->gpu_copy) {
@@ -499,9 +502,8 @@ int bc_dxgi_capture_nv12_gpu(
     D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd = {0};
     ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
     ID3D11VideoProcessorInputView *iv = NULL;
-    if (FAILED(ID3D11VideoDevice_CreateVideoProcessorInputView(c->vdev, (ID3D11Resource *)c->gpu_copy, c->nv12_enum, &ivd, &iv))) {
-        return -1;
-    }
+    HRESULT hr_iv = ID3D11VideoDevice_CreateVideoProcessorInputView(c->vdev, (ID3D11Resource *)c->gpu_copy, c->nv12_enum, &ivd, &iv);
+    if (FAILED(hr_iv)) return -1;
     RECT dst = { 0, 0, (LONG)c->out_w, (LONG)c->out_h };
     ID3D11VideoContext_VideoProcessorSetStreamSourceRect(c->vctx, c->nv12_proc, 0, TRUE, &crop);
     ID3D11VideoContext_VideoProcessorSetStreamDestRect(c->vctx, c->nv12_proc, 0, TRUE, &dst);
@@ -550,9 +552,8 @@ int bc_dxgi_capture_nv12_and_preview(
     D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd = {0};
     ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
     ID3D11VideoProcessorInputView *iv = NULL;
-    if (FAILED(ID3D11VideoDevice_CreateVideoProcessorInputView(c->vdev, (ID3D11Resource *)c->gpu_copy, c->nv12_enum, &ivd, &iv))) {
-        return -1;
-    }
+    HRESULT hr_iv = ID3D11VideoDevice_CreateVideoProcessorInputView(c->vdev, (ID3D11Resource *)c->gpu_copy, c->nv12_enum, &ivd, &iv);
+    if (FAILED(hr_iv)) return -1;
     RECT dst = { 0, 0, (LONG)c->out_w, (LONG)c->out_h };
     ID3D11VideoContext_VideoProcessorSetStreamSourceRect(c->vctx, c->nv12_proc, 0, TRUE, &crop);
     ID3D11VideoContext_VideoProcessorSetStreamDestRect(c->vctx, c->nv12_proc, 0, TRUE, &dst);
