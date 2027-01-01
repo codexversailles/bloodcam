@@ -66,3 +66,14 @@ Early development. Planned next:
 - Tray icon
 - Browser/phone sources
 - MSI installer
+
+## Credits
+
+**vein** builds upon the design and engineering foundation of these open-source MIT-licensed projects:
+
+- **[Tinycorder](https://github.com/25Dark25/Tinycorder)** by **Darkk** ([@25Dark25](https://github.com/25Dark25)) — lightweight screen recorder foundation (hardware H.264 to MP4, desktop audio and mic, replay buffer, and global hotkeys).
+- **[RustKam](https://github.com/IbnkbarProject/RustKam)** by **ibnkbar_** ([@IbnkbarProject](https://github.com/IbnkbarProject)) — lightweight native screen recorder and livestream studio foundation (multi-scene studio workflow, DXGI/D3D11 pipeline, Media Foundation encoding, WASAPI audio mixer, and RTMP/RTMPS streaming).
+
+## License
+
+Licensed under the [MIT License](LICENSE) © 2027 Lance Andre G. Fermo ([@codexversailles](https://github.com/codexversailles)).
