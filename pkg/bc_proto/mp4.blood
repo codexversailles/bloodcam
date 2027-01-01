@@ -525,6 +525,12 @@ pub fn muxer_flush_fragment(mut m: FragmentedMuxer) -> bool {
     true
 }
 
+pub fn muxer_take_bytes(mut m: FragmentedMuxer) -> Vec<u8> {
+    let out = m.out.view_of().to_vec()
+    m.out.clear()
+    out
+}
+
 pub fn muxer_finish(mut m: FragmentedMuxer) -> Vec<u8> {
     muxer_flush_fragment(mut m)
     m.state = ContainerState.Finalized

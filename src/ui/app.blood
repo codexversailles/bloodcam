@@ -35,7 +35,7 @@ fn codec_to_u32(c: bc_core.VideoCodec) -> u32 {
     }
 }
 
-fn target_rec_size(r: bc_core.Resolution) -> (u32, u32) {
+fn target_rec_size(r: bc_core.Resolution) -> (u32, u32) needs { bc_ffi.BcNative } {
     match r {
         bc_core.Resolution.P1440 => (2560, 1440),
         bc_core.Resolution.P1080 => (1920, 1080),
@@ -43,7 +43,15 @@ fn target_rec_size(r: bc_core.Resolution) -> (u32, u32) {
         bc_core.Resolution.P720 => (1280, 720),
         bc_core.Resolution.P480 => (854, 480),
         bc_core.Resolution.Custom { width, height } => (bc_core.even_floor(width), bc_core.even_floor(height)),
-        bc_core.Resolution.Native => (1920, 1080),
+        bc_core.Resolution.Native => {
+            let nw: u32 = 0
+            let nh: u32 = 0
+            if bc_ffi.BcNative.source_display_size(0, mut nw, mut nh) {
+                (nw, nh)
+            } else {
+                (1920, 1080)
+            }
+        }
     }
 }
 
@@ -444,6 +452,8 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
     let is_rec_session = false
     let is_encode_session = false
     let win_init_done = false
+    let rec_file_h: u64 = 0
+    let rec_bytes_written: u64 = 0
 
     let r = ui.app.Runner.open<ui.app.Main, StudioMsg>()
     defer r.close()
@@ -498,6 +508,8 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                         audio_tracks: state.config.output.audio_tracks,
                     })
                     bc_proto.router_start_file(mut router, out_path.clone())
+                    rec_file_h = 0
+                    rec_bytes_written = 0
                     state.last_saved_file = out_path.clone()
                     state.status_notice = "Recording -> ${out_path}"
                 } else {
@@ -530,17 +542,31 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                     is_encode_session = false
                 }
                 is_rec_session = false
-                try {
-                    let saved = bc_proto.router_finish_file(mut router)?
-                    match saved {
-                        .Some(bytes) => {
-                            let kb = bytes / 1024
-                            state.status_notice = "Saved ${state.last_saved_file} (${kb} KB)"
-                        }
-                        .None => state.status_notice = "Recording stopped",
+                if rec_file_h != 0 {
+                    let _ = bc_proto.muxer_flush_fragment(mut router.muxer)
+                    let tail = bc_proto.muxer_take_bytes(mut router.muxer)
+                    if tail.len() > 0 {
+                        let _ = bc_ffi.BcNative.file_write(rec_file_h, tail.view_of())
+                        rec_bytes_written += tail.len()
                     }
-                } catch {
-                    std.sys.IoError { .. } => state.status_notice = "Failed to write MP4 file",
+                    bc_ffi.BcNative.file_close(rec_file_h)
+                    rec_file_h = 0
+                    router.has_file = false
+                    let kb = rec_bytes_written / 1024
+                    state.status_notice = "Saved ${state.last_saved_file} (${kb} KB)"
+                } else {
+                    try {
+                        let saved = bc_proto.router_finish_file(mut router)?
+                        match saved {
+                            .Some(bytes) => {
+                                let kb = bytes / 1024
+                                state.status_notice = "Saved ${state.last_saved_file} (${kb} KB)"
+                            }
+                            .None => state.status_notice = "Recording stopped",
+                        }
+                    } catch {
+                        std.sys.IoError { .. } => state.status_notice = "Failed to write MP4 file",
+                    }
                 }
                 if !is_encode_session {
                     start_preview_session(mut state)
@@ -679,6 +705,17 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                         bc_proto.muxer_set_video_config(mut router.muxer, vc.clone())
                         router.replay_cfg.video_config = move vc
                         vcfg_set = true
+                        if is_rec_session && rec_file_h == 0 {
+                            let pbytes = std.bytes.of_str(state.last_saved_file)
+                            rec_file_h = bc_ffi.BcNative.file_open(pbytes.view_of())
+                            if rec_file_h != 0 {
+                                let hdr_bytes = bc_proto.muxer_take_bytes(mut router.muxer)
+                                if hdr_bytes.len() > 0 {
+                                    let _ = bc_ffi.BcNative.file_write(rec_file_h, hdr_bytes.view_of())
+                                    rec_bytes_written += hdr_bytes.len()
+                                }
+                            }
+                        }
                     }
                     if state.rtmp_handle != 0 && !rtmp_vcfg_set {
                         let _ = bc_ffi.BcNative.rtmp_set_video_config(
@@ -713,6 +750,13 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                         keyframe: hdr.keyframe,
                         data: move data,
                     })
+                    if rec_file_h != 0 && router.muxer.out.len() > 0 {
+                        let frag = bc_proto.muxer_take_bytes(mut router.muxer)
+                        if frag.len() > 0 {
+                            let _ = bc_ffi.BcNative.file_write(rec_file_h, frag.view_of())
+                            rec_bytes_written += frag.len()
+                        }
+                    }
                 }
             }
         }
