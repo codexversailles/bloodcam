@@ -170,7 +170,7 @@ fn start_encode_session(mut s: StudioState) -> bool needs { bc_ffi.BcNative } {
         codec: codec_to_u32(s.config.output.codec),
         bitrate_bps: br,
         audio_tracks: s.config.output.audio_tracks.to_u32(),
-        preview_fps: 20,
+        preview_fps: 30,
         webcam_overlay: false,
         preview_only: false,
     }
@@ -190,7 +190,7 @@ fn start_preview_session(mut s: StudioState) needs { bc_ffi.BcNative } {
     stop_native_session(mut s)
     let cfg = bc_ffi.BcSessionConfig {
         display_index: 0,
-        fps: 30,
+        fps: 60,
         out_width: 768,
         out_height: 432,
         crop_x: 0,
@@ -200,7 +200,7 @@ fn start_preview_session(mut s: StudioState) needs { bc_ffi.BcNative } {
         codec: 0,
         bitrate_bps: 4_000_000,
         audio_tracks: 1,
-        preview_fps: 30,
+        preview_fps: 60,
         webcam_overlay: false,
         preview_only: true,
     }
@@ -463,7 +463,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
         { _s, mut sh =>
             sh.window(ui.app.MAIN, "VeinStudio", 1180.0, 760.0)
             sh.on_change({ info => StudioMsg.WindowResized(info.w, info.h) })
-            sh.every("preview", std.time.millis(33), StudioMsg.PreviewTick)
+            sh.every("preview", std.time.millis(16), StudioMsg.PreviewTick)
         },
         { _id, s, mut v => draw_studio(s, mut v) },
         { mut s, move msg, mut cmds =>
@@ -829,7 +829,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             state.audio_dirty = false
         }
 
-        if state.tick_count % 30 == 0 {
+        if state.tick_count % 60 == 0 {
             let _ = bc_ffi.BcNative.query_telemetry(mut state.telemetry)
             let wx: i32 = 0
             let wy: i32 = 0

@@ -189,12 +189,19 @@ static DWORD WINAPI session_worker(LPVOID param) {
         size_t gcap = 0;
         uint32_t fails = 0;
 
+        LARGE_INTEGER pqpf = {0}, pqpc_start = {0}, pqpc_now = {0};
+        QueryPerformanceFrequency(&pqpf);
+        QueryPerformanceCounter(&pqpc_start);
+        HANDLE ptimer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+        if (!ptimer) ptimer = CreateWaitableTimerW(NULL, FALSE, NULL);
+        double pqpc_per_frame = (double)pqpf.QuadPart / (double)s->fps;
+        uint64_t pframe_no = 0;
+
         while (!InterlockedCompareExchange(&s->stop, 0, 0)) {
-            DWORD t0 = GetTickCount();
             bool updated = false;
             uint32_t pw = s->out_w, ph = s->out_h;
             if (dx) {
-                int r = bc_dxgi_capture_preview_bgra(dx, 35, &pbuf, &pcap, &pw, &ph);
+                int r = bc_dxgi_capture_preview_bgra(dx, 8, &pbuf, &pcap, &pw, &ph);
                 if (r > 0) { updated = true; fails = 0; }
                 else if (r < 0) {
                     fails++;
@@ -214,11 +221,26 @@ static DWORD WINAPI session_worker(LPVOID param) {
                 }
             }
             if (updated && pbuf) {
-                store_preview(s, pbuf, pw, ph, true);
+                store_preview(s, pbuf, pw, ph, false);
             }
-            DWORD dt = GetTickCount() - t0;
-            if ((double)dt < frame_ms) Sleep((DWORD)(frame_ms - (double)dt));
+            pframe_no++;
+            QueryPerformanceCounter(&pqpc_now);
+            LONGLONG target = pqpc_start.QuadPart + (LONGLONG)((double)pframe_no * pqpc_per_frame);
+            LONGLONG rem = target - pqpc_now.QuadPart;
+            if (rem > 0) {
+                LONGLONG wait_100ns = (rem * 10000000LL) / pqpf.QuadPart;
+                if (ptimer && wait_100ns > 5000LL) {
+                    LARGE_INTEGER due;
+                    due.QuadPart = -wait_100ns;
+                    if (SetWaitableTimer(ptimer, &due, 0, NULL, NULL, FALSE)) {
+                        WaitForSingleObject(ptimer, 50);
+                    }
+                }
+            } else if (-rem > (LONGLONG)(pqpc_per_frame * 3.0)) {
+                pqpc_start.QuadPart = pqpc_now.QuadPart - (LONGLONG)((double)pframe_no * pqpc_per_frame);
+            }
         }
+        if (ptimer) CloseHandle(ptimer);
         if (dx) bc_dxgi_close(dx);
         free(pbuf);
         free(gbuf);
@@ -305,7 +327,7 @@ static DWORD WINAPI session_worker(LPVOID param) {
             if (r > 0 && gpu_nv12) {
                 fails = 0;
                 if (prev_upd && pbuf) {
-                    store_preview(s, pbuf, prev_w, prev_h, true);
+                    store_preview(s, pbuf, prev_w, prev_h, false);
                 }
                 if (use_async_enc) {
                     AcquireSRWLockExclusive(&s->enc_lock);
@@ -327,7 +349,7 @@ static DWORD WINAPI session_worker(LPVOID param) {
                 have_nv12 = true;
                 fails = 0;
                 if (prev_upd && pbuf) {
-                    store_preview(s, pbuf, prev_w, prev_h, true);
+                    store_preview(s, pbuf, prev_w, prev_h, false);
                 }
             } else if (r < 0) {
                 fails++;
@@ -576,18 +598,22 @@ int32_t bc_session_copy_snapshot(uint64_t handle, BcFrameInfo *out_info, uint8_t
     BcSession *s = find_session_locked(handle);
     if (!s) { ReleaseSRWLockShared(&g_sess_lock); return BC_ERR_BAD_HANDLE; }
     AcquireSRWLockShared(&s->lock);
-    if (s->snap_seq == 0 || !s->snap_buf) {
+    const uint8_t *src = (s->snap_seq > 0 && s->snap_buf) ? s->snap_buf : s->prev_buf;
+    uint32_t sw = (s->snap_seq > 0 && s->snap_buf) ? s->snap_w : s->prev_w;
+    uint32_t sh = (s->snap_seq > 0 && s->snap_buf) ? s->snap_h : s->prev_h;
+    uint64_t sseq = (s->snap_seq > 0 && s->snap_buf) ? s->snap_seq : s->prev_seq;
+    if (sseq == 0 || !src) {
         ReleaseSRWLockShared(&s->lock);
         ReleaseSRWLockShared(&g_sess_lock);
         return BC_ERR_EMPTY;
     }
-    size_t total = (size_t)s->snap_w * (size_t)s->snap_h * 4;
+    size_t total = (size_t)sw * (size_t)sh * 4;
     size_t n = total < out_cap ? total : out_cap;
-    out_info->width = s->snap_w;
-    out_info->height = s->snap_h;
+    out_info->width = sw;
+    out_info->height = sh;
     out_info->byte_len = (uint32_t)n;
-    out_info->seq = s->snap_seq;
-    bc_bgra_to_rgba(s->snap_buf, n, out_ptr);
+    out_info->seq = sseq;
+    bc_bgra_to_rgba(src, n, out_ptr);
     ReleaseSRWLockShared(&s->lock);
     ReleaseSRWLockShared(&g_sess_lock);
     return 0;
