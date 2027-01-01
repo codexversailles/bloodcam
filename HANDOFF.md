@@ -61,11 +61,6 @@ Run from `C:\Users\eijoj\.gemini\antigravity\scratch\bloodcam`:
 $env:PATH = "C:\Users\eijoj\.blood\0.0.29\bin;C:\Users\eijoj\.llvm\LLVM\bin;$env:PATH"
 $env:BLOOD_CC = "C:\Users\eijoj\.llvm\LLVM\bin\clang.exe"
 
-cargo test --manifest-path native/Cargo.toml
-cargo build --release --manifest-path native/Cargo.toml
-New-Item -ItemType Directory -Force -Path pkg/bc_ffi/lib | Out-Null
-Copy-Item native/target/release/bc_native.lib pkg/bc_ffi/lib/bc_native.lib -Force
-
 blood check
 blood test
 New-Item -ItemType Directory -Force -Path dist | Out-Null
@@ -194,6 +189,12 @@ blood build bloodcam.main --release --lto=thin -o dist/bloodcam.exe
 - [x] **Phase 5.7 (Part 1) — DXGI + D3D11 GPU Compositor for Recording (`native/src/{capture,compositor,lib}.rs`):**
   - Added `D3D11GpuCompositor` (`ID3D11VideoDevice` / `ID3D11VideoProcessor`) performing single-pass GPU crop, scale, alpha-blended multi-layer overlays (`GpuOverlayLayer`), hardware BGRA→NV12 conversion, and GPU preview downscaling (`768×432` BGRA8) directly from `DxgiDuplicator::acquire_gpu_copy` textures (with static-frame GPU reuse and automatic GDI fallback).
   - **Verification:** `cargo test` **7/7**, `blood test` **34/34**, `blood build bloodcam.main --release --lto=thin -o dist/bloodcam.exe`, live `--selftest` with GPU compositor + preview + screenshot (`234,386 bytes`, 20 video frames, 31 audio frames, 7 previews, `1280x720` PNG).
+
+- [x] **Phase 5.8 — Pure Blood + C23 Single-Toolchain Migration (`pkg/bc_ffi/c/*.c`, `pkg/bc_ffi/package.blood`):**
+  - Replaced the Rust `native/` crate completely with 6 native C23 `c_sources` (`bc_os.c`, `bc_capture.c`, `bc_audio.c`, `bc_mf.c`, `bc_rtmp.c`, `bc_session.c`) compiled directly by `blood build` via Clang 23.1.7 (`-std=c23`, zero Cargo/Rust dependency, matching Blood `pkg/ui`'s own Windows architecture).
+  - Preserved full parity: DXGI Desktop Duplication + `ID3D11VideoProcessor` GPU crop/scale/NV12 + GPU preview, Media Foundation H.264/HEVC/AV1 + multi-track AAC encoders, 4-thread WASAPI Desktop/Per-App Process Loopback/Mic/Monitor + stereo DSP mixer, Windows Schannel SSPI TLS (`rtmps://`) + Winsock2 RTMP publisher, DPAPI, and live Disk/CPU telemetry.
+  - Fixed MP4 `moov` `avcC` rebuild (`muxer_set_video_config`) and Blood `[u8]` `(ptr, size_t)` C-ABI alignment.
+  - **Verification:** `blood test` **34/34**, `blood build bloodcam.main --release --lto=thin -o dist/bloodcam.exe` (**2.30 MB**, down from 3.61 MB), live 2-track `--selftest` (`308,780 bytes`, `video_frames=31`, `audio_frames=96`, `tracks=3`, `previews=20`, `AVCC_SIZE=50`, `1280×720` PNG), and live GUI launch verified.
 
 ### Remaining Parity Backlog & Upcoming Phases
 - [ ] **Phase 5.7 (Part 2) — Interactive Preview & Remaining Dialogs:** Wire 8-handle preview drag/resize/Alt-crop, Source Properties dialog, and live Replay Buffer save wiring.

@@ -1,0 +1,487 @@
+#include "bc_internal.h"
+#include <objbase.h>
+
+#define BC_MAX_SESSIONS 8
+#define BC_MAX_PKT_Q 512u
+
+typedef struct QueuedPkt {
+    BcPacketHeader hdr;
+    uint8_t *data;
+} QueuedPkt;
+
+typedef struct BcSession {
+    uint64_t id;
+    volatile LONG stop;
+    BcSessionConfig cfg;
+    BcDisplayInfo disp;
+    uint32_t out_w;
+    uint32_t out_h;
+    uint32_t fps;
+    uint32_t tracks;
+
+    SRWLOCK lock;
+    QueuedPkt pkts[BC_MAX_PKT_Q];
+    size_t q_head;
+    size_t q_count;
+
+    uint8_t vcfg[256];
+    size_t vcfg_len;
+
+    uint8_t *prev_buf;
+    size_t prev_cap;
+    uint32_t prev_w;
+    uint32_t prev_h;
+    uint64_t prev_seq;
+
+    uint8_t *snap_buf;
+    size_t snap_cap;
+    uint32_t snap_w;
+    uint32_t snap_h;
+    uint64_t snap_seq;
+
+    BcAudioEngine *audio;
+    HANDLE worker;
+} BcSession;
+
+static SRWLOCK g_sess_lock = SRWLOCK_INIT;
+static BcSession *g_sessions[BC_MAX_SESSIONS] = {0};
+static uint64_t g_next_sess_id = 1;
+
+static void emit_pkt_cb(void *ctx, const BcEncodedPacket *pkt) {
+    BcSession *s = (BcSession *)ctx;
+    uint8_t *cp = (uint8_t *)malloc(pkt->len);
+    if (!cp) return;
+    memcpy(cp, pkt->data, pkt->len);
+    AcquireSRWLockExclusive(&s->lock);
+    if (s->q_count >= BC_MAX_PKT_Q) {
+        free(s->pkts[s->q_head].data);
+        s->pkts[s->q_head].data = NULL;
+        s->q_head = (s->q_head + 1) % BC_MAX_PKT_Q;
+        s->q_count--;
+    }
+    size_t idx = (s->q_head + s->q_count) % BC_MAX_PKT_Q;
+    s->pkts[idx].hdr.track_id = pkt->track_id;
+    s->pkts[idx].hdr.dts = pkt->dts;
+    s->pkts[idx].hdr.duration = pkt->duration;
+    s->pkts[idx].hdr.payload_len = (uint32_t)pkt->len;
+    s->pkts[idx].hdr.keyframe = pkt->keyframe;
+    s->pkts[idx].data = cp;
+    s->q_count++;
+    ReleaseSRWLockExclusive(&s->lock);
+}
+
+static void store_preview(BcSession *s, const uint8_t *bgra, uint32_t w, uint32_t h, bool also_snap) {
+    size_t n = (size_t)w * (size_t)h * 4;
+    AcquireSRWLockExclusive(&s->lock);
+    if (s->prev_cap < n) {
+        uint8_t *nb = (uint8_t *)realloc(s->prev_buf, n);
+        if (nb) { s->prev_buf = nb; s->prev_cap = n; }
+    }
+    if (s->prev_buf && s->prev_cap >= n) {
+        memcpy(s->prev_buf, bgra, n);
+        s->prev_w = w;
+        s->prev_h = h;
+        s->prev_seq++;
+    }
+    if (also_snap) {
+        if (s->snap_cap < n) {
+            uint8_t *ns = (uint8_t *)realloc(s->snap_buf, n);
+            if (ns) { s->snap_buf = ns; s->snap_cap = n; }
+        }
+        if (s->snap_buf && s->snap_cap >= n) {
+            bc_bgra_to_rgba(bgra, n, s->snap_buf);
+            s->snap_w = w;
+            s->snap_h = h;
+            s->snap_seq++;
+        }
+    }
+    ReleaseSRWLockExclusive(&s->lock);
+}
+
+static DWORD WINAPI session_worker(LPVOID param) {
+    BcSession *s = (BcSession *)param;
+    (void)CoInitializeEx(NULL, COINIT_MULTITHREADED);
+
+    uint32_t prev_w = 768u;
+    uint32_t prev_h = 432u;
+    double frame_ms = 1000.0 / (double)s->fps;
+
+    if (s->cfg.preview_only) {
+        BcDxgiCap *dx = bc_dxgi_open(s->cfg.display_index, s->out_w, s->out_h, s->out_w, s->out_h, false);
+        uint8_t *pbuf = NULL;
+        size_t pcap = 0;
+        uint8_t *gbuf = NULL;
+        size_t gcap = 0;
+        uint32_t fails = 0;
+
+        while (!InterlockedCompareExchange(&s->stop, 0, 0)) {
+            DWORD t0 = GetTickCount();
+            bool updated = false;
+            uint32_t pw = s->out_w, ph = s->out_h;
+            if (dx) {
+                int r = bc_dxgi_capture_preview_bgra(dx, 35, &pbuf, &pcap, &pw, &ph);
+                if (r > 0) { updated = true; fails = 0; }
+                else if (r < 0) {
+                    fails++;
+                    if (fails >= 3) { bc_dxgi_close(dx); dx = NULL; }
+                }
+            } else {
+                if (bc_gdi_capture_bgra(s->disp.x, s->disp.y, s->disp.width, s->disp.height, &gbuf, &gcap)) {
+                    size_t need = (size_t)pw * (size_t)ph * 4;
+                    if (pcap < need) {
+                        uint8_t *nb = (uint8_t *)realloc(pbuf, need);
+                        if (nb) { pbuf = nb; pcap = need; }
+                    }
+                    if (pbuf && pcap >= need) {
+                        bc_scale_pitched_bgra_box(gbuf, s->disp.width, s->disp.height, (size_t)s->disp.width * 4, pw, ph, pbuf);
+                        updated = true;
+                    }
+                }
+            }
+            if (updated && pbuf) {
+                store_preview(s, pbuf, pw, ph, true);
+            }
+            DWORD dt = GetTickCount() - t0;
+            if ((double)dt < frame_ms) Sleep((DWORD)(frame_ms - (double)dt));
+        }
+        if (dx) bc_dxgi_close(dx);
+        free(pbuf);
+        free(gbuf);
+        CoUninitialize();
+        return 0;
+    }
+
+    BcVideoEncoder *venc = bc_mf_video_open(s->out_w, s->out_h, s->fps, s->cfg.bitrate_bps > 2000000u ? s->cfg.bitrate_bps : 2000000u, s->cfg.codec);
+    if (!venc) {
+        CoUninitialize();
+        return 0;
+    }
+    BcAacEncoder *aencs[4] = {0};
+    for (uint32_t i = 0; i < s->tracks; i++) {
+        aencs[i] = bc_mf_aac_open(192000u);
+    }
+
+    BcDxgiCap *dx = bc_dxgi_open(s->cfg.display_index, s->out_w, s->out_h, prev_w, prev_h, true);
+    uint8_t *nv12 = NULL;
+    size_t nv12_cap = 0;
+    uint8_t *pbuf = NULL;
+    size_t pcap = 0;
+    uint8_t *gbuf = NULL;
+    size_t gcap = 0;
+    uint8_t *sbuf = NULL;
+    size_t scap = 0;
+    int16_t pcm_i16[2048];
+    uint32_t fails = 0;
+    uint64_t frame_no = 0;
+    double audio_accum = 0.0;
+    uint32_t prev_step = s->cfg.preview_fps > 0 ? (s->fps / (s->cfg.preview_fps > s->fps ? s->fps : s->cfg.preview_fps)) : 0;
+    if (s->cfg.preview_fps > 0 && prev_step == 0) prev_step = 1;
+
+    RECT crop = {
+        (LONG)s->cfg.crop_x,
+        (LONG)s->cfg.crop_y,
+        (LONG)(s->cfg.crop_x + s->cfg.crop_w),
+        (LONG)(s->cfg.crop_y + s->cfg.crop_h)
+    };
+    size_t nv12_len = (size_t)s->out_w * (size_t)s->out_h * 3 / 2;
+
+    while (!InterlockedCompareExchange(&s->stop, 0, 0)) {
+        DWORD t0 = GetTickCount();
+        bool want_prev = (prev_step > 0 && (frame_no % prev_step) == 0);
+        bool have_nv12 = false;
+        bool prev_upd = false;
+
+        if (dx) {
+            int r = bc_dxgi_capture_nv12_and_preview(dx, 4, crop, want_prev, &nv12, &nv12_cap, &pbuf, &pcap, &prev_upd);
+            if (r > 0) {
+                have_nv12 = true;
+                fails = 0;
+                if (prev_upd && pbuf) {
+                    store_preview(s, pbuf, prev_w, prev_h, true);
+                }
+            } else if (r < 0) {
+                fails++;
+                if (fails >= 3) { bc_dxgi_close(dx); dx = NULL; }
+            }
+        }
+
+        if (!have_nv12) {
+            uint32_t cw = s->cfg.crop_w >= 2 ? s->cfg.crop_w : s->disp.width;
+            uint32_t ch = s->cfg.crop_h >= 2 ? s->cfg.crop_h : s->disp.height;
+            if (bc_gdi_capture_bgra(s->disp.x + (int32_t)s->cfg.crop_x, s->disp.y + (int32_t)s->cfg.crop_y, cw, ch, &gbuf, &gcap)) {
+                size_t sn = (size_t)s->out_w * (size_t)s->out_h * 4;
+                if (scap < sn) {
+                    uint8_t *nb = (uint8_t *)realloc(sbuf, sn);
+                    if (nb) { sbuf = nb; scap = sn; }
+                }
+                if (nv12_cap < nv12_len) {
+                    uint8_t *nb = (uint8_t *)realloc(nv12, nv12_len);
+                    if (nb) { nv12 = nb; nv12_cap = nv12_len; }
+                }
+                if (sbuf && nv12 && scap >= sn && nv12_cap >= nv12_len) {
+                    bc_scale_pitched_bgra_box(gbuf, cw, ch, (size_t)cw * 4, s->out_w, s->out_h, sbuf);
+                    bc_bgra_to_nv12(sbuf, s->out_w, s->out_h, nv12);
+                    have_nv12 = true;
+                    if (want_prev) {
+                        size_t pn = (size_t)prev_w * (size_t)prev_h * 4;
+                        if (pcap < pn) {
+                            uint8_t *nb = (uint8_t *)realloc(pbuf, pn);
+                            if (nb) { pbuf = nb; pcap = pn; }
+                        }
+                        if (pbuf && pcap >= pn) {
+                            bc_scale_pitched_bgra_box(sbuf, s->out_w, s->out_h, (size_t)s->out_w * 4, prev_w, prev_h, pbuf);
+                            store_preview(s, pbuf, prev_w, prev_h, false);
+                        }
+                        store_preview(s, sbuf, s->out_w, s->out_h, true);
+                    }
+                }
+            }
+        }
+
+        if (have_nv12 && nv12) {
+            bc_mf_video_encode_nv12(venc, nv12, nv12_len, emit_pkt_cb, s);
+            if (s->vcfg_len == 0) {
+                uint8_t tmp[256];
+                size_t cl = bc_mf_video_copy_config(venc, tmp, sizeof(tmp));
+                if (cl > 0) {
+                    AcquireSRWLockExclusive(&s->lock);
+                    memcpy(s->vcfg, tmp, cl);
+                    s->vcfg_len = cl;
+                    ReleaseSRWLockExclusive(&s->lock);
+                }
+            }
+        }
+
+        audio_accum += 48000.0 / (double)s->fps;
+        while (audio_accum >= 1024.0) {
+            audio_accum -= 1024.0;
+            for (uint32_t ti = 0; ti < s->tracks; ti++) {
+                if (aencs[ti]) {
+                    bc_audio_engine_pop_track_1024(s->audio, ti, pcm_i16);
+                    bc_mf_aac_encode_i16(aencs[ti], 2u + ti, pcm_i16, emit_pkt_cb, s);
+                }
+            }
+        }
+
+        frame_no++;
+        DWORD dt = GetTickCount() - t0;
+        if ((double)dt < frame_ms) Sleep((DWORD)(frame_ms - (double)dt));
+    }
+
+    bc_mf_video_flush(venc, emit_pkt_cb, s);
+    {
+        uint8_t tmp[256];
+        size_t cl = bc_mf_video_copy_config(venc, tmp, sizeof(tmp));
+        if (cl > 0) {
+            AcquireSRWLockExclusive(&s->lock);
+            memcpy(s->vcfg, tmp, cl);
+            s->vcfg_len = cl;
+            ReleaseSRWLockExclusive(&s->lock);
+        }
+    }
+    for (uint32_t ti = 0; ti < s->tracks; ti++) {
+        if (aencs[ti]) {
+            bc_mf_aac_flush(aencs[ti], 2u + ti, emit_pkt_cb, s);
+            bc_mf_aac_close(aencs[ti]);
+        }
+    }
+    bc_mf_video_close(venc);
+    if (dx) bc_dxgi_close(dx);
+    free(nv12);
+    free(pbuf);
+    free(gbuf);
+    free(sbuf);
+    CoUninitialize();
+    return 0;
+}
+
+static BcSession *find_session_locked(uint64_t handle) {
+    for (int i = 0; i < BC_MAX_SESSIONS; i++) {
+        if (g_sessions[i] && g_sessions[i]->id == handle) return g_sessions[i];
+    }
+    return NULL;
+}
+
+int32_t bc_session_start(const BcSessionConfig *cfg, uint64_t *out_handle) {
+    if (!cfg || !out_handle) return BC_ERR_NULL;
+    BcSession *s = (BcSession *)calloc(1, sizeof(BcSession));
+    if (!s) return BC_ERR_FAILED;
+    s->cfg = *cfg;
+    BcDisplayInfo disps[16];
+    uint32_t dcnt = bc_cap_list_displays(disps, 16);
+    s->disp = (cfg->display_index < dcnt) ? disps[cfg->display_index] : disps[0];
+    uint32_t cw = cfg->crop_w >= 2 ? cfg->crop_w : s->disp.width;
+    uint32_t ch = cfg->crop_h >= 2 ? cfg->crop_h : s->disp.height;
+    uint32_t ow = (cfg->out_width >= 2 ? cfg->out_width : cw) & ~1u;
+    uint32_t oh = (cfg->out_height >= 2 ? cfg->out_height : ch) & ~1u;
+    s->out_w = ow >= 2 ? ow : 2;
+    s->out_h = oh >= 2 ? oh : 2;
+    s->fps = cfg->fps < 1 ? 30 : (cfg->fps > 60 ? 60 : cfg->fps);
+    s->tracks = cfg->audio_tracks < 1 ? 1 : (cfg->audio_tracks > 4 ? 4 : cfg->audio_tracks);
+    InitializeSRWLock(&s->lock);
+    s->audio = bc_audio_engine_start(!cfg->preview_only);
+
+    AcquireSRWLockExclusive(&g_sess_lock);
+    int slot = -1;
+    for (int i = 0; i < BC_MAX_SESSIONS; i++) {
+        if (!g_sessions[i]) { slot = i; break; }
+    }
+    if (slot < 0) {
+        ReleaseSRWLockExclusive(&g_sess_lock);
+        bc_audio_engine_destroy(s->audio);
+        free(s);
+        return BC_ERR_FAILED;
+    }
+    s->id = g_next_sess_id++;
+    g_sessions[slot] = s;
+    ReleaseSRWLockExclusive(&g_sess_lock);
+
+    s->worker = CreateThread(NULL, 0, session_worker, s, 0, NULL);
+    *out_handle = s->id;
+    return 0;
+}
+
+int32_t bc_session_stop(uint64_t handle) {
+    AcquireSRWLockShared(&g_sess_lock);
+    BcSession *s = find_session_locked(handle);
+    if (!s) { ReleaseSRWLockShared(&g_sess_lock); return BC_ERR_BAD_HANDLE; }
+    InterlockedExchange(&s->stop, 1);
+    bc_audio_engine_stop(s->audio);
+    HANDLE w = s->worker;
+    s->worker = NULL;
+    ReleaseSRWLockShared(&g_sess_lock);
+    if (w) {
+        WaitForSingleObject(w, 5000);
+        CloseHandle(w);
+    }
+    return 0;
+}
+
+int32_t bc_session_destroy(uint64_t handle) {
+    (void)bc_session_stop(handle);
+    AcquireSRWLockExclusive(&g_sess_lock);
+    BcSession *s = NULL;
+    for (int i = 0; i < BC_MAX_SESSIONS; i++) {
+        if (g_sessions[i] && g_sessions[i]->id == handle) {
+            s = g_sessions[i];
+            g_sessions[i] = NULL;
+            break;
+        }
+    }
+    ReleaseSRWLockExclusive(&g_sess_lock);
+    if (!s) return BC_ERR_BAD_HANDLE;
+    bc_audio_engine_destroy(s->audio);
+    for (size_t i = 0; i < s->q_count; i++) {
+        size_t idx = (s->q_head + i) % BC_MAX_PKT_Q;
+        free(s->pkts[idx].data);
+    }
+    free(s->prev_buf);
+    free(s->snap_buf);
+    free(s);
+    return 0;
+}
+
+int32_t bc_session_copy_video_config(uint64_t handle, uint8_t *out_ptr, size_t out_cap) {
+    if (!out_ptr) return BC_ERR_NULL;
+    AcquireSRWLockShared(&g_sess_lock);
+    BcSession *s = find_session_locked(handle);
+    if (!s) { ReleaseSRWLockShared(&g_sess_lock); return BC_ERR_BAD_HANDLE; }
+    AcquireSRWLockShared(&s->lock);
+    size_t n = s->vcfg_len < out_cap ? s->vcfg_len : out_cap;
+    if (n > 0) memcpy(out_ptr, s->vcfg, n);
+    ReleaseSRWLockShared(&s->lock);
+    ReleaseSRWLockShared(&g_sess_lock);
+    return (int32_t)n;
+}
+
+int32_t bc_session_pop_packet(uint64_t handle, BcPacketHeader *out_hdr, uint8_t *out_ptr, size_t out_cap) {
+    if (!out_hdr || !out_ptr) return BC_ERR_NULL;
+    AcquireSRWLockShared(&g_sess_lock);
+    BcSession *s = find_session_locked(handle);
+    if (!s) { ReleaseSRWLockShared(&g_sess_lock); return BC_ERR_BAD_HANDLE; }
+    AcquireSRWLockExclusive(&s->lock);
+    if (s->q_count == 0) {
+        ReleaseSRWLockExclusive(&s->lock);
+        ReleaseSRWLockShared(&g_sess_lock);
+        return BC_ERR_EMPTY;
+    }
+    QueuedPkt q = s->pkts[s->q_head];
+    s->pkts[s->q_head].data = NULL;
+    s->q_head = (s->q_head + 1) % BC_MAX_PKT_Q;
+    s->q_count--;
+    ReleaseSRWLockExclusive(&s->lock);
+    ReleaseSRWLockShared(&g_sess_lock);
+
+    size_t n = q.hdr.payload_len < out_cap ? q.hdr.payload_len : out_cap;
+    *out_hdr = q.hdr;
+    out_hdr->payload_len = (uint32_t)n;
+    if (n > 0 && q.data) memcpy(out_ptr, q.data, n);
+    free(q.data);
+    return 0;
+}
+
+int32_t bc_session_copy_snapshot(uint64_t handle, BcFrameInfo *out_info, uint8_t *out_ptr, size_t out_cap) {
+    if (!out_info || !out_ptr) return BC_ERR_NULL;
+    AcquireSRWLockShared(&g_sess_lock);
+    BcSession *s = find_session_locked(handle);
+    if (!s) { ReleaseSRWLockShared(&g_sess_lock); return BC_ERR_BAD_HANDLE; }
+    AcquireSRWLockShared(&s->lock);
+    if (s->snap_seq == 0 || !s->snap_buf) {
+        ReleaseSRWLockShared(&s->lock);
+        ReleaseSRWLockShared(&g_sess_lock);
+        return BC_ERR_EMPTY;
+    }
+    size_t total = (size_t)s->snap_w * (size_t)s->snap_h * 4;
+    size_t n = total < out_cap ? total : out_cap;
+    out_info->width = s->snap_w;
+    out_info->height = s->snap_h;
+    out_info->byte_len = (uint32_t)n;
+    out_info->seq = s->snap_seq;
+    memcpy(out_ptr, s->snap_buf, n);
+    ReleaseSRWLockShared(&s->lock);
+    ReleaseSRWLockShared(&g_sess_lock);
+    return 0;
+}
+
+int32_t bc_session_copy_preview(uint64_t handle, BcFrameInfo *out_info, uint8_t *out_ptr, size_t out_cap) {
+    if (!out_info || !out_ptr) return BC_ERR_NULL;
+    AcquireSRWLockShared(&g_sess_lock);
+    BcSession *s = find_session_locked(handle);
+    if (!s) { ReleaseSRWLockShared(&g_sess_lock); return BC_ERR_BAD_HANDLE; }
+    AcquireSRWLockShared(&s->lock);
+    if (s->prev_seq == 0 || !s->prev_buf) {
+        ReleaseSRWLockShared(&s->lock);
+        ReleaseSRWLockShared(&g_sess_lock);
+        return BC_ERR_EMPTY;
+    }
+    size_t total = (size_t)s->prev_w * (size_t)s->prev_h * 4;
+    size_t n = total < out_cap ? total : out_cap;
+    out_info->width = s->prev_w;
+    out_info->height = s->prev_h;
+    out_info->byte_len = (uint32_t)n;
+    out_info->seq = s->prev_seq;
+    memcpy(out_ptr, s->prev_buf, n);
+    ReleaseSRWLockShared(&s->lock);
+    ReleaseSRWLockShared(&g_sess_lock);
+    return 0;
+}
+
+int32_t bc_session_set_audio_channel(uint64_t handle, uint32_t channel, const BcAudioChannelConfig *cfg) {
+    if (!cfg) return BC_ERR_NULL;
+    AcquireSRWLockShared(&g_sess_lock);
+    BcSession *s = find_session_locked(handle);
+    if (!s) { ReleaseSRWLockShared(&g_sess_lock); return BC_ERR_BAD_HANDLE; }
+    bc_audio_engine_set_channel(s->audio, channel, cfg);
+    ReleaseSRWLockShared(&g_sess_lock);
+    return 0;
+}
+
+int32_t bc_session_audio_meters(uint64_t handle, BcAudioMeters *out) {
+    if (!out) return BC_ERR_NULL;
+    AcquireSRWLockShared(&g_sess_lock);
+    BcSession *s = find_session_locked(handle);
+    if (!s) { ReleaseSRWLockShared(&g_sess_lock); return BC_ERR_BAD_HANDLE; }
+    bc_audio_engine_meters(s->audio, out);
+    ReleaseSRWLockShared(&g_sess_lock);
+    return 0;
+}

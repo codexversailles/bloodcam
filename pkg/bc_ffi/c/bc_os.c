@@ -1,0 +1,592 @@
+#include "bc_internal.h"
+#include <wincrypt.h>
+#include <shellapi.h>
+#include <security.h>
+#include <schannel.h>
+
+static SRWLOCK g_err_lock = SRWLOCK_INIT;
+static char g_last_error[512] = {0};
+
+static SRWLOCK g_mutex_lock = SRWLOCK_INIT;
+static HANDLE g_instance_mutex = NULL;
+
+static SRWLOCK g_cpu_lock = SRWLOCK_INIT;
+static bool g_cpu_has_prev = false;
+static uint64_t g_prev_idle = 0;
+static uint64_t g_prev_total = 0;
+
+void bc_set_last_error(const char *msg) {
+    AcquireSRWLockExclusive(&g_err_lock);
+    if (msg) {
+        snprintf(g_last_error, sizeof(g_last_error), "%s", msg);
+    } else {
+        g_last_error[0] = '\0';
+    }
+    ReleaseSRWLockExclusive(&g_err_lock);
+}
+
+uint32_t bc_abi_version(void) {
+    return BC_ABI_VERSION;
+}
+
+int32_t bc_query_version(BcVersion *out) {
+    if (!out) return BC_ERR_NULL;
+    out->abi = BC_ABI_VERSION;
+    out->major = 0;
+    out->minor = 1;
+    out->patch = 0;
+    return 0;
+}
+
+uint32_t bc_last_error_utf8(uint8_t *out_ptr, size_t out_cap) {
+    if (!out_ptr || out_cap == 0) return 0;
+    AcquireSRWLockShared(&g_err_lock);
+    size_t len = strlen(g_last_error);
+    if (len > out_cap) len = out_cap;
+    if (len > 0) memcpy(out_ptr, g_last_error, len);
+    ReleaseSRWLockShared(&g_err_lock);
+    return (uint32_t)len;
+}
+
+int32_t bc_dpapi_protect(const uint8_t *in_ptr, size_t in_len, uint8_t *out_ptr, size_t out_cap) {
+    if (!in_ptr || !out_ptr) return BC_ERR_NULL;
+    DATA_BLOB in_blob = { .cbData = (DWORD)in_len, .pbData = (BYTE *)in_ptr };
+    DATA_BLOB out_blob = {0};
+    if (!CryptProtectData(&in_blob, NULL, NULL, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &out_blob)) {
+        bc_set_last_error("CryptProtectData failed");
+        return BC_ERR_FAILED;
+    }
+    int32_t rc = BC_ERR_FAILED;
+    if (out_blob.cbData <= out_cap) {
+        memcpy(out_ptr, out_blob.pbData, out_blob.cbData);
+        rc = (int32_t)out_blob.cbData;
+    }
+    LocalFree(out_blob.pbData);
+    return rc;
+}
+
+int32_t bc_dpapi_unprotect(const uint8_t *in_ptr, size_t in_len, uint8_t *out_ptr, size_t out_cap) {
+    if (!in_ptr || !out_ptr) return BC_ERR_NULL;
+    DATA_BLOB in_blob = { .cbData = (DWORD)in_len, .pbData = (BYTE *)in_ptr };
+    DATA_BLOB out_blob = {0};
+    if (!CryptUnprotectData(&in_blob, NULL, NULL, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &out_blob)) {
+        bc_set_last_error("CryptUnprotectData failed");
+        return BC_ERR_FAILED;
+    }
+    int32_t rc = BC_ERR_FAILED;
+    if (out_blob.cbData <= out_cap) {
+        memcpy(out_ptr, out_blob.pbData, out_blob.cbData);
+        rc = (int32_t)out_blob.cbData;
+    }
+    LocalFree(out_blob.pbData);
+    return rc;
+}
+
+bool bc_shell_single_instance(const uint8_t *name_ptr, size_t name_len) {
+    if (!name_ptr || name_len == 0) return false;
+    AcquireSRWLockExclusive(&g_mutex_lock);
+    if (g_instance_mutex) {
+        ReleaseSRWLockExclusive(&g_mutex_lock);
+        return true;
+    }
+    wchar_t wname[256];
+    int n = MultiByteToWideChar(CP_UTF8, 0, (const char *)name_ptr, (int)name_len, wname, 255);
+    if (n <= 0) {
+        ReleaseSRWLockExclusive(&g_mutex_lock);
+        return false;
+    }
+    wname[n] = L'\0';
+    HANDLE h = CreateMutexW(NULL, FALSE, wname);
+    if (!h) {
+        ReleaseSRWLockExclusive(&g_mutex_lock);
+        return false;
+    }
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(h);
+        ReleaseSRWLockExclusive(&g_mutex_lock);
+        return false;
+    }
+    g_instance_mutex = h;
+    ReleaseSRWLockExclusive(&g_mutex_lock);
+    return true;
+}
+
+void bc_shell_release_instance(void) {
+    AcquireSRWLockExclusive(&g_mutex_lock);
+    if (g_instance_mutex) {
+        CloseHandle(g_instance_mutex);
+        g_instance_mutex = NULL;
+    }
+    ReleaseSRWLockExclusive(&g_mutex_lock);
+}
+
+bool bc_shell_open_folder(const uint8_t *path_ptr, size_t path_len) {
+    if (!path_ptr || path_len == 0) return false;
+    wchar_t wpath[512];
+    int n = MultiByteToWideChar(CP_UTF8, 0, (const char *)path_ptr, (int)path_len, wpath, 511);
+    if (n <= 0) return false;
+    wpath[n] = L'\0';
+    HINSTANCE res = ShellExecuteW(NULL, L"open", L"explorer.exe", wpath, NULL, SW_SHOWNORMAL);
+    return (uintptr_t)res > 32;
+}
+
+static uint64_t ft_to_u64(FILETIME ft) {
+    return ((uint64_t)ft.dwHighDateTime << 32) | (uint64_t)ft.dwLowDateTime;
+}
+
+int32_t bc_query_telemetry(BcTelemetry *out) {
+    if (!out) return BC_ERR_NULL;
+    ULARGE_INTEGER free_avail = {0};
+    GetDiskFreeSpaceExW(NULL, &free_avail, NULL, NULL);
+    out->disk_free_mb = free_avail.QuadPart / (1024ULL * 1024ULL);
+
+    uint32_t cpu_tenths = 0;
+    FILETIME idle_ft, kern_ft, user_ft;
+    if (GetSystemTimes(&idle_ft, &kern_ft, &user_ft)) {
+        uint64_t idle_u = ft_to_u64(idle_ft);
+        uint64_t total_u = ft_to_u64(kern_ft) + ft_to_u64(user_ft);
+        AcquireSRWLockExclusive(&g_cpu_lock);
+        if (g_cpu_has_prev && total_u > g_prev_total) {
+            uint64_t d_idle = idle_u >= g_prev_idle ? (idle_u - g_prev_idle) : 0;
+            uint64_t d_total = total_u - g_prev_total;
+            uint64_t busy = d_total >= d_idle ? (d_total - d_idle) : 0;
+            uint64_t pct = (busy * 1000ULL) / d_total;
+            cpu_tenths = (uint32_t)(pct > 1000ULL ? 1000ULL : pct);
+        }
+        g_prev_idle = idle_u;
+        g_prev_total = total_u;
+        g_cpu_has_prev = true;
+        ReleaseSRWLockExclusive(&g_cpu_lock);
+    }
+    out->cpu_tenths_pct = cpu_tenths;
+    return 0;
+}
+
+#define BC_MAX_TLS 16
+
+typedef struct BcTlsConn {
+    bool in_use;
+    uint64_t id;
+    SOCKET sock;
+    CredHandle cred;
+    CtxtHandle ctx;
+    SecPkgContext_StreamSizes sizes;
+    bool has_cred;
+    bool has_ctx;
+    uint8_t enc_buf[32768];
+    size_t enc_len;
+    uint8_t dec_buf[32768];
+    size_t dec_off;
+    size_t dec_len;
+} BcTlsConn;
+
+static SRWLOCK g_tls_lock = SRWLOCK_INIT;
+static BcTlsConn g_tls_slots[BC_MAX_TLS] = {0};
+static uint64_t g_next_tls_id = 1;
+static bool g_wsa_init = false;
+
+static void ensure_wsa(void) {
+    if (!g_wsa_init) {
+        WSADATA wsa;
+        if (WSAStartup(MAKEWORD(2, 2), &wsa) == 0) {
+            g_wsa_init = true;
+        }
+    }
+}
+
+static bool sock_send_all(SOCKET s, const uint8_t *buf, size_t len) {
+    size_t off = 0;
+    while (off < len) {
+        int sent = send(s, (const char *)(buf + off), (int)(len - off), 0);
+        if (sent <= 0) return false;
+        off += (size_t)sent;
+    }
+    return true;
+}
+
+static void tls_cleanup_conn(BcTlsConn *c) {
+    if (c->has_ctx) {
+        DeleteSecurityContext(&c->ctx);
+        c->has_ctx = false;
+    }
+    if (c->has_cred) {
+        FreeCredentialsHandle(&c->cred);
+        c->has_cred = false;
+    }
+    if (c->sock != INVALID_SOCKET && c->sock != 0) {
+        closesocket(c->sock);
+        c->sock = INVALID_SOCKET;
+    }
+    c->in_use = false;
+    c->id = 0;
+    c->enc_len = 0;
+    c->dec_off = 0;
+    c->dec_len = 0;
+}
+
+int32_t bc_tls_connect_raw(const char *host, uint16_t port, uint64_t *out_handle) {
+    if (!host || !out_handle) return BC_ERR_NULL;
+    ensure_wsa();
+
+    char port_str[16];
+    snprintf(port_str, sizeof(port_str), "%u", (unsigned)port);
+    struct addrinfo hints = {0};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_protocol = IPPROTO_TCP;
+    struct addrinfo *res = NULL;
+    if (getaddrinfo(host, port_str, &hints, &res) != 0 || !res) {
+        bc_set_last_error("DNS lookup failed");
+        return BC_ERR_FAILED;
+    }
+
+    SOCKET sock = INVALID_SOCKET;
+    for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {
+        sock = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (sock == INVALID_SOCKET) continue;
+        DWORD tv = 10000;
+        setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv, sizeof(tv));
+        setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv, sizeof(tv));
+        BOOL nd = TRUE;
+        setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (const char *)&nd, sizeof(nd));
+        if (connect(sock, ai->ai_addr, (int)ai->ai_addrlen) == 0) {
+            break;
+        }
+        closesocket(sock);
+        sock = INVALID_SOCKET;
+    }
+    freeaddrinfo(res);
+    if (sock == INVALID_SOCKET) {
+        bc_set_last_error("TCP connect failed");
+        return BC_ERR_FAILED;
+    }
+
+    SCHANNEL_CRED sc = {0};
+    sc.dwVersion = SCHANNEL_CRED_VERSION;
+    sc.dwFlags = SCH_CRED_NO_DEFAULT_CREDS | SCH_CRED_AUTO_CRED_VALIDATION | SCH_USE_STRONG_CRYPTO;
+    CredHandle cred = {0};
+    TimeStamp ts = {0};
+    SECURITY_STATUS st = AcquireCredentialsHandleA(
+        NULL,
+        UNISP_NAME_A,
+        SECPKG_CRED_OUTBOUND,
+        NULL,
+        &sc,
+        NULL,
+        NULL,
+        &cred,
+        &ts
+    );
+    if (st != SEC_E_OK) {
+        closesocket(sock);
+        bc_set_last_error("Schannel AcquireCredentialsHandle failed");
+        return BC_ERR_FAILED;
+    }
+
+    BcTlsConn temp = {0};
+    temp.sock = sock;
+    temp.cred = cred;
+    temp.has_cred = true;
+
+    DWORD req_flags = ISC_REQ_SEQUENCE_DETECT | ISC_REQ_REPLAY_DETECT | ISC_REQ_CONFIDENTIALITY |
+                      ISC_REQ_ALLOCATE_MEMORY | ISC_REQ_STREAM;
+    DWORD out_flags = 0;
+
+    SecBuffer out_buf = { .BufferType = SECBUFFER_TOKEN, .cbBuffer = 0, .pvBuffer = NULL };
+    SecBufferDesc out_desc = { .ulVersion = SECBUFFER_VERSION, .cBuffers = 1, .pBuffers = &out_buf };
+
+    st = InitializeSecurityContextA(
+        &temp.cred,
+        NULL,
+        (SEC_CHAR *)host,
+        req_flags,
+        0,
+        0,
+        NULL,
+        0,
+        &temp.ctx,
+        &out_desc,
+        &out_flags,
+        &ts
+    );
+    if (st != SEC_I_CONTINUE_NEEDED) {
+        tls_cleanup_conn(&temp);
+        bc_set_last_error("Schannel handshake init failed");
+        return BC_ERR_FAILED;
+    }
+    temp.has_ctx = true;
+    if (out_buf.cbBuffer > 0 && out_buf.pvBuffer) {
+        bool ok = sock_send_all(temp.sock, (const uint8_t *)out_buf.pvBuffer, out_buf.cbBuffer);
+        FreeContextBuffer(out_buf.pvBuffer);
+        if (!ok) {
+            tls_cleanup_conn(&temp);
+            bc_set_last_error("TLS handshake send failed");
+            return BC_ERR_FAILED;
+        }
+    }
+
+    while (st == SEC_I_CONTINUE_NEEDED || st == SEC_E_INCOMPLETE_MESSAGE) {
+        if (temp.enc_len == 0 || st == SEC_E_INCOMPLETE_MESSAGE) {
+            if (temp.enc_len >= sizeof(temp.enc_buf)) {
+                tls_cleanup_conn(&temp);
+                bc_set_last_error("TLS handshake buffer overflow");
+                return BC_ERR_FAILED;
+            }
+            int got = recv(temp.sock, (char *)(temp.enc_buf + temp.enc_len), (int)(sizeof(temp.enc_buf) - temp.enc_len), 0);
+            if (got <= 0) {
+                tls_cleanup_conn(&temp);
+                bc_set_last_error("TLS handshake recv failed");
+                return BC_ERR_FAILED;
+            }
+            temp.enc_len += (size_t)got;
+        }
+        SecBuffer in_bufs[2] = {
+            { .BufferType = SECBUFFER_TOKEN, .cbBuffer = (ULONG)temp.enc_len, .pvBuffer = temp.enc_buf },
+            { .BufferType = SECBUFFER_EMPTY, .cbBuffer = 0, .pvBuffer = NULL }
+        };
+        SecBufferDesc in_desc = { .ulVersion = SECBUFFER_VERSION, .cBuffers = 2, .pBuffers = in_bufs };
+        out_buf.BufferType = SECBUFFER_TOKEN;
+        out_buf.cbBuffer = 0;
+        out_buf.pvBuffer = NULL;
+
+        st = InitializeSecurityContextA(
+            &temp.cred,
+            &temp.ctx,
+            (SEC_CHAR *)host,
+            req_flags,
+            0,
+            0,
+            &in_desc,
+            0,
+            NULL,
+            &out_desc,
+            &out_flags,
+            &ts
+        );
+        if (st == SEC_E_INCOMPLETE_MESSAGE) {
+            continue;
+        }
+        if (st != SEC_E_OK && st != SEC_I_CONTINUE_NEEDED) {
+            if (out_buf.pvBuffer) FreeContextBuffer(out_buf.pvBuffer);
+            tls_cleanup_conn(&temp);
+            bc_set_last_error("Schannel TLS handshake rejected");
+            return BC_ERR_FAILED;
+        }
+        if (out_buf.cbBuffer > 0 && out_buf.pvBuffer) {
+            bool ok = sock_send_all(temp.sock, (const uint8_t *)out_buf.pvBuffer, out_buf.cbBuffer);
+            FreeContextBuffer(out_buf.pvBuffer);
+            if (!ok) {
+                tls_cleanup_conn(&temp);
+                bc_set_last_error("TLS handshake write failed");
+                return BC_ERR_FAILED;
+            }
+        }
+        if (in_bufs[1].BufferType == SECBUFFER_EXTRA && in_bufs[1].cbBuffer > 0) {
+            memmove(temp.enc_buf, temp.enc_buf + (temp.enc_len - in_bufs[1].cbBuffer), in_bufs[1].cbBuffer);
+            temp.enc_len = in_bufs[1].cbBuffer;
+        } else {
+            temp.enc_len = 0;
+        }
+    }
+
+    if (QueryContextAttributesA(&temp.ctx, SECPKG_ATTR_STREAM_SIZES, &temp.sizes) != SEC_E_OK) {
+        tls_cleanup_conn(&temp);
+        bc_set_last_error("TLS QueryContextAttributes failed");
+        return BC_ERR_FAILED;
+    }
+
+    AcquireSRWLockExclusive(&g_tls_lock);
+    int slot = -1;
+    for (int i = 0; i < BC_MAX_TLS; i++) {
+        if (!g_tls_slots[i].in_use) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        ReleaseSRWLockExclusive(&g_tls_lock);
+        tls_cleanup_conn(&temp);
+        bc_set_last_error("Too many TLS connections");
+        return BC_ERR_FAILED;
+    }
+    uint64_t id = g_next_tls_id++;
+    temp.in_use = true;
+    temp.id = id;
+    g_tls_slots[slot] = temp;
+    ReleaseSRWLockExclusive(&g_tls_lock);
+    *out_handle = id;
+    return 0;
+}
+
+static BcTlsConn *find_tls_locked(uint64_t handle) {
+    for (int i = 0; i < BC_MAX_TLS; i++) {
+        if (g_tls_slots[i].in_use && g_tls_slots[i].id == handle) {
+            return &g_tls_slots[i];
+        }
+    }
+    return NULL;
+}
+
+int32_t bc_tls_connect(const uint8_t *host_ptr, size_t host_len, uint16_t port, uint64_t *out_handle) {
+    if (!host_ptr || !out_handle || host_len == 0 || host_len >= 255) return BC_ERR_NULL;
+    char host[256];
+    memcpy(host, host_ptr, host_len);
+    host[host_len] = '\0';
+    return bc_tls_connect_raw(host, port, out_handle);
+}
+
+int32_t bc_tls_write(uint64_t handle, const uint8_t *ptr, size_t len) {
+    if (!ptr) return BC_ERR_NULL;
+    AcquireSRWLockExclusive(&g_tls_lock);
+    BcTlsConn *c = find_tls_locked(handle);
+    if (!c) {
+        ReleaseSRWLockExclusive(&g_tls_lock);
+        return BC_ERR_BAD_HANDLE;
+    }
+    size_t max_msg = c->sizes.cbMaximumMessage;
+    if (max_msg == 0) max_msg = 16384;
+    size_t chunk = len < max_msg ? len : max_msg;
+    size_t total = c->sizes.cbHeader + chunk + c->sizes.cbTrailer;
+    uint8_t *pkt = (uint8_t *)malloc(total);
+    if (!pkt) {
+        ReleaseSRWLockExclusive(&g_tls_lock);
+        return BC_ERR_FAILED;
+    }
+    memcpy(pkt + c->sizes.cbHeader, ptr, chunk);
+    SecBuffer bufs[4] = {
+        { .BufferType = SECBUFFER_STREAM_HEADER, .cbBuffer = c->sizes.cbHeader, .pvBuffer = pkt },
+        { .BufferType = SECBUFFER_DATA, .cbBuffer = (ULONG)chunk, .pvBuffer = pkt + c->sizes.cbHeader },
+        { .BufferType = SECBUFFER_STREAM_TRAILER, .cbBuffer = c->sizes.cbTrailer, .pvBuffer = pkt + c->sizes.cbHeader + chunk },
+        { .BufferType = SECBUFFER_EMPTY, .cbBuffer = 0, .pvBuffer = NULL }
+    };
+    SecBufferDesc desc = { .ulVersion = SECBUFFER_VERSION, .cBuffers = 4, .pBuffers = bufs };
+    SECURITY_STATUS st = EncryptMessage(&c->ctx, 0, &desc, 0);
+    bool ok = false;
+    if (st == SEC_E_OK) {
+        size_t wire_len = bufs[0].cbBuffer + bufs[1].cbBuffer + bufs[2].cbBuffer;
+        ok = sock_send_all(c->sock, pkt, wire_len);
+    }
+    free(pkt);
+    ReleaseSRWLockExclusive(&g_tls_lock);
+    if (!ok) {
+        bc_set_last_error("TLS write failed");
+        return BC_ERR_FAILED;
+    }
+    return (int32_t)chunk;
+}
+
+int32_t bc_tls_write_all(uint64_t handle, const uint8_t *data, size_t len) {
+    size_t off = 0;
+    while (off < len) {
+        int32_t n = bc_tls_write(handle, data + off, len - off);
+        if (n <= 0) return BC_ERR_FAILED;
+        off += (size_t)n;
+    }
+    return 0;
+}
+
+int32_t bc_tls_read(uint64_t handle, uint8_t *ptr, size_t cap) {
+    if (!ptr || cap == 0) return BC_ERR_NULL;
+    AcquireSRWLockExclusive(&g_tls_lock);
+    BcTlsConn *c = find_tls_locked(handle);
+    if (!c) {
+        ReleaseSRWLockExclusive(&g_tls_lock);
+        return BC_ERR_BAD_HANDLE;
+    }
+    for (;;) {
+        if (c->dec_off < c->dec_len) {
+            size_t avail = c->dec_len - c->dec_off;
+            size_t take = avail < cap ? avail : cap;
+            memcpy(ptr, c->dec_buf + c->dec_off, take);
+            c->dec_off += take;
+            if (c->dec_off >= c->dec_len) {
+                c->dec_off = 0;
+                c->dec_len = 0;
+            }
+            ReleaseSRWLockExclusive(&g_tls_lock);
+            return (int32_t)take;
+        }
+        if (c->enc_len > 0) {
+            SecBuffer bufs[4] = {
+                { .BufferType = SECBUFFER_DATA, .cbBuffer = (ULONG)c->enc_len, .pvBuffer = c->enc_buf },
+                { .BufferType = SECBUFFER_EMPTY, .cbBuffer = 0, .pvBuffer = NULL },
+                { .BufferType = SECBUFFER_EMPTY, .cbBuffer = 0, .pvBuffer = NULL },
+                { .BufferType = SECBUFFER_EMPTY, .cbBuffer = 0, .pvBuffer = NULL }
+            };
+            SecBufferDesc desc = { .ulVersion = SECBUFFER_VERSION, .cBuffers = 4, .pBuffers = bufs };
+            SECURITY_STATUS st = DecryptMessage(&c->ctx, &desc, 0, NULL);
+            if (st == SEC_E_OK) {
+                size_t extra_len = 0;
+                uint8_t *extra_ptr = NULL;
+                for (int i = 0; i < 4; i++) {
+                    if (bufs[i].BufferType == SECBUFFER_DATA && bufs[i].cbBuffer > 0) {
+                        size_t n = bufs[i].cbBuffer;
+                        if (n > sizeof(c->dec_buf)) n = sizeof(c->dec_buf);
+                        memcpy(c->dec_buf, bufs[i].pvBuffer, n);
+                        c->dec_off = 0;
+                        c->dec_len = n;
+                    } else if (bufs[i].BufferType == SECBUFFER_EXTRA && bufs[i].cbBuffer > 0) {
+                        extra_ptr = (uint8_t *)bufs[i].pvBuffer;
+                        extra_len = bufs[i].cbBuffer;
+                    }
+                }
+                if (extra_ptr && extra_len > 0) {
+                    memmove(c->enc_buf, extra_ptr, extra_len);
+                    c->enc_len = extra_len;
+                } else {
+                    c->enc_len = 0;
+                }
+                continue;
+            } else if (st != SEC_E_INCOMPLETE_MESSAGE) {
+                ReleaseSRWLockExclusive(&g_tls_lock);
+                bc_set_last_error("TLS decrypt failed");
+                return BC_ERR_FAILED;
+            }
+        }
+        if (c->enc_len >= sizeof(c->enc_buf)) {
+            ReleaseSRWLockExclusive(&g_tls_lock);
+            return BC_ERR_FAILED;
+        }
+        int got = recv(c->sock, (char *)(c->enc_buf + c->enc_len), (int)(sizeof(c->enc_buf) - c->enc_len), 0);
+        if (got <= 0) {
+            ReleaseSRWLockExclusive(&g_tls_lock);
+            bc_set_last_error("TLS read EOF/timeout");
+            return BC_ERR_FAILED;
+        }
+        c->enc_len += (size_t)got;
+    }
+}
+
+int32_t bc_tls_read_exact(uint64_t handle, uint8_t *out, size_t len) {
+    size_t off = 0;
+    while (off < len) {
+        int32_t n = bc_tls_read(handle, out + off, len - off);
+        if (n <= 0) return BC_ERR_FAILED;
+        off += (size_t)n;
+    }
+    return 0;
+}
+
+void bc_tls_try_drain(uint64_t handle) {
+    AcquireSRWLockExclusive(&g_tls_lock);
+    BcTlsConn *c = find_tls_locked(handle);
+    if (c) {
+        DWORD tv = 150;
+        setsockopt(c->sock, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv, sizeof(tv));
+    }
+    ReleaseSRWLockExclusive(&g_tls_lock);
+    uint8_t tmp[1024];
+    (void)bc_tls_read(handle, tmp, sizeof(tmp));
+}
+
+int32_t bc_tls_close(uint64_t handle) {
+    AcquireSRWLockExclusive(&g_tls_lock);
+    BcTlsConn *c = find_tls_locked(handle);
+    if (!c) {
+        ReleaseSRWLockExclusive(&g_tls_lock);
+        return BC_ERR_BAD_HANDLE;
+    }
+    tls_cleanup_conn(c);
+    ReleaseSRWLockExclusive(&g_tls_lock);
+    return 0;
+}
