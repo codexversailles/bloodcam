@@ -94,6 +94,8 @@ struct BcVideoEncoder {
     size_t sps_len;
     uint8_t pps[256];
     size_t pps_len;
+    uint8_t *avcc_buf;
+    size_t avcc_cap;
 };
 
 static size_t find_start_code(const uint8_t *buf, size_t len, size_t pos, size_t *sc_len) {
@@ -148,10 +150,15 @@ static int pull_video_mft_once(BcVideoEncoder *e, BcPacketEmitFn emit, void *ctx
         BYTE *ptr = NULL;
         DWORD cur_len = 0;
         if (SUCCEEDED(IMFMediaBuffer_Lock(cbuf, &ptr, NULL, &cur_len)) && ptr && cur_len > 0) {
-            uint8_t *avcc = (uint8_t *)malloc(cur_len + 128);
+            size_t need_avcc = (size_t)cur_len + 128u;
+            if (e->avcc_cap < need_avcc) {
+                uint8_t *nb = (uint8_t *)realloc(e->avcc_buf, need_avcc);
+                if (nb) { e->avcc_buf = nb; e->avcc_cap = need_avcc; }
+            }
+            uint8_t *avcc = e->avcc_buf;
             size_t avcc_len = 0;
             bool keyframe = false;
-            if (avcc) {
+            if (avcc && e->avcc_cap >= need_avcc) {
                 size_t pos = 0;
                 while (pos < cur_len) {
                     size_t sc = 0;
@@ -206,7 +213,6 @@ static int pull_video_mft_once(BcVideoEncoder *e, BcPacketEmitFn emit, void *ctx
                     e->frame_index++;
                     emit(ctx, &pkt);
                 }
-                free(avcc);
             }
             IMFMediaBuffer_Unlock(cbuf);
         }
@@ -354,7 +360,8 @@ static BcVideoEncoder *try_open_video_mft(
     enc->fps = fps;
     enc->codec = codec;
     enc->provides_samples = (osi.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES)) != 0;
-    enc->out_buf_size = osi.cbSize > 262144 ? osi.cbSize : 262144;
+    uint32_t min_out = (width * height >= 2560u * 1440u) ? 1048576u : 262144u;
+    enc->out_buf_size = osi.cbSize > min_out ? osi.cbSize : min_out;
     return enc;
 
 fail:
@@ -413,6 +420,7 @@ void bc_mf_video_close(BcVideoEncoder *enc) {
         IMFActivate_ShutdownObject(enc->act);
         IMFActivate_Release(enc->act);
     }
+    free(enc->avcc_buf);
     free(enc);
 }
 
@@ -444,7 +452,7 @@ static bool async_wait_for_input(BcVideoEncoder *enc, BcPacketEmitFn emit, void 
 }
 
 static void async_poll_events(BcVideoEncoder *enc, BcPacketEmitFn emit, void *ctx) {
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < 32; i++) {
         IMFMediaEvent *ev = NULL;
         HRESULT hr = IMFMediaEventGenerator_GetEvent(enc->evgen, MF_EVENT_FLAG_NO_WAIT, &ev);
         if (FAILED(hr) || !ev) break;

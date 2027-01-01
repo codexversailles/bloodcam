@@ -31,7 +31,10 @@ fn run_selftest(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Cl
     let shot = false
     let p720 = false
     let p1080 = false
+    let p1440 = false
+    let p4k = false
     let target_fps: u32 = 30
+    let bitrate_mbps: u32 = 8
     let use_region = false
     let webcam = false
     let tracks: u32 = 1
@@ -63,6 +66,10 @@ fn run_selftest(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Cl
             p720 = true
         } else if a == "1080" {
             p1080 = true
+        } else if a == "1440" {
+            p1440 = true
+        } else if a == "4k" {
+            p4k = true
         } else if a == "60" {
             target_fps = 60
         } else if a == "region" {
@@ -80,20 +87,23 @@ fn run_selftest(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Cl
             if parse_u32_flag(a, "tracks=") is .Some(tr_n) {
                 tracks = if tr_n < 1 { 1 } else if tr_n > 4 { 4 } else { tr_n }
             }
+            if parse_u32_flag(a, "br=") is .Some(mb) {
+                bitrate_mbps = if mb < 2 { 2 } else if mb > 80 { 80 } else { mb }
+            }
         }
     }
 
     let cfg = bc_ffi.BcSessionConfig {
         display_index: 0,
         fps: target_fps,
-        out_width: if p1080 { 1920 } else if p720 { 1280 } else if use_region { 960 } else { 1280 },
-        out_height: if p1080 { 1080 } else if p720 { 720 } else if use_region { 540 } else { 720 },
+        out_width: if p4k { 3840 } else if p1440 { 2560 } else if p1080 { 1920 } else if p720 { 1280 } else if use_region { 960 } else { 1280 },
+        out_height: if p4k { 2160 } else if p1440 { 1440 } else if p1080 { 1080 } else if p720 { 720 } else if use_region { 540 } else { 720 },
         crop_x: if use_region { 480 } else { 0 },
         crop_y: if use_region { 270 } else { 0 },
         crop_w: if use_region { 960 } else { 0 },
         crop_h: if use_region { 540 } else { 0 },
         codec: codec_id,
-        bitrate_bps: 8_000_000,
+        bitrate_bps: bitrate_mbps * 1_000_000,
         audio_tracks: tracks,
         preview_fps: preview_fps,
         webcam_overlay: webcam,

@@ -2,7 +2,7 @@
 #include <objbase.h>
 
 #define BC_MAX_SESSIONS 8
-#define BC_MAX_PKT_Q 512u
+#define BC_MAX_PKT_Q 2048u
 
 typedef struct QueuedPkt {
     BcPacketHeader hdr;
@@ -97,7 +97,7 @@ static void store_preview(BcSession *s, const uint8_t *bgra, uint32_t w, uint32_
             if (ns) { s->snap_buf = ns; s->snap_cap = n; }
         }
         if (s->snap_buf && s->snap_cap >= n) {
-            bc_bgra_to_rgba(bgra, n, s->snap_buf);
+            memcpy(s->snap_buf, bgra, n);
             s->snap_w = w;
             s->snap_h = h;
             s->snap_seq++;
@@ -504,7 +504,7 @@ int32_t bc_session_copy_snapshot(uint64_t handle, BcFrameInfo *out_info, uint8_t
     out_info->height = s->snap_h;
     out_info->byte_len = (uint32_t)n;
     out_info->seq = s->snap_seq;
-    memcpy(out_ptr, s->snap_buf, n);
+    bc_bgra_to_rgba(s->snap_buf, n, out_ptr);
     ReleaseSRWLockShared(&s->lock);
     ReleaseSRWLockShared(&g_sess_lock);
     return 0;

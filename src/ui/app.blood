@@ -691,7 +691,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             }
             let hdr = bc_ffi.BcPacketHeader { track_id: 0, dts: 0, duration: 0, payload_len: 0, keyframe: false }
             let pcap = pkt_buf.len().to_u32()
-            for _ in 0..48 {
+            for _ in 0..128 {
                 if bc_ffi.BcNative.session_pop_packet(h, mut hdr, mut pkt_buf.items.slice_mut(0, pcap.to_u64())) != 0 {
                     break
                 }
