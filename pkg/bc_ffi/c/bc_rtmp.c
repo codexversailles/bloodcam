@@ -1,7 +1,7 @@
 #include "bc_internal.h"
 
 #define RTMP_CHUNK_OUT 4096u
-#define RTMP_MAX_QUEUE 360u
+#define RTMP_MAX_QUEUE 512u
 #define BC_MAX_RTMP 8
 
 typedef struct RtmpUrl {
@@ -183,7 +183,7 @@ static bool tr_connect(RtmpTransport *t, const RtmpUrl *ep) {
         setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv, sizeof(tv));
         BOOL nd = TRUE;
         setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (const char *)&nd, sizeof(nd));
-        int sndbuf = 262144;
+        int sndbuf = 524288;
         setsockopt(s, SOL_SOCKET, SO_SNDBUF, (const char *)&sndbuf, sizeof(sndbuf));
         int rcvbuf = 65536;
         setsockopt(s, SOL_SOCKET, SO_RCVBUF, (const char *)&rcvbuf, sizeof(rcvbuf));
@@ -383,6 +383,7 @@ static bool do_rtmp_handshake(RtmpTransport *tr, const RtmpPub *p) {
 
 static DWORD WINAPI rtmp_worker(LPVOID param) {
     RtmpPub *p = (RtmpPub *)param;
+    (void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     RtmpTransport tr = {0};
     if (!tr_connect(&tr, &p->ep) || !do_rtmp_handshake(&tr, p)) {
         tr_close(&tr);

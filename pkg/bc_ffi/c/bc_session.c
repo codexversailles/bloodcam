@@ -108,6 +108,7 @@ static void store_preview(BcSession *s, const uint8_t *bgra, uint32_t w, uint32_
 
 static DWORD WINAPI session_worker(LPVOID param) {
     BcSession *s = (BcSession *)param;
+    (void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     (void)CoInitializeEx(NULL, COINIT_MULTITHREADED);
 
     uint32_t prev_w = 768u;
@@ -316,15 +317,17 @@ static DWORD WINAPI session_worker(LPVOID param) {
         LONGLONG rem_qpc = target_qpc - qpc_now.QuadPart;
         if (rem_qpc > 0) {
             LONGLONG wait_100ns = (rem_qpc * 10000000LL) / qpf.QuadPart;
-            if (htimer && wait_100ns > 5000LL) {
+            if (htimer && wait_100ns > 10000LL) {
                 LARGE_INTEGER due;
-                due.QuadPart = -wait_100ns;
+                due.QuadPart = -(wait_100ns - 5000LL);
                 if (SetWaitableTimer(htimer, &due, 0, NULL, NULL, FALSE)) {
                     WaitForSingleObject(htimer, 100);
                 }
-            } else {
-                DWORD ms = (DWORD)(wait_100ns / 10000LL);
-                if (ms > 0) Sleep(ms);
+            }
+            for (;;) {
+                QueryPerformanceCounter(&qpc_now);
+                if (qpc_now.QuadPart >= target_qpc || InterlockedCompareExchange(&s->stop, 0, 0)) break;
+                SwitchToThread();
             }
         } else if (-rem_qpc > (LONGLONG)(qpc_per_frame * 3.0)) {
             qpc_start.QuadPart = qpc_now.QuadPart - (LONGLONG)((double)frame_no * qpc_per_frame);

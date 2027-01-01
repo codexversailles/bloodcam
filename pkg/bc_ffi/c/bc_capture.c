@@ -190,17 +190,21 @@ struct BcDxgiCap {
     ID3D11VideoContext *vctx;
     ID3D11VideoProcessorEnumerator *nv12_enum;
     ID3D11VideoProcessor *nv12_proc;
-    ID3D11Texture2D *nv12_tex[2];
-    ID3D11VideoProcessorOutputView *nv12_view[2];
+    ID3D11VideoProcessorInputView *nv12_iv;
+    ID3D11Texture2D *nv12_tex[3];
+    ID3D11VideoProcessorOutputView *nv12_view[3];
     ID3D11Texture2D *nv12_staging;
     uint32_t nv12_idx;
     bool nv12_valid;
 
     ID3D11VideoProcessorEnumerator *prev_enum;
     ID3D11VideoProcessor *prev_proc;
+    ID3D11VideoProcessorInputView *prev_iv;
     ID3D11Texture2D *prev_tex;
     ID3D11VideoProcessorOutputView *prev_view;
-    ID3D11Texture2D *prev_staging;
+    ID3D11Texture2D *prev_staging[2];
+    uint32_t prev_stage_idx;
+    bool prev_stage_primed;
 
     uint32_t out_w;
     uint32_t out_h;
@@ -227,8 +231,10 @@ static ID3D11Texture2D *make_tex(ID3D11Device *dev, uint32_t w, uint32_t h, DXGI
 }
 
 static void release_vp(BcDxgiCap *c) {
+    if (c->nv12_iv) { ID3D11VideoProcessorInputView_Release(c->nv12_iv); c->nv12_iv = NULL; }
+    if (c->prev_iv) { ID3D11VideoProcessorInputView_Release(c->prev_iv); c->prev_iv = NULL; }
     if (c->nv12_staging) { ID3D11Texture2D_Release(c->nv12_staging); c->nv12_staging = NULL; }
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
         if (c->nv12_view[i]) { ID3D11VideoProcessorOutputView_Release(c->nv12_view[i]); c->nv12_view[i] = NULL; }
         if (c->nv12_tex[i]) { ID3D11Texture2D_Release(c->nv12_tex[i]); c->nv12_tex[i] = NULL; }
     }
@@ -236,7 +242,11 @@ static void release_vp(BcDxgiCap *c) {
     c->nv12_valid = false;
     if (c->nv12_proc) { ID3D11VideoProcessor_Release(c->nv12_proc); c->nv12_proc = NULL; }
     if (c->nv12_enum) { ID3D11VideoProcessorEnumerator_Release(c->nv12_enum); c->nv12_enum = NULL; }
-    if (c->prev_staging) { ID3D11Texture2D_Release(c->prev_staging); c->prev_staging = NULL; }
+    for (int i = 0; i < 2; i++) {
+        if (c->prev_staging[i]) { ID3D11Texture2D_Release(c->prev_staging[i]); c->prev_staging[i] = NULL; }
+    }
+    c->prev_stage_idx = 0;
+    c->prev_stage_primed = false;
     if (c->prev_view) { ID3D11VideoProcessorOutputView_Release(c->prev_view); c->prev_view = NULL; }
     if (c->prev_tex) { ID3D11Texture2D_Release(c->prev_tex); c->prev_tex = NULL; }
     if (c->prev_proc) { ID3D11VideoProcessor_Release(c->prev_proc); c->prev_proc = NULL; }
@@ -264,7 +274,7 @@ static bool init_vp(BcDxgiCap *c, uint32_t sw, uint32_t sh) {
         out_cs.YCbCr_Matrix = 1;
         out_cs.Nominal_Range = 1;
         ID3D11VideoContext_VideoProcessorSetOutputColorSpace(c->vctx, c->nv12_proc, &out_cs);
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < 3; i++) {
             c->nv12_tex[i] = make_tex(c->dev, c->out_w, c->out_h, DXGI_FORMAT_NV12, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET, 0);
             if (!c->nv12_tex[i]) { release_vp(c); return false; }
             if (FAILED(ID3D11VideoDevice_CreateVideoProcessorOutputView(c->vdev, (ID3D11Resource *)c->nv12_tex[i], c->nv12_enum, &ovd, &c->nv12_view[i]))) {
@@ -274,6 +284,11 @@ static bool init_vp(BcDxgiCap *c, uint32_t sw, uint32_t sh) {
         }
         c->nv12_staging = make_tex(c->dev, c->out_w, c->out_h, DXGI_FORMAT_NV12, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ);
         if (!c->nv12_staging) { release_vp(c); return false; }
+        if (c->gpu_copy) {
+            D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd = {0};
+            ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+            (void)ID3D11VideoDevice_CreateVideoProcessorInputView(c->vdev, (ID3D11Resource *)c->gpu_copy, c->nv12_enum, &ivd, &c->nv12_iv);
+        }
     }
 
     D3D11_VIDEO_PROCESSOR_CONTENT_DESC pcd = {0};
@@ -286,9 +301,15 @@ static bool init_vp(BcDxgiCap *c, uint32_t sw, uint32_t sh) {
     if (FAILED(ID3D11VideoDevice_CreateVideoProcessorEnumerator(c->vdev, &pcd, &c->prev_enum))) { release_vp(c); return false; }
     if (FAILED(ID3D11VideoDevice_CreateVideoProcessor(c->vdev, c->prev_enum, 0, &c->prev_proc))) { release_vp(c); return false; }
     c->prev_tex = make_tex(c->dev, c->prev_w, c->prev_h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET, 0);
-    c->prev_staging = make_tex(c->dev, c->prev_w, c->prev_h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ);
-    if (!c->prev_tex || !c->prev_staging) { release_vp(c); return false; }
+    c->prev_staging[0] = make_tex(c->dev, c->prev_w, c->prev_h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ);
+    c->prev_staging[1] = make_tex(c->dev, c->prev_w, c->prev_h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ);
+    if (!c->prev_tex || !c->prev_staging[0] || !c->prev_staging[1]) { release_vp(c); return false; }
     if (FAILED(ID3D11VideoDevice_CreateVideoProcessorOutputView(c->vdev, (ID3D11Resource *)c->prev_tex, c->prev_enum, &ovd, &c->prev_view))) { release_vp(c); return false; }
+    if (c->gpu_copy) {
+        D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd = {0};
+        ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+        (void)ID3D11VideoDevice_CreateVideoProcessorInputView(c->vdev, (ID3D11Resource *)c->gpu_copy, c->prev_enum, &ivd, &c->prev_iv);
+    }
 
     c->vp_ready = true;
     return true;
@@ -404,12 +425,16 @@ static int acquire_to_gpu(BcDxgiCap *c, uint32_t timeout_ms) {
 }
 
 static bool vp_blt_to_bgra(BcDxgiCap *c, RECT crop, uint8_t **buf, size_t *cap_bytes) {
-    if (!c->vp_ready || !c->prev_proc || !c->prev_view || !c->prev_staging) return false;
-    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd = {0};
-    ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
-    ID3D11VideoProcessorInputView *iv = NULL;
-    if (FAILED(ID3D11VideoDevice_CreateVideoProcessorInputView(c->vdev, (ID3D11Resource *)c->gpu_copy, c->prev_enum, &ivd, &iv))) {
-        return false;
+    if (!c->vp_ready || !c->prev_proc || !c->prev_view || !c->prev_staging[0] || !c->prev_staging[1]) return false;
+    ID3D11VideoProcessorInputView *iv = c->prev_iv;
+    bool owned_iv = false;
+    if (!iv) {
+        D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd = {0};
+        ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+        if (FAILED(ID3D11VideoDevice_CreateVideoProcessorInputView(c->vdev, (ID3D11Resource *)c->gpu_copy, c->prev_enum, &ivd, &iv))) {
+            return false;
+        }
+        owned_iv = true;
     }
     RECT dst = { 0, 0, (LONG)c->prev_w, (LONG)c->prev_h };
     ID3D11VideoContext_VideoProcessorSetStreamSourceRect(c->vctx, c->prev_proc, 0, TRUE, &crop);
@@ -418,17 +443,25 @@ static bool vp_blt_to_bgra(BcDxgiCap *c, RECT crop, uint8_t **buf, size_t *cap_b
     st.Enable = TRUE;
     st.pInputSurface = iv;
     HRESULT hr = ID3D11VideoContext_VideoProcessorBlt(c->vctx, c->prev_proc, c->prev_view, 0, 1, &st);
-    ID3D11VideoProcessorInputView_Release(iv);
+    if (owned_iv) ID3D11VideoProcessorInputView_Release(iv);
     if (FAILED(hr)) return false;
 
-    ID3D11DeviceContext_CopyResource(c->ctx, (ID3D11Resource *)c->prev_staging, (ID3D11Resource *)c->prev_tex);
+    uint32_t cur = c->prev_stage_idx;
+    uint32_t read_idx = cur ^ 1u;
+    ID3D11DeviceContext_CopyResource(c->ctx, (ID3D11Resource *)c->prev_staging[cur], (ID3D11Resource *)c->prev_tex);
+    c->prev_stage_idx = read_idx;
+    if (!c->prev_stage_primed) {
+        c->prev_stage_primed = true;
+        read_idx = cur;
+    }
     D3D11_MAPPED_SUBRESOURCE map = {0};
-    if (FAILED(ID3D11DeviceContext_Map(c->ctx, (ID3D11Resource *)c->prev_staging, 0, D3D11_MAP_READ, 0, &map))) return false;
+    UINT map_flags = (read_idx == cur) ? 0u : D3D11_MAP_FLAG_DO_NOT_WAIT;
+    if (FAILED(ID3D11DeviceContext_Map(c->ctx, (ID3D11Resource *)c->prev_staging[read_idx], 0, D3D11_MAP_READ, map_flags, &map))) return false;
     size_t row_bytes = (size_t)c->prev_w * 4;
     size_t need = row_bytes * (size_t)c->prev_h;
     if (*cap_bytes < need) {
         uint8_t *nb = (uint8_t *)realloc(*buf, need);
-        if (!nb) { ID3D11DeviceContext_Unmap(c->ctx, (ID3D11Resource *)c->prev_staging, 0); return false; }
+        if (!nb) { ID3D11DeviceContext_Unmap(c->ctx, (ID3D11Resource *)c->prev_staging[read_idx], 0); return false; }
         *buf = nb;
         *cap_bytes = need;
     }
@@ -436,7 +469,7 @@ static bool vp_blt_to_bgra(BcDxgiCap *c, RECT crop, uint8_t **buf, size_t *cap_b
     for (uint32_t r = 0; r < c->prev_h; r++) {
         memcpy(*buf + (size_t)r * row_bytes, src + (size_t)r * map.RowPitch, row_bytes);
     }
-    ID3D11DeviceContext_Unmap(c->ctx, (ID3D11Resource *)c->prev_staging, 0);
+    ID3D11DeviceContext_Unmap(c->ctx, (ID3D11Resource *)c->prev_staging[read_idx], 0);
     return true;
 }
 
@@ -498,12 +531,16 @@ int bc_dxgi_capture_nv12_gpu(
         crop.right = (LONG)c->src_w;
         crop.bottom = (LONG)c->src_h;
     }
-    uint32_t next_idx = c->nv12_valid ? (c->nv12_idx ^ 1u) : 0u;
-    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd = {0};
-    ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
-    ID3D11VideoProcessorInputView *iv = NULL;
-    HRESULT hr_iv = ID3D11VideoDevice_CreateVideoProcessorInputView(c->vdev, (ID3D11Resource *)c->gpu_copy, c->nv12_enum, &ivd, &iv);
-    if (FAILED(hr_iv)) return -1;
+    uint32_t next_idx = c->nv12_valid ? ((c->nv12_idx + 1u) % 3u) : 0u;
+    ID3D11VideoProcessorInputView *iv = c->nv12_iv;
+    bool owned_iv = false;
+    if (!iv) {
+        D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd = {0};
+        ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+        HRESULT hr_iv = ID3D11VideoDevice_CreateVideoProcessorInputView(c->vdev, (ID3D11Resource *)c->gpu_copy, c->nv12_enum, &ivd, &iv);
+        if (FAILED(hr_iv)) return -1;
+        owned_iv = true;
+    }
     RECT dst = { 0, 0, (LONG)c->out_w, (LONG)c->out_h };
     ID3D11VideoContext_VideoProcessorSetStreamSourceRect(c->vctx, c->nv12_proc, 0, TRUE, &crop);
     ID3D11VideoContext_VideoProcessorSetStreamDestRect(c->vctx, c->nv12_proc, 0, TRUE, &dst);
@@ -511,7 +548,7 @@ int bc_dxgi_capture_nv12_gpu(
     st.Enable = TRUE;
     st.pInputSurface = iv;
     HRESULT hr = ID3D11VideoContext_VideoProcessorBlt(c->vctx, c->nv12_proc, c->nv12_view[next_idx], 0, 1, &st);
-    ID3D11VideoProcessorInputView_Release(iv);
+    if (owned_iv) ID3D11VideoProcessorInputView_Release(iv);
     if (FAILED(hr)) return -1;
     c->nv12_idx = next_idx;
     c->nv12_valid = true;

@@ -30,6 +30,8 @@ fn run_selftest(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Cl
     let preview_fps: u32 = 0
     let shot = false
     let p720 = false
+    let p1080 = false
+    let target_fps: u32 = 30
     let use_region = false
     let webcam = false
     let tracks: u32 = 1
@@ -59,6 +61,10 @@ fn run_selftest(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Cl
             shot = true
         } else if a == "720" {
             p720 = true
+        } else if a == "1080" {
+            p1080 = true
+        } else if a == "60" {
+            target_fps = 60
         } else if a == "region" {
             use_region = true
         } else if a == "webcam" {
@@ -79,9 +85,9 @@ fn run_selftest(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Cl
 
     let cfg = bc_ffi.BcSessionConfig {
         display_index: 0,
-        fps: 30,
-        out_width: if p720 { 1280 } else if use_region { 960 } else { 1280 },
-        out_height: if p720 { 720 } else if use_region { 540 } else { 720 },
+        fps: target_fps,
+        out_width: if p1080 { 1920 } else if p720 { 1280 } else if use_region { 960 } else { 1280 },
+        out_height: if p1080 { 1080 } else if p720 { 720 } else if use_region { 540 } else { 720 },
         crop_x: if use_region { 480 } else { 0 },
         crop_y: if use_region { 270 } else { 0 },
         crop_w: if use_region { 960 } else { 0 },

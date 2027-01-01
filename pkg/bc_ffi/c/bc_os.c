@@ -375,6 +375,8 @@ typedef struct BcTlsConn {
     uint8_t dec_buf[32768];
     size_t dec_off;
     size_t dec_len;
+    uint8_t *tx_buf;
+    size_t tx_cap;
 } BcTlsConn;
 
 static SRWLOCK g_tls_lock = SRWLOCK_INIT;
@@ -419,6 +421,9 @@ static void tls_cleanup_conn(BcTlsConn *c) {
     c->enc_len = 0;
     c->dec_off = 0;
     c->dec_len = 0;
+    free(c->tx_buf);
+    c->tx_buf = NULL;
+    c->tx_cap = 0;
 }
 
 int32_t bc_tls_connect_raw(const char *host, uint16_t port, uint64_t *out_handle) {
@@ -446,7 +451,7 @@ int32_t bc_tls_connect_raw(const char *host, uint16_t port, uint64_t *out_handle
         setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv, sizeof(tv));
         BOOL nd = TRUE;
         setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (const char *)&nd, sizeof(nd));
-        int sndbuf = 262144;
+        int sndbuf = 524288;
         setsockopt(sock, SOL_SOCKET, SO_SNDBUF, (const char *)&sndbuf, sizeof(sndbuf));
         int rcvbuf = 65536;
         setsockopt(sock, SOL_SOCKET, SO_RCVBUF, (const char *)&rcvbuf, sizeof(rcvbuf));
@@ -648,11 +653,16 @@ int32_t bc_tls_write(uint64_t handle, const uint8_t *ptr, size_t len) {
     if (max_msg == 0) max_msg = 16384;
     size_t chunk = len < max_msg ? len : max_msg;
     size_t total = c->sizes.cbHeader + chunk + c->sizes.cbTrailer;
-    uint8_t *pkt = (uint8_t *)malloc(total);
-    if (!pkt) {
-        ReleaseSRWLockExclusive(&g_tls_lock);
-        return BC_ERR_FAILED;
+    if (c->tx_cap < total) {
+        uint8_t *nb = (uint8_t *)realloc(c->tx_buf, total);
+        if (!nb) {
+            ReleaseSRWLockExclusive(&g_tls_lock);
+            return BC_ERR_FAILED;
+        }
+        c->tx_buf = nb;
+        c->tx_cap = total;
     }
+    uint8_t *pkt = c->tx_buf;
     memcpy(pkt + c->sizes.cbHeader, ptr, chunk);
     SecBuffer bufs[4] = {
         { .BufferType = SECBUFFER_STREAM_HEADER, .cbBuffer = c->sizes.cbHeader, .pvBuffer = pkt },
@@ -667,7 +677,6 @@ int32_t bc_tls_write(uint64_t handle, const uint8_t *ptr, size_t len) {
         size_t wire_len = bufs[0].cbBuffer + bufs[1].cbBuffer + bufs[2].cbBuffer;
         ok = sock_send_all(c->sock, pkt, wire_len);
     }
-    free(pkt);
     ReleaseSRWLockExclusive(&g_tls_lock);
     if (!ok) {
         bc_set_last_error("TLS write failed");
