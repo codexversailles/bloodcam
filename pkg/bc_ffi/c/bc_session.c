@@ -40,6 +40,7 @@ typedef struct BcSession {
     uint64_t snap_seq;
 
     BcAudioEngine *audio;
+    volatile LONGLONG rtmp_handle;
     HANDLE worker;
 } BcSession;
 
@@ -49,6 +50,13 @@ static uint64_t g_next_sess_id = 1;
 
 static void emit_pkt_cb(void *ctx, const BcEncodedPacket *pkt) {
     BcSession *s = (BcSession *)ctx;
+    uint64_t rh = (uint64_t)InterlockedCompareExchange64(&s->rtmp_handle, 0, 0);
+    if (rh != 0 && (pkt->track_id == 1 || pkt->track_id == 2)) {
+        uint32_t dts_ms = (pkt->track_id == 1)
+            ? (uint32_t)(pkt->dts / 90ULL)
+            : (uint32_t)(pkt->dts / 48ULL);
+        (void)bc_rtmp_push_packet(rh, pkt->track_id, dts_ms, pkt->keyframe, pkt->data, pkt->len);
+    }
     uint8_t *cp = (uint8_t *)malloc(pkt->len);
     if (!cp) return;
     memcpy(cp, pkt->data, pkt->len);
@@ -185,8 +193,14 @@ static DWORD WINAPI session_worker(LPVOID param) {
     };
     size_t nv12_len = (size_t)s->out_w * (size_t)s->out_h * 3 / 2;
 
+    LARGE_INTEGER qpf = {0}, qpc_start = {0}, qpc_now = {0};
+    QueryPerformanceFrequency(&qpf);
+    QueryPerformanceCounter(&qpc_start);
+    HANDLE htimer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    if (!htimer) htimer = CreateWaitableTimerW(NULL, FALSE, NULL);
+    double qpc_per_frame = (double)qpf.QuadPart / (double)s->fps;
+
     while (!InterlockedCompareExchange(&s->stop, 0, 0)) {
-        DWORD t0 = GetTickCount();
         bool want_prev = (prev_step > 0 && (frame_no % prev_step) == 0);
         bool have_nv12 = false;
         bool prev_upd = false;
@@ -248,6 +262,8 @@ static DWORD WINAPI session_worker(LPVOID param) {
                     memcpy(s->vcfg, tmp, cl);
                     s->vcfg_len = cl;
                     ReleaseSRWLockExclusive(&s->lock);
+                    uint64_t rh = (uint64_t)InterlockedCompareExchange64(&s->rtmp_handle, 0, 0);
+                    if (rh != 0) (void)bc_rtmp_set_video_config(rh, tmp, cl);
                 }
             }
         }
@@ -264,9 +280,26 @@ static DWORD WINAPI session_worker(LPVOID param) {
         }
 
         frame_no++;
-        DWORD dt = GetTickCount() - t0;
-        if ((double)dt < frame_ms) Sleep((DWORD)(frame_ms - (double)dt));
+        QueryPerformanceCounter(&qpc_now);
+        LONGLONG target_qpc = qpc_start.QuadPart + (LONGLONG)((double)frame_no * qpc_per_frame);
+        LONGLONG rem_qpc = target_qpc - qpc_now.QuadPart;
+        if (rem_qpc > 0) {
+            LONGLONG wait_100ns = (rem_qpc * 10000000LL) / qpf.QuadPart;
+            if (htimer && wait_100ns > 5000LL) {
+                LARGE_INTEGER due;
+                due.QuadPart = -wait_100ns;
+                if (SetWaitableTimer(htimer, &due, 0, NULL, NULL, FALSE)) {
+                    WaitForSingleObject(htimer, 100);
+                }
+            } else {
+                DWORD ms = (DWORD)(wait_100ns / 10000LL);
+                if (ms > 0) Sleep(ms);
+            }
+        } else if (-rem_qpc > (LONGLONG)(qpc_per_frame * 3.0)) {
+            qpc_start.QuadPart = qpc_now.QuadPart - (LONGLONG)((double)frame_no * qpc_per_frame);
+        }
     }
+    if (htimer) CloseHandle(htimer);
 
     bc_mf_video_flush(venc, emit_pkt_cb, s);
     {
@@ -483,5 +516,25 @@ int32_t bc_session_audio_meters(uint64_t handle, BcAudioMeters *out) {
     if (!s) { ReleaseSRWLockShared(&g_sess_lock); return BC_ERR_BAD_HANDLE; }
     bc_audio_engine_meters(s->audio, out);
     ReleaseSRWLockShared(&g_sess_lock);
+    return 0;
+}
+
+int32_t bc_session_attach_rtmp(uint64_t handle, uint64_t rtmp_handle) {
+    AcquireSRWLockShared(&g_sess_lock);
+    BcSession *s = find_session_locked(handle);
+    if (!s) { ReleaseSRWLockShared(&g_sess_lock); return BC_ERR_BAD_HANDLE; }
+    InterlockedExchange64(&s->rtmp_handle, (LONGLONG)rtmp_handle);
+    uint8_t tmp[256];
+    size_t cl = 0;
+    if (rtmp_handle != 0) {
+        AcquireSRWLockShared(&s->lock);
+        cl = s->vcfg_len;
+        if (cl > 0) memcpy(tmp, s->vcfg, cl);
+        ReleaseSRWLockShared(&s->lock);
+    }
+    ReleaseSRWLockShared(&g_sess_lock);
+    if (rtmp_handle != 0 && cl > 0) {
+        (void)bc_rtmp_set_video_config(rtmp_handle, tmp, cl);
+    }
     return 0;
 }

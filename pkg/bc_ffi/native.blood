@@ -136,6 +136,7 @@ pub shareable extern service BcNative {
     fn session_copy_preview(handle: u64, mut out_info: BcFrameInfo, mut out_buf: [u8]) -> i32 = "bc_session_copy_preview";
     fn session_set_audio_channel(handle: u64, channel: u32, cfg: BcAudioChannelConfig) -> i32 = "bc_session_set_audio_channel";
     fn session_audio_meters(handle: u64, mut out: BcAudioMeters) -> i32 = "bc_session_audio_meters";
+    fn session_attach_rtmp(handle: u64, rtmp_handle: u64) -> i32 = "bc_session_attach_rtmp";
     fn dpapi_protect(input: [u8], mut out: [u8]) -> i32 = "bc_dpapi_protect";
     fn dpapi_unprotect(input: [u8], mut out: [u8]) -> i32 = "bc_dpapi_unprotect";
     fn shell_single_instance(name: [u8]) -> bool = "bc_shell_single_instance";

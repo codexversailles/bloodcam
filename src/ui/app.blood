@@ -364,7 +364,8 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                     if rc == 0 {
                         state.rtmp_handle = rh_id
                         state.rtmp_state = 1
-                        rtmp_vcfg_set = false
+                        rtmp_vcfg_set = true
+                        let _ = bc_ffi.BcNative.session_attach_rtmp(state.active_handle, rh_id)
                     } else {
                         state.is_streaming = false
                         state.status_notice = "Stream failed: ${query_last_error()}"
@@ -380,6 +381,9 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                 }
             } else {
                 if state.rtmp_handle != 0 {
+                    if state.active_handle != 0 {
+                        let _ = bc_ffi.BcNative.session_attach_rtmp(state.active_handle, 0)
+                    }
                     let _ = bc_ffi.BcNative.rtmp_stop(state.rtmp_handle)
                     state.rtmp_handle = 0
                     state.rtmp_state = 0
@@ -434,20 +438,6 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                     last_a_dts = hdr.dts
                 }
                 let plen = hdr.payload_len.to_u64()
-                if state.rtmp_handle != 0 && (hdr.track_id == 1 || hdr.track_id == 2) {
-                    let dts_ms = if hdr.track_id == 1 {
-                        (hdr.dts / 90).to_u32()
-                    } else {
-                        (hdr.dts / 48).to_u32()
-                    }
-                    let _ = bc_ffi.BcNative.rtmp_push_packet(
-                        state.rtmp_handle,
-                        hdr.track_id,
-                        dts_ms,
-                        hdr.keyframe,
-                        pkt_buf.view_of()[0..plen],
-                    )
-                }
                 if is_rec_session {
                     let data: Vec<u8> = []
                     for k in 0..plen {
