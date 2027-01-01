@@ -850,10 +850,34 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
         if state.active_handle != 0 {
             let prev_sys = state.meters.sys_peak_l_db
             let prev_mic = state.meters.mic_peak_l_db
+            let prev_sh = state.sys_peak_hold_db
+            let prev_mh = state.mic_peak_hold_db
             if bc_ffi.BcNative.session_audio_meters(state.active_handle, mut state.meters) == 0 {
+                let sys_m = if state.meters.sys_peak_l_db > state.meters.sys_peak_r_db { state.meters.sys_peak_l_db } else { state.meters.sys_peak_r_db }
+                let mic_m = if state.meters.mic_peak_l_db > state.meters.mic_peak_r_db { state.meters.mic_peak_l_db } else { state.meters.mic_peak_r_db }
+                if sys_m >= state.sys_peak_hold_db {
+                    state.sys_peak_hold_db = sys_m
+                    state.sys_peak_hold_ticks = 24
+                } else if state.sys_peak_hold_ticks > 0 {
+                    state.sys_peak_hold_ticks -= 1
+                } else if state.sys_peak_hold_db > -60.0 {
+                    let next_s = state.sys_peak_hold_db - 0.45
+                    state.sys_peak_hold_db = if next_s < -60.0 { -60.0 } else { next_s }
+                }
+                if mic_m >= state.mic_peak_hold_db {
+                    state.mic_peak_hold_db = mic_m
+                    state.mic_peak_hold_ticks = 24
+                } else if state.mic_peak_hold_ticks > 0 {
+                    state.mic_peak_hold_ticks -= 1
+                } else if state.mic_peak_hold_db > -60.0 {
+                    let next_m = state.mic_peak_hold_db - 0.45
+                    state.mic_peak_hold_db = if next_m < -60.0 { -60.0 } else { next_m }
+                }
                 let ds = state.meters.sys_peak_l_db - prev_sys
                 let dm = state.meters.mic_peak_l_db - prev_mic
-                if ds > 0.5 || ds < -0.5 || dm > 0.5 || dm < -0.5 {
+                let dsh = state.sys_peak_hold_db - prev_sh
+                let dmh = state.mic_peak_hold_db - prev_mh
+                if ds > 0.3 || ds < -0.3 || dm > 0.3 || dm < -0.3 || dsh > 0.2 || dsh < -0.2 || dmh > 0.2 || dmh < -0.2 {
                     r.invalidate(ui.app.MAIN)
                 }
             }

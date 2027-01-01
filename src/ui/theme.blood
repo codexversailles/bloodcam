@@ -1,33 +1,33 @@
 namespace veinstudio.ui;
 
-pub const HEX_VOID: u32 = 0x0A0A0C;
-pub const HEX_BASE: u32 = 0x111114;
-pub const HEX_SURFACE: u32 = 0x17171B;
-pub const HEX_RAISED: u32 = 0x1F1F25;
-pub const HEX_OVERLAY: u32 = 0x282830;
-pub const HEX_SELECTED: u32 = 0x2B1519;
+pub const HEX_VOID: u32 = 0x080607;
+pub const HEX_BASE: u32 = 0x0F0A0C;
+pub const HEX_SURFACE: u32 = 0x150E10;
+pub const HEX_RAISED: u32 = 0x1E1316;
+pub const HEX_OVERLAY: u32 = 0x28181C;
+pub const HEX_SELECTED: u32 = 0x331318;
 
-pub const HEX_HAIRLINE: u32 = 0x2A2A32;
-pub const HEX_HAIRLINE_STRONG: u32 = 0x3C3C47;
+pub const HEX_HAIRLINE: u32 = 0x2D191E;
+pub const HEX_HAIRLINE_STRONG: u32 = 0x45242C;
 
-pub const HEX_TEXT: u32 = 0xF4F4F6;
-pub const HEX_TEXT_SECONDARY: u32 = 0xA9ABB5;
-pub const HEX_TEXT_FAINT: u32 = 0x6F717C;
-pub const HEX_ON_FILL: u32 = 0xFFFFFF;
+pub const HEX_TEXT: u32 = 0xE6B3B8;
+pub const HEX_TEXT_SECONDARY: u32 = 0xA87075;
+pub const HEX_TEXT_FAINT: u32 = 0x6B4045;
+pub const HEX_ON_FILL: u32 = 0xF2C8CC;
 
-pub const HEX_PRIMARY: u32 = 0xC81E2B;
-pub const HEX_PRIMARY_HOVER: u32 = 0xDC2B38;
-pub const HEX_PRIMARY_PRESSED: u32 = 0x9F1520;
+pub const HEX_PRIMARY: u32 = 0xB81825;
+pub const HEX_PRIMARY_HOVER: u32 = 0xD62231;
+pub const HEX_PRIMARY_PRESSED: u32 = 0x8C101B;
 
-pub const HEX_ACCENT_RED: u32 = 0xE0313F;
-pub const HEX_ACCENT_RED_BRIGHT: u32 = 0xFF5C67;
+pub const HEX_ACCENT_RED: u32 = 0xE02B3A;
+pub const HEX_ACCENT_RED_BRIGHT: u32 = 0xFF4757;
 
 pub const HEX_TALLY_RED: u32 = 0xE11D2E;
-pub const HEX_CAUTION_AMBER: u32 = 0xE5B021;
-pub const HEX_CAUTION_AMBER_WASH: u32 = 0x3B3014;
-pub const HEX_METER_GREEN: u32 = 0x3FB978;
-pub const HEX_METER_GREEN_DIM: u32 = 0x193124;
-pub const HEX_METER_OFF: u32 = 0x1D1D23;
+pub const HEX_CAUTION_AMBER: u32 = 0xC92634;
+pub const HEX_CAUTION_AMBER_WASH: u32 = 0x2B0F13;
+pub const HEX_METER_GREEN: u32 = 0x8F1620;
+pub const HEX_METER_GREEN_DIM: u32 = 0x1C0A0C;
+pub const HEX_METER_OFF: u32 = 0x1A0C0F;
 
 pub fn rgb(hex: u32) -> ui.Color {
     ui.Color.from_rgb(hex, 1.0)
@@ -250,38 +250,42 @@ pub fn style_badge_green() -> ui.Style {
 
 pub fn style_meter_track() -> ui.Style {
     ui.Style.plain()
-        .with_bg(rgb(0x09090B))
-        .with_border(1.0, rgb(0x24242C))
+        .with_bg(rgb(0x070405))
+        .with_border(1.0, rgb(0x361B21))
         .with_radius(2.0)
         .with_pad_all(1.0)
 }
 
 pub fn style_meter_green() -> ui.Style {
-    ui.Style.plain().with_bg(rgb(HEX_METER_GREEN))
+    ui.Style.plain().with_bg(rgb(0x8F1620))
 }
 
 pub fn style_meter_amber() -> ui.Style {
-    ui.Style.plain().with_bg(rgb(HEX_CAUTION_AMBER))
+    ui.Style.plain().with_bg(rgb(0xCC2130))
 }
 
 pub fn style_meter_red() -> ui.Style {
-    ui.Style.plain().with_bg(rgb(HEX_TALLY_RED))
+    ui.Style.plain().with_bg(rgb(0xFF3344))
+}
+
+pub fn style_meter_peak() -> ui.Style {
+    ui.Style.plain().with_bg(rgb(0xFF6673))
 }
 
 pub fn style_meter_off() -> ui.Style {
-    ui.Style.plain().with_bg(rgb(0x18181E))
+    ui.Style.plain().with_bg(rgb(0x180B0D))
 }
 
 pub fn style_meter_green_dim() -> ui.Style {
-    ui.Style.plain().with_bg(rgb(0x162C20))
+    ui.Style.plain().with_bg(rgb(0x1A0B0D))
 }
 
 pub fn style_meter_amber_dim() -> ui.Style {
-    ui.Style.plain().with_bg(rgb(0x302612))
+    ui.Style.plain().with_bg(rgb(0x220D11))
 }
 
 pub fn style_meter_red_dim() -> ui.Style {
-    ui.Style.plain().with_bg(rgb(0x311418))
+    ui.Style.plain().with_bg(rgb(0x2B0F14))
 }
 
 pub fn style_slider_fill() -> ui.Style {
@@ -289,7 +293,7 @@ pub fn style_slider_fill() -> ui.Style {
 }
 
 pub fn style_slider_rest() -> ui.Style {
-    ui.Style.plain().with_bg(rgb(0x2A2A34)).with_radius(2.0)
+    ui.Style.plain().with_bg(rgb(0x281418)).with_radius(2.0)
 }
 
 pub fn style_slider_hit() -> ui.Style {
@@ -298,30 +302,30 @@ pub fn style_slider_hit() -> ui.Style {
 
 pub fn style_slider_thumb() -> ui.Style {
     ui.Style.plain()
-        .with_bg(rgb(0xF8F8FA))
-        .with_border(2.0, rgb(HEX_ACCENT_RED))
+        .with_bg(rgb(HEX_ACCENT_RED_BRIGHT))
+        .with_border(2.0, rgb(0x520B12))
         .with_radius(7.0)
 }
 
 pub fn style_slider_thumb_muted() -> ui.Style {
     ui.Style.plain()
-        .with_bg(rgb(0x8B8D98))
-        .with_border(1.0, rgb(0x4B4D58))
+        .with_bg(rgb(0x4D2328))
+        .with_border(1.0, rgb(0x2E1418))
         .with_radius(7.0)
 }
 
 pub fn style_setting_card() -> ui.Style {
     ui.Style.plain()
-        .with_bg(rgb(0x131318))
-        .with_border(1.0, rgb(0x26262F))
+        .with_bg(rgb(0x120B0D))
+        .with_border(1.0, rgb(0x2D191E))
         .with_radius(5.0)
         .with_pad_xy(12.0, 10.0)
 }
 
 pub fn style_kbd() -> ui.Style {
     ui.Style.plain()
-        .with_bg(rgb(0x1F1F26))
-        .with_border(1.0, rgb(0x34343F))
+        .with_bg(rgb(0x1E1115))
+        .with_border(1.0, rgb(0x402027))
         .with_color(rgb(HEX_TEXT))
         .with_radius(4.0)
         .with_pad_xy(8.0, 3.0)
