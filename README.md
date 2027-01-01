@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/veinstudio.png" alt="VeinStudio logo" width="160"></p>
+
 # VeinStudio
 
 A lightweight, native Windows screen recorder and livestream studio, written in [Blood](https://github.com/anomalyco/blood) with a C23 media engine. One toolchain, one small executable, and no runtime beyond the system MSVC CRT.
