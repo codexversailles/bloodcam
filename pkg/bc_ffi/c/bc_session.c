@@ -42,6 +42,15 @@ typedef struct BcSession {
     BcAudioEngine *audio;
     volatile LONGLONG rtmp_handle;
     HANDLE worker;
+
+    SRWLOCK enc_lock;
+    CONDITION_VARIABLE enc_cv;
+    void *enc_pending_tex;
+    bool enc_has_tex;
+    volatile LONG enc_stop;
+    BcVideoEncoder *enc_v;
+    BcAacEncoder *enc_a[4];
+    HANDLE enc_thread;
 } BcSession;
 
 static SRWLOCK g_sess_lock = SRWLOCK_INIT;
@@ -104,6 +113,63 @@ static void store_preview(BcSession *s, const uint8_t *bgra, uint32_t w, uint32_
         }
     }
     ReleaseSRWLockExclusive(&s->lock);
+}
+
+static void maybe_update_vcfg(BcSession *s, BcVideoEncoder *venc) {
+    if (s->vcfg_len != 0) return;
+    uint8_t tmp[256];
+    size_t cl = bc_mf_video_copy_config(venc, tmp, sizeof(tmp));
+    if (cl > 0) {
+        AcquireSRWLockExclusive(&s->lock);
+        memcpy(s->vcfg, tmp, cl);
+        s->vcfg_len = cl;
+        ReleaseSRWLockExclusive(&s->lock);
+        uint64_t rh = (uint64_t)InterlockedCompareExchange64(&s->rtmp_handle, 0, 0);
+        if (rh != 0) (void)bc_rtmp_set_video_config(rh, tmp, cl);
+    }
+}
+
+static DWORD WINAPI encode_worker(LPVOID param) {
+    BcSession *s = (BcSession *)param;
+    (void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    (void)CoInitializeEx(NULL, COINIT_MULTITHREADED);
+
+    int16_t pcm_i16[2048];
+    double audio_accum = 0.0;
+    double samples_per_frame = 48000.0 / (double)s->fps;
+
+    while (!InterlockedCompareExchange(&s->enc_stop, 0, 0)) {
+        void *tex = NULL;
+        AcquireSRWLockExclusive(&s->enc_lock);
+        while (!s->enc_has_tex && !InterlockedCompareExchange(&s->enc_stop, 0, 0)) {
+            SleepConditionVariableSRW(&s->enc_cv, &s->enc_lock, 10, 0);
+        }
+        if (s->enc_has_tex) {
+            tex = s->enc_pending_tex;
+            s->enc_has_tex = false;
+            s->enc_pending_tex = NULL;
+        }
+        ReleaseSRWLockExclusive(&s->enc_lock);
+
+        if (!tex) continue;
+
+        (void)bc_mf_video_encode_d3d11(s->enc_v, tex, emit_pkt_cb, s);
+        maybe_update_vcfg(s, s->enc_v);
+
+        audio_accum += samples_per_frame;
+        while (audio_accum >= 1024.0) {
+            audio_accum -= 1024.0;
+            for (uint32_t ti = 0; ti < s->tracks; ti++) {
+                if (s->enc_a[ti]) {
+                    bc_audio_engine_pop_track_1024(s->audio, ti, pcm_i16);
+                    bc_mf_aac_encode_i16(s->enc_a[ti], 2u + ti, pcm_i16, emit_pkt_cb, s);
+                }
+            }
+        }
+    }
+
+    CoUninitialize();
+    return 0;
 }
 
 static DWORD WINAPI session_worker(LPVOID param) {
@@ -211,6 +277,17 @@ static DWORD WINAPI session_worker(LPVOID param) {
     uint64_t next_prev_qpc = (uint64_t)qpc_start.QuadPart;
     double qpc_per_prev = s->cfg.preview_fps > 0 ? ((double)qpf.QuadPart / (double)s->cfg.preview_fps) : 0.0;
 
+    bool use_async_enc = (dx != NULL && bc_mf_video_is_d3d11(venc));
+    if (use_async_enc) {
+        s->enc_v = venc;
+        for (uint32_t i = 0; i < 4; i++) s->enc_a[i] = aencs[i];
+        s->enc_has_tex = false;
+        s->enc_pending_tex = NULL;
+        InterlockedExchange(&s->enc_stop, 0);
+        s->enc_thread = CreateThread(NULL, 0, encode_worker, s, 0, NULL);
+        if (!s->enc_thread) use_async_enc = false;
+    }
+
     while (!InterlockedCompareExchange(&s->stop, 0, 0)) {
         QueryPerformanceCounter(&qpc_now);
         bool want_prev = false;
@@ -230,7 +307,14 @@ static DWORD WINAPI session_worker(LPVOID param) {
                 if (prev_upd && pbuf) {
                     store_preview(s, pbuf, prev_w, prev_h, true);
                 }
-                if (bc_mf_video_encode_d3d11(venc, gpu_nv12, emit_pkt_cb, s)) {
+                if (use_async_enc) {
+                    AcquireSRWLockExclusive(&s->enc_lock);
+                    s->enc_pending_tex = gpu_nv12;
+                    s->enc_has_tex = true;
+                    ReleaseSRWLockExclusive(&s->enc_lock);
+                    WakeConditionVariable(&s->enc_cv);
+                    encoded_gpu = true;
+                } else if (bc_mf_video_encode_d3d11(venc, gpu_nv12, emit_pkt_cb, s)) {
                     encoded_gpu = true;
                 }
             } else if (r < 0) {
@@ -287,26 +371,16 @@ static DWORD WINAPI session_worker(LPVOID param) {
         if (!encoded_gpu && have_nv12 && nv12) {
             bc_mf_video_encode_nv12(venc, nv12, nv12_len, emit_pkt_cb, s);
         }
-        if ((encoded_gpu || have_nv12) && s->vcfg_len == 0) {
-            uint8_t tmp[256];
-            size_t cl = bc_mf_video_copy_config(venc, tmp, sizeof(tmp));
-            if (cl > 0) {
-                AcquireSRWLockExclusive(&s->lock);
-                memcpy(s->vcfg, tmp, cl);
-                s->vcfg_len = cl;
-                ReleaseSRWLockExclusive(&s->lock);
-                uint64_t rh = (uint64_t)InterlockedCompareExchange64(&s->rtmp_handle, 0, 0);
-                if (rh != 0) (void)bc_rtmp_set_video_config(rh, tmp, cl);
-            }
-        }
-
-        audio_accum += 48000.0 / (double)s->fps;
-        while (audio_accum >= 1024.0) {
-            audio_accum -= 1024.0;
-            for (uint32_t ti = 0; ti < s->tracks; ti++) {
-                if (aencs[ti]) {
-                    bc_audio_engine_pop_track_1024(s->audio, ti, pcm_i16);
-                    bc_mf_aac_encode_i16(aencs[ti], 2u + ti, pcm_i16, emit_pkt_cb, s);
+        if (!use_async_enc) {
+            if (encoded_gpu || have_nv12) maybe_update_vcfg(s, venc);
+            audio_accum += 48000.0 / (double)s->fps;
+            while (audio_accum >= 1024.0) {
+                audio_accum -= 1024.0;
+                for (uint32_t ti = 0; ti < s->tracks; ti++) {
+                    if (aencs[ti]) {
+                        bc_audio_engine_pop_track_1024(s->audio, ti, pcm_i16);
+                        bc_mf_aac_encode_i16(aencs[ti], 2u + ti, pcm_i16, emit_pkt_cb, s);
+                    }
                 }
             }
         }
@@ -334,6 +408,13 @@ static DWORD WINAPI session_worker(LPVOID param) {
         }
     }
     if (htimer) CloseHandle(htimer);
+    if (s->enc_thread) {
+        InterlockedExchange(&s->enc_stop, 1);
+        WakeAllConditionVariable(&s->enc_cv);
+        WaitForSingleObject(s->enc_thread, 5000);
+        CloseHandle(s->enc_thread);
+        s->enc_thread = NULL;
+    }
 
     bc_mf_video_flush(venc, emit_pkt_cb, s);
     {
@@ -386,6 +467,8 @@ int32_t bc_session_start(const BcSessionConfig *cfg, uint64_t *out_handle) {
     s->fps = cfg->fps < 1 ? 30 : (cfg->fps > 60 ? 60 : cfg->fps);
     s->tracks = cfg->audio_tracks < 1 ? 1 : (cfg->audio_tracks > 4 ? 4 : cfg->audio_tracks);
     InitializeSRWLock(&s->lock);
+    InitializeSRWLock(&s->enc_lock);
+    InitializeConditionVariable(&s->enc_cv);
     s->audio = bc_audio_engine_start(!cfg->preview_only);
 
     AcquireSRWLockExclusive(&g_sess_lock);

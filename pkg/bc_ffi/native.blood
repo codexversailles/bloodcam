@@ -123,6 +123,7 @@ pub shareable extern service BcNative {
     fn source_display_count() -> u32 = "bc_source_display_count";
     fn source_window_count() -> u32 = "bc_source_window_count";
     fn source_display_label(index: u32, mut out: [u8]) -> u32 = "bc_source_display_label";
+    fn source_display_size(index: u32, mut out_w: u32, mut out_h: u32) -> bool = "bc_source_display_size";
     fn source_window_title(index: u32, mut out: [u8]) -> u32 = "bc_source_window_title";
     fn source_window_pid(index: u32) -> u32 = "bc_source_window_pid";
     fn audio_device_count(capture: bool) -> u32 = "bc_audio_device_count";
@@ -150,6 +151,9 @@ pub shareable extern service BcNative {
     fn shell_apply_window_icon() -> bool = "bc_shell_apply_window_icon";
     fn shell_get_window_rect(mut out_x: i32, mut out_y: i32, mut out_w: u32, mut out_h: u32, mut out_max: bool) -> bool = "bc_shell_get_window_rect";
     fn shell_set_window_rect(x: i32, y: i32, w: u32, h: u32, maximized: bool) -> bool = "bc_shell_set_window_rect";
+    fn file_open(path: [u8]) -> u64 = "bc_file_open";
+    fn file_write(handle: u64, data: [u8]) -> bool = "bc_file_write";
+    fn file_close(handle: u64) = "bc_file_close";
     fn query_telemetry(mut out: BcTelemetry) -> i32 = "bc_query_telemetry";
     fn tls_connect(host: [u8], port: u16, mut out_handle: u64) -> i32 = "bc_tls_connect";
     fn tls_write(handle: u64, data: [u8]) -> i32 = "bc_tls_write";

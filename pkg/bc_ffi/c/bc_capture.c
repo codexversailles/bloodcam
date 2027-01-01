@@ -155,6 +155,19 @@ uint32_t bc_source_display_label(uint32_t index, uint8_t *out_ptr, size_t out_ca
     return (uint32_t)len;
 }
 
+bool bc_source_display_size(uint32_t index, uint32_t *out_w, uint32_t *out_h) {
+    if (!out_w || !out_h) return false;
+    BcDisplayInfo arr[16];
+    uint32_t count = bc_cap_list_displays(arr, 16);
+    if (count == 0) return false;
+    BcDisplayInfo d = (index < count) ? arr[index] : arr[0];
+    uint32_t w = d.width & ~1u;
+    uint32_t h = d.height & ~1u;
+    *out_w = w >= 2 ? w : 2;
+    *out_h = h >= 2 ? h : 2;
+    return true;
+}
+
 uint32_t bc_source_window_title(uint32_t index, uint8_t *out_ptr, size_t out_cap) {
     if (!out_ptr || out_cap == 0) return 0;
     BcWindowItem arr[64];

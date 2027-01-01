@@ -316,6 +316,36 @@ bool bc_shell_set_window_rect(int32_t x, int32_t y, uint32_t w, uint32_t h, bool
     return true;
 }
 
+uint64_t bc_file_open(const uint8_t *path_ptr, size_t path_len) {
+    if (!path_ptr || path_len == 0) return 0;
+    wchar_t wpath[512];
+    int n = MultiByteToWideChar(CP_UTF8, 0, (const char *)path_ptr, (int)path_len, wpath, 511);
+    if (n <= 0) return 0;
+    wpath[n] = L'\0';
+    ensure_parent_dir(wpath);
+    HANDLE h = CreateFileW(wpath, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    return (uint64_t)(uintptr_t)h;
+}
+
+bool bc_file_write(uint64_t handle, const uint8_t *data_ptr, size_t data_len) {
+    if (handle == 0) return false;
+    if (!data_ptr || data_len == 0) return true;
+    HANDLE h = (HANDLE)(uintptr_t)handle;
+    size_t off = 0;
+    while (off < data_len) {
+        DWORD chunk = (data_len - off) > 0x400000u ? 0x400000u : (DWORD)(data_len - off);
+        DWORD written = 0;
+        if (!WriteFile(h, data_ptr + off, chunk, &written, NULL) || written == 0) return false;
+        off += written;
+    }
+    return true;
+}
+
+void bc_file_close(uint64_t handle) {
+    if (handle != 0) CloseHandle((HANDLE)(uintptr_t)handle);
+}
+
 static uint64_t ft_to_u64(FILETIME ft) {
     return ((uint64_t)ft.dwHighDateTime << 32) | (uint64_t)ft.dwLowDateTime;
 }
