@@ -154,7 +154,18 @@ bool bc_cap_probe_d3d11(void);
 uint32_t bc_cap_list_displays(BcDisplayInfo *out, uint32_t max_count);
 BcDxgiCap *bc_dxgi_open(uint32_t display_index, uint32_t out_w, uint32_t out_h, uint32_t prev_w, uint32_t prev_h, bool need_nv12);
 void bc_dxgi_close(BcDxgiCap *cap);
+void *bc_dxgi_device(BcDxgiCap *cap);
 int bc_dxgi_capture_preview_bgra(BcDxgiCap *cap, uint32_t timeout_ms, uint8_t **buf, size_t *cap_bytes, uint32_t *out_w, uint32_t *out_h);
+int bc_dxgi_capture_nv12_gpu(
+    BcDxgiCap *cap,
+    uint32_t timeout_ms,
+    RECT crop,
+    bool want_preview,
+    void **out_nv12_tex,
+    uint8_t **prev_buf,
+    size_t *prev_cap,
+    bool *preview_updated
+);
 int bc_dxgi_capture_nv12_and_preview(
     BcDxgiCap *cap,
     uint32_t timeout_ms,
@@ -180,8 +191,10 @@ void bc_audio_engine_meters(BcAudioEngine *eng, BcAudioMeters *out);
 void bc_audio_engine_pop_track_1024(BcAudioEngine *eng, uint32_t track_index, int16_t *dst_i16_2048);
 
 bool bc_mf_probe_hw_h264(void);
-BcVideoEncoder *bc_mf_video_open(uint32_t width, uint32_t height, uint32_t fps, uint32_t bitrate_bps, uint32_t codec);
+BcVideoEncoder *bc_mf_video_open(uint32_t width, uint32_t height, uint32_t fps, uint32_t bitrate_bps, uint32_t codec, void *d3d_device);
 void bc_mf_video_close(BcVideoEncoder *enc);
+bool bc_mf_video_is_d3d11(BcVideoEncoder *enc);
+bool bc_mf_video_encode_d3d11(BcVideoEncoder *enc, void *d3d_tex, BcPacketEmitFn emit, void *ctx);
 bool bc_mf_video_encode_nv12(BcVideoEncoder *enc, const uint8_t *nv12, size_t nv12_len, BcPacketEmitFn emit, void *ctx);
 bool bc_mf_video_flush(BcVideoEncoder *enc, BcPacketEmitFn emit, void *ctx);
 size_t bc_mf_video_copy_config(BcVideoEncoder *enc, uint8_t *out, size_t cap);

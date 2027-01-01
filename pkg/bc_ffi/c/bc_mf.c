@@ -8,6 +8,12 @@
 
 static const GUID BC_IID_ICodecAPI =
     {0x901db4c7, 0x31ce, 0x41a2, {0x85, 0xdc, 0x8f, 0xa0, 0xbf, 0x41, 0xb8, 0xda}};
+static const GUID BC_IID_IMFMediaEventGenerator =
+    {0x2cd0bd52, 0xbcd5, 0x4b89, {0xb6, 0x2c, 0xea, 0xdc, 0x0c, 0x03, 0x1e, 0x7d}};
+static const GUID BC_IID_IMF2DBuffer =
+    {0x7dc9d5f9, 0x9ed9, 0x44ec, {0x9b, 0xbf, 0x06, 0x00, 0xbb, 0x58, 0x9f, 0xbb}};
+static const GUID BC_IID_ID3D11Texture2D =
+    {0x6f15aaf2, 0xd208, 0x4e89, {0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c}};
 static const GUID BC_CODECAPI_RateControlMode =
     {0x1c0608e9, 0x370c, 0x4710, {0x8a, 0x58, 0xcb, 0x61, 0x81, 0xc8, 0x02, 0x99}};
 static const GUID BC_CODECAPI_MeanBitRate =
@@ -22,6 +28,8 @@ static const GUID BC_CODECAPI_BPictureCount =
     {0x8d390aac, 0xdc5c, 0x4200, {0xb5, 0x7f, 0x81, 0x4d, 0x04, 0xba, 0xba, 0xb2}};
 static const GUID BC_CODECAPI_LowLatencyMode =
     {0x9c27891a, 0xed7a, 0x40e1, {0x88, 0xe8, 0xb2, 0x27, 0x27, 0xa0, 0x24, 0xee}};
+static const GUID BC_CODECAPI_QualityVsSpeed =
+    {0x98332df8, 0x03cd, 0x476b, {0x89, 0xfa, 0x3f, 0x9e, 0x44, 0x2d, 0xec, 0x9f}};
 
 static void codec_set_u32(ICodecAPI *api, const GUID *key, uint32_t val) {
     VARIANT v = {0};
@@ -68,6 +76,12 @@ bool bc_mf_probe_hw_h264(void) {
 
 struct BcVideoEncoder {
     IMFTransform *mft;
+    IMFMediaEventGenerator *evgen;
+    IMFDXGIDeviceManager *dxgi_mgr;
+    IMFActivate *act;
+    bool is_async;
+    bool is_d3d11;
+    bool need_input_ready;
     uint32_t width;
     uint32_t height;
     uint32_t fps;
@@ -94,82 +108,71 @@ static size_t find_start_code(const uint8_t *buf, size_t len, size_t pos, size_t
     return len;
 }
 
-static void drain_video_mft(BcVideoEncoder *e, BcPacketEmitFn emit, void *ctx) {
-    for (;;) {
-        MFT_OUTPUT_DATA_BUFFER odb = {0};
-        IMFSample *alloc_sample = NULL;
-        if (!e->provides_samples) {
-            if (FAILED(MFCreateSample(&alloc_sample))) break;
-            IMFMediaBuffer *mb = NULL;
-            if (FAILED(MFCreateMemoryBuffer(e->out_buf_size > 262144 ? e->out_buf_size : 262144, &mb))) {
-                IMFSample_Release(alloc_sample);
-                break;
-            }
-            IMFSample_AddBuffer(alloc_sample, mb);
-            IMFMediaBuffer_Release(mb);
-            odb.pSample = alloc_sample;
+static int pull_video_mft_once(BcVideoEncoder *e, BcPacketEmitFn emit, void *ctx) {
+    MFT_OUTPUT_DATA_BUFFER odb = {0};
+    IMFSample *alloc_sample = NULL;
+    if (!e->provides_samples) {
+        if (FAILED(MFCreateSample(&alloc_sample))) return -1;
+        IMFMediaBuffer *mb = NULL;
+        if (FAILED(MFCreateMemoryBuffer(e->out_buf_size > 262144 ? e->out_buf_size : 262144, &mb))) {
+            IMFSample_Release(alloc_sample);
+            return -1;
         }
-        DWORD status = 0;
-        HRESULT hr = IMFTransform_ProcessOutput(e->mft, 0, 1, &odb, &status);
-        if (odb.pEvents) IMFCollection_Release(odb.pEvents);
-        if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) {
-            if (alloc_sample) IMFSample_Release(alloc_sample);
-            break;
+        IMFSample_AddBuffer(alloc_sample, mb);
+        IMFMediaBuffer_Release(mb);
+        odb.pSample = alloc_sample;
+    }
+    DWORD status = 0;
+    HRESULT hr = IMFTransform_ProcessOutput(e->mft, 0, 1, &odb, &status);
+    if (odb.pEvents) IMFCollection_Release(odb.pEvents);
+    if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) {
+        if (alloc_sample) IMFSample_Release(alloc_sample);
+        return 0;
+    }
+    if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
+        if (alloc_sample) IMFSample_Release(alloc_sample);
+        IMFMediaType *mt = NULL;
+        if (SUCCEEDED(IMFTransform_GetOutputAvailableType(e->mft, 0, 0, &mt)) && mt) {
+            IMFTransform_SetOutputType(e->mft, 0, mt, 0);
+            IMFMediaType_Release(mt);
         }
-        if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
-            if (alloc_sample) IMFSample_Release(alloc_sample);
-            IMFMediaType *mt = NULL;
-            if (SUCCEEDED(IMFTransform_GetOutputAvailableType(e->mft, 0, 0, &mt)) && mt) {
-                IMFTransform_SetOutputType(e->mft, 0, mt, 0);
-                IMFMediaType_Release(mt);
-            }
-            continue;
-        }
-        if (FAILED(hr) || !odb.pSample) {
-            if (alloc_sample) IMFSample_Release(alloc_sample);
-            break;
-        }
+        return 2;
+    }
+    if (FAILED(hr) || !odb.pSample) {
+        if (alloc_sample) IMFSample_Release(alloc_sample);
+        return -1;
+    }
 
-        IMFMediaBuffer *cbuf = NULL;
-        if (SUCCEEDED(IMFSample_ConvertToContiguousBuffer(odb.pSample, &cbuf)) && cbuf) {
-            BYTE *ptr = NULL;
-            DWORD cur_len = 0;
-            if (SUCCEEDED(IMFMediaBuffer_Lock(cbuf, &ptr, NULL, &cur_len)) && ptr && cur_len > 0) {
-                uint8_t *avcc = (uint8_t *)malloc(cur_len + 128);
-                size_t avcc_len = 0;
-                bool keyframe = false;
-                if (avcc) {
-                    size_t pos = 0;
-                    while (pos < cur_len) {
-                        size_t sc = 0;
-                        size_t start = find_start_code(ptr, cur_len, pos, &sc);
-                        if (sc == 0) break;
-                        size_t nal_start = start + sc;
-                        size_t next_sc = 0;
-                        size_t next = find_start_code(ptr, cur_len, nal_start, &next_sc);
-                        size_t nal_len = next - nal_start;
-                        if (nal_len > 0) {
-                            const uint8_t *nal = ptr + nal_start;
-                            if (e->codec == 0) {
-                                uint8_t nt = nal[0] & 0x1F;
-                                if (nt == 7 && nal_len <= sizeof(e->sps)) {
-                                    memcpy(e->sps, nal, nal_len);
-                                    e->sps_len = nal_len;
-                                } else if (nt == 8 && nal_len <= sizeof(e->pps)) {
-                                    memcpy(e->pps, nal, nal_len);
-                                    e->pps_len = nal_len;
-                                } else {
-                                    if (nt == 5) keyframe = true;
-                                    avcc[avcc_len++] = (uint8_t)((nal_len >> 24) & 0xFF);
-                                    avcc[avcc_len++] = (uint8_t)((nal_len >> 16) & 0xFF);
-                                    avcc[avcc_len++] = (uint8_t)((nal_len >> 8) & 0xFF);
-                                    avcc[avcc_len++] = (uint8_t)(nal_len & 0xFF);
-                                    memcpy(avcc + avcc_len, nal, nal_len);
-                                    avcc_len += nal_len;
-                                }
+    IMFMediaBuffer *cbuf = NULL;
+    if (SUCCEEDED(IMFSample_ConvertToContiguousBuffer(odb.pSample, &cbuf)) && cbuf) {
+        BYTE *ptr = NULL;
+        DWORD cur_len = 0;
+        if (SUCCEEDED(IMFMediaBuffer_Lock(cbuf, &ptr, NULL, &cur_len)) && ptr && cur_len > 0) {
+            uint8_t *avcc = (uint8_t *)malloc(cur_len + 128);
+            size_t avcc_len = 0;
+            bool keyframe = false;
+            if (avcc) {
+                size_t pos = 0;
+                while (pos < cur_len) {
+                    size_t sc = 0;
+                    size_t start = find_start_code(ptr, cur_len, pos, &sc);
+                    if (sc == 0) break;
+                    size_t nal_start = start + sc;
+                    size_t next_sc = 0;
+                    size_t next = find_start_code(ptr, cur_len, nal_start, &next_sc);
+                    size_t nal_len = next - nal_start;
+                    if (nal_len > 0) {
+                        const uint8_t *nal = ptr + nal_start;
+                        if (e->codec == 0) {
+                            uint8_t nt = nal[0] & 0x1F;
+                            if (nt == 7 && nal_len <= sizeof(e->sps)) {
+                                memcpy(e->sps, nal, nal_len);
+                                e->sps_len = nal_len;
+                            } else if (nt == 8 && nal_len <= sizeof(e->pps)) {
+                                memcpy(e->pps, nal, nal_len);
+                                e->pps_len = nal_len;
                             } else {
-                                uint8_t nt = (nal[0] >> 1) & 0x3F;
-                                if (nt >= 16 && nt <= 21) keyframe = true;
+                                if (nt == 5) keyframe = true;
                                 avcc[avcc_len++] = (uint8_t)((nal_len >> 24) & 0xFF);
                                 avcc[avcc_len++] = (uint8_t)((nal_len >> 16) & 0xFF);
                                 avcc[avcc_len++] = (uint8_t)((nal_len >> 8) & 0xFF);
@@ -177,93 +180,95 @@ static void drain_video_mft(BcVideoEncoder *e, BcPacketEmitFn emit, void *ctx) {
                                 memcpy(avcc + avcc_len, nal, nal_len);
                                 avcc_len += nal_len;
                             }
+                        } else {
+                            uint8_t nt = (nal[0] >> 1) & 0x3F;
+                            if (nt >= 16 && nt <= 21) keyframe = true;
+                            avcc[avcc_len++] = (uint8_t)((nal_len >> 24) & 0xFF);
+                            avcc[avcc_len++] = (uint8_t)((nal_len >> 16) & 0xFF);
+                            avcc[avcc_len++] = (uint8_t)((nal_len >> 8) & 0xFF);
+                            avcc[avcc_len++] = (uint8_t)(nal_len & 0xFF);
+                            memcpy(avcc + avcc_len, nal, nal_len);
+                            avcc_len += nal_len;
                         }
-                        pos = next;
                     }
-                    if (avcc_len > 0 && emit) {
-                        uint32_t dur90 = 90000u / (e->fps > 0 ? e->fps : 30u);
-                        BcEncodedPacket pkt = {
-                            .track_id = 1,
-                            .dts = e->frame_index * (uint64_t)dur90,
-                            .duration = dur90,
-                            .keyframe = keyframe,
-                            .data = avcc,
-                            .len = avcc_len
-                        };
-                        e->frame_index++;
-                        emit(ctx, &pkt);
-                    }
-                    free(avcc);
+                    pos = next;
                 }
-                IMFMediaBuffer_Unlock(cbuf);
+                if (avcc_len > 0 && emit) {
+                    uint32_t dur90 = 90000u / (e->fps > 0 ? e->fps : 30u);
+                    BcEncodedPacket pkt = {
+                        .track_id = 1,
+                        .dts = e->frame_index * (uint64_t)dur90,
+                        .duration = dur90,
+                        .keyframe = keyframe,
+                        .data = avcc,
+                        .len = avcc_len
+                    };
+                    e->frame_index++;
+                    emit(ctx, &pkt);
+                }
+                free(avcc);
             }
-            IMFMediaBuffer_Release(cbuf);
+            IMFMediaBuffer_Unlock(cbuf);
         }
-        IMFSample_Release(odb.pSample);
+        IMFMediaBuffer_Release(cbuf);
+    }
+    IMFSample_Release(odb.pSample);
+    return 1;
+}
+
+static void drain_video_mft(BcVideoEncoder *e, BcPacketEmitFn emit, void *ctx) {
+    for (;;) {
+        int r = pull_video_mft_once(e, emit, ctx);
+        if (r <= 0) break;
     }
 }
 
-BcVideoEncoder *bc_mf_video_open(uint32_t width, uint32_t height, uint32_t fps, uint32_t bitrate_bps, uint32_t codec) {
-    ensure_mf();
-    MFT_REGISTER_TYPE_INFO out_info = { MFMediaType_Video, *codec_subtype(codec) };
-    IMFActivate **acts = NULL;
-    UINT32 count = 0;
-    DWORD flags[2] = {
-        MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER,
-        MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER
-    };
+static BcVideoEncoder *try_open_video_mft(
+    IMFActivate *act,
+    bool hardware,
+    uint32_t width,
+    uint32_t height,
+    uint32_t fps,
+    uint32_t bitrate_bps,
+    uint32_t codec,
+    void *d3d_device
+) {
     IMFTransform *mft = NULL;
-    for (int f = 0; f < 2 && !mft; f++) {
-        if (SUCCEEDED(MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, flags[f], NULL, &out_info, &acts, &count)) && acts) {
-            for (UINT32 i = 0; i < count && !mft; i++) {
-                IMFActivate_ActivateObject(acts[i], &IID_IMFTransform, (void **)&mft);
-            }
-            for (UINT32 i = 0; i < count; i++) {
-                if (acts[i]) IMFActivate_Release(acts[i]);
-            }
-            CoTaskMemFree(acts);
-            acts = NULL;
-            count = 0;
-        }
-    }
-    if (!mft) {
-        bc_set_last_error("No Media Foundation video encoder available");
+    if (FAILED(IMFActivate_ActivateObject(act, &IID_IMFTransform, (void **)&mft)) || !mft) {
         return NULL;
     }
+    IMFDXGIDeviceManager *mgr = NULL;
+    IMFMediaEventGenerator *evgen = NULL;
+    IMFMediaType *out_mt = NULL;
+    IMFMediaType *in_mt = NULL;
+    bool is_async = false;
+    bool is_d3d11 = false;
 
     IMFAttributes *attrs = NULL;
     if (SUCCEEDED(IMFTransform_GetAttributes(mft, &attrs)) && attrs) {
         UINT32 async_v = 0;
         if (SUCCEEDED(IMFAttributes_GetUINT32(attrs, &MF_TRANSFORM_ASYNC, &async_v)) && async_v != 0) {
-            IMFAttributes_SetUINT32(attrs, &MF_TRANSFORM_ASYNC_UNLOCK, 1);
+            if (FAILED(IMFAttributes_SetUINT32(attrs, &MF_TRANSFORM_ASYNC_UNLOCK, 1))) {
+                IMFAttributes_Release(attrs);
+                goto fail;
+            }
+            is_async = true;
         }
         IMFAttributes_Release(attrs);
     }
 
-    IMFMediaType *out_mt = NULL;
-    IMFMediaType *in_mt = NULL;
-    if (FAILED(MFCreateMediaType(&out_mt))) goto fail;
-    IMFMediaType_SetGUID(out_mt, &MF_MT_MAJOR_TYPE, &MFMediaType_Video);
-    IMFMediaType_SetGUID(out_mt, &MF_MT_SUBTYPE, codec_subtype(codec));
-    IMFMediaType_SetUINT32(out_mt, &MF_MT_AVG_BITRATE, bitrate_bps);
-    IMFMediaType_SetUINT32(out_mt, &MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
-    IMFMediaType_SetUINT64(out_mt, &MF_MT_FRAME_SIZE, ((uint64_t)width << 32) | height);
-    IMFMediaType_SetUINT64(out_mt, &MF_MT_FRAME_RATE, ((uint64_t)fps << 32) | 1ULL);
-    IMFMediaType_SetUINT64(out_mt, &MF_MT_PIXEL_ASPECT_RATIO, (1ULL << 32) | 1ULL);
-    if (codec == 0) IMFMediaType_SetUINT32(out_mt, &MF_MT_MPEG2_PROFILE, 100);
-    if (FAILED(IMFTransform_SetOutputType(mft, 0, out_mt, 0))) goto fail;
-
-    if (FAILED(MFCreateMediaType(&in_mt))) goto fail;
-    IMFMediaType_SetGUID(in_mt, &MF_MT_MAJOR_TYPE, &MFMediaType_Video);
-    IMFMediaType_SetGUID(in_mt, &MF_MT_SUBTYPE, &MFVideoFormat_NV12);
-    IMFMediaType_SetUINT32(in_mt, &MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
-    IMFMediaType_SetUINT64(in_mt, &MF_MT_FRAME_SIZE, ((uint64_t)width << 32) | height);
-    IMFMediaType_SetUINT64(in_mt, &MF_MT_FRAME_RATE, ((uint64_t)fps << 32) | 1ULL);
-    IMFMediaType_SetUINT64(in_mt, &MF_MT_PIXEL_ASPECT_RATIO, (1ULL << 32) | 1ULL);
-    if (FAILED(IMFTransform_SetInputType(mft, 0, in_mt, 0))) goto fail;
-
-    IMFMediaType_Release(out_mt);
-    IMFMediaType_Release(in_mt);
+    if (hardware && d3d_device) {
+        UINT reset_token = 0;
+        if (SUCCEEDED(MFCreateDXGIDeviceManager(&reset_token, &mgr)) && mgr) {
+            if (SUCCEEDED(IMFDXGIDeviceManager_ResetDevice(mgr, (IUnknown *)d3d_device, reset_token)) &&
+                SUCCEEDED(IMFTransform_ProcessMessage(mft, MFT_MESSAGE_SET_D3D_MANAGER, (ULONG_PTR)mgr))) {
+                is_d3d11 = true;
+            } else {
+                IMFDXGIDeviceManager_Release(mgr);
+                mgr = NULL;
+            }
+        }
+    }
 
     ICodecAPI *capi = NULL;
     if (SUCCEEDED(IMFTransform_QueryInterface(mft, &BC_IID_ICodecAPI, (void **)&capi)) && capi) {
@@ -276,18 +281,74 @@ BcVideoEncoder *bc_mf_video_open(uint32_t width, uint32_t height, uint32_t fps, 
         codec_set_u32(capi, &BC_CODECAPI_BufferSize, vbv);
         codec_set_u32(capi, &BC_CODECAPI_GopSize, gop);
         codec_set_u32(capi, &BC_CODECAPI_BPictureCount, 0u);
+        codec_set_u32(capi, &BC_CODECAPI_QualityVsSpeed, 70u);
         codec_set_bool(capi, &BC_CODECAPI_LowLatencyMode, true);
         ICodecAPI_Release(capi);
     }
 
+    if (FAILED(MFCreateMediaType(&out_mt))) goto fail;
+    IMFMediaType_SetGUID(out_mt, &MF_MT_MAJOR_TYPE, &MFMediaType_Video);
+    IMFMediaType_SetGUID(out_mt, &MF_MT_SUBTYPE, codec_subtype(codec));
+    IMFMediaType_SetUINT32(out_mt, &MF_MT_AVG_BITRATE, bitrate_bps);
+    IMFMediaType_SetUINT32(out_mt, &MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
+    IMFMediaType_SetUINT64(out_mt, &MF_MT_FRAME_SIZE, ((uint64_t)width << 32) | height);
+    IMFMediaType_SetUINT64(out_mt, &MF_MT_FRAME_RATE, ((uint64_t)fps << 32) | 1ULL);
+    IMFMediaType_SetUINT64(out_mt, &MF_MT_PIXEL_ASPECT_RATIO, (1ULL << 32) | 1ULL);
+    IMFMediaType_SetUINT32(out_mt, &MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709);
+    IMFMediaType_SetUINT32(out_mt, &MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709);
+    IMFMediaType_SetUINT32(out_mt, &MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709);
+    IMFMediaType_SetUINT32(out_mt, &MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
+    if (codec == 0) IMFMediaType_SetUINT32(out_mt, &MF_MT_MPEG2_PROFILE, 100);
+    if (FAILED(IMFTransform_SetOutputType(mft, 0, out_mt, 0))) goto fail;
+
+    for (DWORD i = 0; i < 32; i++) {
+        IMFMediaType *cand = NULL;
+        if (FAILED(IMFTransform_GetInputAvailableType(mft, 0, i, &cand)) || !cand) break;
+        GUID sub = {0};
+        if (SUCCEEDED(IMFMediaType_GetGUID(cand, &MF_MT_SUBTYPE, &sub)) &&
+            memcmp(&sub, &MFVideoFormat_NV12, sizeof(GUID)) == 0) {
+            in_mt = cand;
+            break;
+        }
+        IMFMediaType_Release(cand);
+    }
+    if (!in_mt) {
+        if (FAILED(MFCreateMediaType(&in_mt))) goto fail;
+        IMFMediaType_SetGUID(in_mt, &MF_MT_MAJOR_TYPE, &MFMediaType_Video);
+        IMFMediaType_SetGUID(in_mt, &MF_MT_SUBTYPE, &MFVideoFormat_NV12);
+    }
+    IMFMediaType_SetUINT32(in_mt, &MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
+    IMFMediaType_SetUINT64(in_mt, &MF_MT_FRAME_SIZE, ((uint64_t)width << 32) | height);
+    IMFMediaType_SetUINT64(in_mt, &MF_MT_FRAME_RATE, ((uint64_t)fps << 32) | 1ULL);
+    IMFMediaType_SetUINT64(in_mt, &MF_MT_PIXEL_ASPECT_RATIO, (1ULL << 32) | 1ULL);
+    IMFMediaType_SetUINT32(in_mt, &MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709);
+    IMFMediaType_SetUINT32(in_mt, &MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
+    if (FAILED(IMFTransform_SetInputType(mft, 0, in_mt, 0))) goto fail;
+
+    IMFMediaType_Release(out_mt); out_mt = NULL;
+    IMFMediaType_Release(in_mt); in_mt = NULL;
+
+    if (is_async) {
+        if (FAILED(IMFTransform_QueryInterface(mft, &BC_IID_IMFMediaEventGenerator, (void **)&evgen)) || !evgen) {
+            goto fail;
+        }
+    }
+
     MFT_OUTPUT_STREAM_INFO osi = {0};
     IMFTransform_GetOutputStreamInfo(mft, 0, &osi);
-    IMFTransform_ProcessMessage(mft, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
-    IMFTransform_ProcessMessage(mft, MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+    if (FAILED(IMFTransform_ProcessMessage(mft, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0))) goto fail;
+    if (FAILED(IMFTransform_ProcessMessage(mft, MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0))) goto fail;
 
     BcVideoEncoder *enc = (BcVideoEncoder *)calloc(1, sizeof(BcVideoEncoder));
-    if (!enc) { IMFTransform_Release(mft); return NULL; }
+    if (!enc) goto fail;
+    IMFActivate_AddRef(act);
     enc->mft = mft;
+    enc->evgen = evgen;
+    enc->dxgi_mgr = mgr;
+    enc->act = act;
+    enc->is_async = is_async;
+    enc->is_d3d11 = is_d3d11;
+    enc->need_input_ready = false;
     enc->width = width;
     enc->height = height;
     enc->fps = fps;
@@ -299,19 +360,146 @@ BcVideoEncoder *bc_mf_video_open(uint32_t width, uint32_t height, uint32_t fps, 
 fail:
     if (out_mt) IMFMediaType_Release(out_mt);
     if (in_mt) IMFMediaType_Release(in_mt);
-    IMFTransform_Release(mft);
-    bc_set_last_error("Failed to configure MF video encoder");
+    if (evgen) IMFMediaEventGenerator_Release(evgen);
+    if (mgr) IMFDXGIDeviceManager_Release(mgr);
+    if (mft) IMFTransform_Release(mft);
+    IMFActivate_ShutdownObject(act);
+    return NULL;
+}
+
+BcVideoEncoder *bc_mf_video_open(uint32_t width, uint32_t height, uint32_t fps, uint32_t bitrate_bps, uint32_t codec, void *d3d_device) {
+    ensure_mf();
+    MFT_REGISTER_TYPE_INFO in_info = { MFMediaType_Video, MFVideoFormat_NV12 };
+    MFT_REGISTER_TYPE_INFO out_info = { MFMediaType_Video, *codec_subtype(codec) };
+    DWORD passes[2];
+    bool hw_pass[2];
+    int n_pass = 0;
+    if (d3d_device) {
+        passes[n_pass] = MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER;
+        hw_pass[n_pass] = true;
+        n_pass++;
+    }
+    passes[n_pass] = MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER;
+    hw_pass[n_pass] = false;
+    n_pass++;
+
+    for (int p = 0; p < n_pass; p++) {
+        IMFActivate **acts = NULL;
+        UINT32 count = 0;
+        if (SUCCEEDED(MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, passes[p], &in_info, &out_info, &acts, &count)) && acts) {
+            BcVideoEncoder *enc = NULL;
+            for (UINT32 i = 0; i < count && !enc; i++) {
+                if (acts[i]) {
+                    enc = try_open_video_mft(acts[i], hw_pass[p], width, height, fps, bitrate_bps, codec, d3d_device);
+                }
+            }
+            for (UINT32 i = 0; i < count; i++) {
+                if (acts[i]) IMFActivate_Release(acts[i]);
+            }
+            CoTaskMemFree(acts);
+            if (enc) return enc;
+        }
+    }
+    bc_set_last_error("No Media Foundation video encoder available");
     return NULL;
 }
 
 void bc_mf_video_close(BcVideoEncoder *enc) {
     if (!enc) return;
+    if (enc->evgen) IMFMediaEventGenerator_Release(enc->evgen);
     if (enc->mft) IMFTransform_Release(enc->mft);
+    if (enc->dxgi_mgr) IMFDXGIDeviceManager_Release(enc->dxgi_mgr);
+    if (enc->act) {
+        IMFActivate_ShutdownObject(enc->act);
+        IMFActivate_Release(enc->act);
+    }
     free(enc);
+}
+
+bool bc_mf_video_is_d3d11(BcVideoEncoder *enc) {
+    return enc && enc->is_d3d11;
+}
+
+static bool async_wait_for_input(BcVideoEncoder *enc, BcPacketEmitFn emit, void *ctx) {
+    int guard = 0;
+    while (!enc->need_input_ready && guard++ < 64) {
+        IMFMediaEvent *ev = NULL;
+        HRESULT hr = IMFMediaEventGenerator_GetEvent(enc->evgen, 0, &ev);
+        if (FAILED(hr) || !ev) return false;
+        MediaEventType et = 0;
+        HRESULT ev_status = S_OK;
+        IMFMediaEvent_GetType(ev, &et);
+        IMFMediaEvent_GetStatus(ev, &ev_status);
+        IMFMediaEvent_Release(ev);
+        if (FAILED(ev_status) || et == MEError) return false;
+        if (et == METransformNeedInput) {
+            enc->need_input_ready = true;
+            return true;
+        }
+        if (et == METransformHaveOutput) {
+            (void)pull_video_mft_once(enc, emit, ctx);
+        }
+    }
+    return enc->need_input_ready;
+}
+
+static void async_poll_events(BcVideoEncoder *enc, BcPacketEmitFn emit, void *ctx) {
+    for (int i = 0; i < 16; i++) {
+        IMFMediaEvent *ev = NULL;
+        HRESULT hr = IMFMediaEventGenerator_GetEvent(enc->evgen, MF_EVENT_FLAG_NO_WAIT, &ev);
+        if (FAILED(hr) || !ev) break;
+        MediaEventType et = 0;
+        IMFMediaEvent_GetType(ev, &et);
+        IMFMediaEvent_Release(ev);
+        if (et == METransformNeedInput) {
+            enc->need_input_ready = true;
+        } else if (et == METransformHaveOutput) {
+            (void)pull_video_mft_once(enc, emit, ctx);
+        }
+    }
+}
+
+bool bc_mf_video_encode_d3d11(BcVideoEncoder *enc, void *d3d_tex, BcPacketEmitFn emit, void *ctx) {
+    if (!enc || !d3d_tex) return false;
+    if (enc->is_async && !async_wait_for_input(enc, emit, ctx)) return false;
+    IMFMediaBuffer *buf = NULL;
+    if (FAILED(MFCreateDXGISurfaceBuffer(&BC_IID_ID3D11Texture2D, (IUnknown *)d3d_tex, 0, FALSE, &buf)) || !buf) {
+        return false;
+    }
+    IMF2DBuffer *buf2d = NULL;
+    if (SUCCEEDED(IMFMediaBuffer_QueryInterface(buf, &BC_IID_IMF2DBuffer, (void **)&buf2d)) && buf2d) {
+        DWORD contig = 0;
+        if (SUCCEEDED(IMF2DBuffer_GetContiguousLength(buf2d, &contig)) && contig > 0) {
+            IMFMediaBuffer_SetCurrentLength(buf, contig);
+        }
+        IMF2DBuffer_Release(buf2d);
+    }
+    IMFSample *sample = NULL;
+    if (FAILED(MFCreateSample(&sample)) || !sample) {
+        IMFMediaBuffer_Release(buf);
+        return false;
+    }
+    IMFSample_AddBuffer(sample, buf);
+    IMFMediaBuffer_Release(buf);
+    LONGLONG dur = 10000000LL / (LONGLONG)(enc->fps > 0 ? enc->fps : 30u);
+    IMFSample_SetSampleTime(sample, (LONGLONG)enc->in_frame_index * dur);
+    IMFSample_SetSampleDuration(sample, dur);
+    enc->in_frame_index++;
+    if (enc->is_async) enc->need_input_ready = false;
+    HRESULT hr = IMFTransform_ProcessInput(enc->mft, 0, sample, 0);
+    IMFSample_Release(sample);
+    if (FAILED(hr) && hr != MF_E_NOTACCEPTING) return false;
+    if (enc->is_async) {
+        async_poll_events(enc, emit, ctx);
+    } else {
+        drain_video_mft(enc, emit, ctx);
+    }
+    return true;
 }
 
 bool bc_mf_video_encode_nv12(BcVideoEncoder *enc, const uint8_t *nv12, size_t nv12_len, BcPacketEmitFn emit, void *ctx) {
     if (!enc || !nv12) return false;
+    if (enc->is_async && !async_wait_for_input(enc, emit, ctx)) return false;
     IMFSample *sample = NULL;
     IMFMediaBuffer *buf = NULL;
     if (FAILED(MFCreateSample(&sample))) return false;
@@ -328,17 +516,38 @@ bool bc_mf_video_encode_nv12(BcVideoEncoder *enc, const uint8_t *nv12, size_t nv
     IMFSample_SetSampleTime(sample, (LONGLONG)enc->in_frame_index * dur);
     IMFSample_SetSampleDuration(sample, dur);
     enc->in_frame_index++;
+    if (enc->is_async) enc->need_input_ready = false;
     HRESULT hr = IMFTransform_ProcessInput(enc->mft, 0, sample, 0);
     IMFSample_Release(sample);
     if (FAILED(hr) && hr != MF_E_NOTACCEPTING) return false;
-    drain_video_mft(enc, emit, ctx);
+    if (enc->is_async) {
+        async_poll_events(enc, emit, ctx);
+    } else {
+        drain_video_mft(enc, emit, ctx);
+    }
     return true;
 }
 
 bool bc_mf_video_flush(BcVideoEncoder *enc, BcPacketEmitFn emit, void *ctx) {
     if (!enc) return false;
+    IMFTransform_ProcessMessage(enc->mft, MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
     IMFTransform_ProcessMessage(enc->mft, MFT_MESSAGE_COMMAND_DRAIN, 0);
-    drain_video_mft(enc, emit, ctx);
+    if (enc->is_async && enc->evgen) {
+        for (int i = 0; i < 64; i++) {
+            IMFMediaEvent *ev = NULL;
+            if (FAILED(IMFMediaEventGenerator_GetEvent(enc->evgen, 0, &ev)) || !ev) break;
+            MediaEventType et = 0;
+            IMFMediaEvent_GetType(ev, &et);
+            IMFMediaEvent_Release(ev);
+            if (et == METransformHaveOutput) {
+                (void)pull_video_mft_once(enc, emit, ctx);
+            } else if (et == METransformDrainComplete || et == MEError) {
+                break;
+            }
+        }
+    } else {
+        drain_video_mft(enc, emit, ctx);
+    }
     return true;
 }
 

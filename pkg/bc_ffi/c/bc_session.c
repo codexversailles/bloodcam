@@ -159,8 +159,17 @@ static DWORD WINAPI session_worker(LPVOID param) {
         return 0;
     }
 
-    BcVideoEncoder *venc = bc_mf_video_open(s->out_w, s->out_h, s->fps, s->cfg.bitrate_bps > 2000000u ? s->cfg.bitrate_bps : 2000000u, s->cfg.codec);
+    BcDxgiCap *dx = bc_dxgi_open(s->cfg.display_index, s->out_w, s->out_h, prev_w, prev_h, true);
+    BcVideoEncoder *venc = bc_mf_video_open(
+        s->out_w,
+        s->out_h,
+        s->fps,
+        s->cfg.bitrate_bps > 2000000u ? s->cfg.bitrate_bps : 2000000u,
+        s->cfg.codec,
+        bc_dxgi_device(dx)
+    );
     if (!venc) {
+        if (dx) bc_dxgi_close(dx);
         CoUninitialize();
         return 0;
     }
@@ -168,8 +177,6 @@ static DWORD WINAPI session_worker(LPVOID param) {
     for (uint32_t i = 0; i < s->tracks; i++) {
         aencs[i] = bc_mf_aac_open(192000u);
     }
-
-    BcDxgiCap *dx = bc_dxgi_open(s->cfg.display_index, s->out_w, s->out_h, prev_w, prev_h, true);
     uint8_t *nv12 = NULL;
     size_t nv12_cap = 0;
     uint8_t *pbuf = NULL;
@@ -203,9 +210,25 @@ static DWORD WINAPI session_worker(LPVOID param) {
     while (!InterlockedCompareExchange(&s->stop, 0, 0)) {
         bool want_prev = (prev_step > 0 && (frame_no % prev_step) == 0);
         bool have_nv12 = false;
+        bool encoded_gpu = false;
         bool prev_upd = false;
 
-        if (dx) {
+        if (dx && bc_mf_video_is_d3d11(venc)) {
+            void *gpu_nv12 = NULL;
+            int r = bc_dxgi_capture_nv12_gpu(dx, 4, crop, want_prev, &gpu_nv12, &pbuf, &pcap, &prev_upd);
+            if (r > 0 && gpu_nv12) {
+                fails = 0;
+                if (prev_upd && pbuf) {
+                    store_preview(s, pbuf, prev_w, prev_h, true);
+                }
+                if (bc_mf_video_encode_d3d11(venc, gpu_nv12, emit_pkt_cb, s)) {
+                    encoded_gpu = true;
+                }
+            } else if (r < 0) {
+                fails++;
+                if (fails >= 3) { bc_dxgi_close(dx); dx = NULL; }
+            }
+        } else if (dx) {
             int r = bc_dxgi_capture_nv12_and_preview(dx, 4, crop, want_prev, &nv12, &nv12_cap, &pbuf, &pcap, &prev_upd);
             if (r > 0) {
                 have_nv12 = true;
@@ -219,7 +242,7 @@ static DWORD WINAPI session_worker(LPVOID param) {
             }
         }
 
-        if (!have_nv12) {
+        if (!encoded_gpu && !have_nv12) {
             uint32_t cw = s->cfg.crop_w >= 2 ? s->cfg.crop_w : s->disp.width;
             uint32_t ch = s->cfg.crop_h >= 2 ? s->cfg.crop_h : s->disp.height;
             if (bc_gdi_capture_bgra(s->disp.x + (int32_t)s->cfg.crop_x, s->disp.y + (int32_t)s->cfg.crop_y, cw, ch, &gbuf, &gcap)) {
@@ -252,19 +275,19 @@ static DWORD WINAPI session_worker(LPVOID param) {
             }
         }
 
-        if (have_nv12 && nv12) {
+        if (!encoded_gpu && have_nv12 && nv12) {
             bc_mf_video_encode_nv12(venc, nv12, nv12_len, emit_pkt_cb, s);
-            if (s->vcfg_len == 0) {
-                uint8_t tmp[256];
-                size_t cl = bc_mf_video_copy_config(venc, tmp, sizeof(tmp));
-                if (cl > 0) {
-                    AcquireSRWLockExclusive(&s->lock);
-                    memcpy(s->vcfg, tmp, cl);
-                    s->vcfg_len = cl;
-                    ReleaseSRWLockExclusive(&s->lock);
-                    uint64_t rh = (uint64_t)InterlockedCompareExchange64(&s->rtmp_handle, 0, 0);
-                    if (rh != 0) (void)bc_rtmp_set_video_config(rh, tmp, cl);
-                }
+        }
+        if ((encoded_gpu || have_nv12) && s->vcfg_len == 0) {
+            uint8_t tmp[256];
+            size_t cl = bc_mf_video_copy_config(venc, tmp, sizeof(tmp));
+            if (cl > 0) {
+                AcquireSRWLockExclusive(&s->lock);
+                memcpy(s->vcfg, tmp, cl);
+                s->vcfg_len = cl;
+                ReleaseSRWLockExclusive(&s->lock);
+                uint64_t rh = (uint64_t)InterlockedCompareExchange64(&s->rtmp_handle, 0, 0);
+                if (rh != 0) (void)bc_rtmp_set_video_config(rh, tmp, cl);
             }
         }
 
