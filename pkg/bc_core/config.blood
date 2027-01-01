@@ -150,6 +150,7 @@ pub struct StreamConfig {
     pub keyframe_secs: u32 = 2,
     pub delay_secs: u32 = 0,
     pub audio_track: u8 = 1,
+    pub confirm_stream: bool = true,
 }
 
 @derive(Eq, std.Json)

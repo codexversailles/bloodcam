@@ -142,6 +142,14 @@ pub shareable extern service BcNative {
     fn shell_single_instance(name: [u8]) -> bool = "bc_shell_single_instance";
     fn shell_release_instance() = "bc_shell_release_instance";
     fn shell_open_folder(path: [u8]) -> bool = "bc_shell_open_folder";
+    fn os_exe_dir(mut out: [u8]) -> u32 = "bc_os_exe_dir";
+    fn os_appdata_dir(mut out: [u8]) -> u32 = "bc_os_appdata_dir";
+    fn os_file_exists(path: [u8]) -> bool = "bc_os_file_exists";
+    fn os_write_atomic(path: [u8], data: [u8]) -> bool = "bc_os_write_atomic";
+    fn os_list_mp4(dir: [u8], mut out: [u8]) -> u32 = "bc_os_list_mp4";
+    fn shell_apply_window_icon() -> bool = "bc_shell_apply_window_icon";
+    fn shell_get_window_rect(mut out_x: i32, mut out_y: i32, mut out_w: u32, mut out_h: u32, mut out_max: bool) -> bool = "bc_shell_get_window_rect";
+    fn shell_set_window_rect(x: i32, y: i32, w: u32, h: u32, maximized: bool) -> bool = "bc_shell_set_window_rect";
     fn query_telemetry(mut out: BcTelemetry) -> i32 = "bc_query_telemetry";
     fn tls_connect(host: [u8], port: u16, mut out_handle: u64) -> i32 = "bc_tls_connect";
     fn tls_write(handle: u64, data: [u8]) -> i32 = "bc_tls_write";

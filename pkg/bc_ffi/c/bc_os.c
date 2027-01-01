@@ -131,6 +131,191 @@ bool bc_shell_open_folder(const uint8_t *path_ptr, size_t path_len) {
     return (uintptr_t)res > 32;
 }
 
+static uint32_t wide_to_utf8_buf(const wchar_t *ws, uint8_t *out_ptr, size_t out_cap) {
+    if (!ws || !out_ptr || out_cap == 0) return 0;
+    int n = WideCharToMultiByte(CP_UTF8, 0, ws, -1, (char *)out_ptr, (int)out_cap, NULL, NULL);
+    if (n <= 1) return 0;
+    return (uint32_t)(n - 1);
+}
+
+uint32_t bc_os_exe_dir(uint8_t *out_ptr, size_t out_cap) {
+    if (!out_ptr || out_cap == 0) return 0;
+    wchar_t wpath[MAX_PATH];
+    DWORD len = GetModuleFileNameW(NULL, wpath, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH) return 0;
+    while (len > 0 && wpath[len - 1] != L'\\' && wpath[len - 1] != L'/') {
+        len--;
+    }
+    if (len > 0) wpath[len - 1] = L'\0';
+    return wide_to_utf8_buf(wpath, out_ptr, out_cap);
+}
+
+uint32_t bc_os_appdata_dir(uint8_t *out_ptr, size_t out_cap) {
+    if (!out_ptr || out_cap == 0) return 0;
+    wchar_t wpath[MAX_PATH];
+    DWORD len = GetEnvironmentVariableW(L"APPDATA", wpath, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH) return 0;
+    return wide_to_utf8_buf(wpath, out_ptr, out_cap);
+}
+
+bool bc_os_file_exists(const uint8_t *path_ptr, size_t path_len) {
+    if (!path_ptr || path_len == 0) return false;
+    wchar_t wpath[512];
+    int n = MultiByteToWideChar(CP_UTF8, 0, (const char *)path_ptr, (int)path_len, wpath, 511);
+    if (n <= 0) return false;
+    wpath[n] = L'\0';
+    DWORD attr = GetFileAttributesW(wpath);
+    return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+static void ensure_parent_dir(const wchar_t *wpath) {
+    wchar_t dir[512];
+    size_t len = wcslen(wpath);
+    if (len >= 512) return;
+    wcscpy(dir, wpath);
+    for (size_t i = 0; i < len; i++) {
+        if (dir[i] == L'\\' || dir[i] == L'/') {
+            wchar_t saved = dir[i];
+            if (i > 0 && dir[i - 1] != L':') {
+                dir[i] = L'\0';
+                CreateDirectoryW(dir, NULL);
+            }
+            dir[i] = saved;
+        }
+    }
+}
+
+bool bc_os_write_atomic(const uint8_t *path_ptr, size_t path_len, const uint8_t *data_ptr, size_t data_len) {
+    if (!path_ptr || path_len == 0 || (!data_ptr && data_len > 0)) return false;
+    wchar_t wpath[512];
+    wchar_t wtmp[520];
+    int n = MultiByteToWideChar(CP_UTF8, 0, (const char *)path_ptr, (int)path_len, wpath, 511);
+    if (n <= 0) return false;
+    wpath[n] = L'\0';
+    ensure_parent_dir(wpath);
+    if (swprintf(wtmp, 520, L"%ls.tmp", wpath) <= 0) return false;
+    HANDLE h = CreateFileW(wtmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    size_t off = 0;
+    bool ok = true;
+    while (off < data_len) {
+        DWORD chunk = (data_len - off) > 0x100000u ? 0x100000u : (DWORD)(data_len - off);
+        DWORD written = 0;
+        if (!WriteFile(h, data_ptr + off, chunk, &written, NULL) || written == 0) {
+            ok = false;
+            break;
+        }
+        off += written;
+    }
+    if (ok) FlushFileBuffers(h);
+    CloseHandle(h);
+    if (!ok) {
+        DeleteFileW(wtmp);
+        return false;
+    }
+    if (!MoveFileExW(wtmp, wpath, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(wtmp);
+        return false;
+    }
+    return true;
+}
+
+uint32_t bc_os_list_mp4(const uint8_t *dir_ptr, size_t dir_len, uint8_t *out_ptr, size_t out_cap) {
+    if (!dir_ptr || dir_len == 0 || !out_ptr || out_cap == 0) return 0;
+    wchar_t wdir[480];
+    wchar_t wpat[512];
+    int n = MultiByteToWideChar(CP_UTF8, 0, (const char *)dir_ptr, (int)dir_len, wdir, 479);
+    if (n <= 0) return 0;
+    wdir[n] = L'\0';
+    if (swprintf(wpat, 512, L"%ls\\*.mp4", wdir) <= 0) return 0;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(wpat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    size_t pos = 0;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        char utf8[260];
+        int bl = WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, utf8, sizeof(utf8), NULL, NULL);
+        if (bl <= 1) continue;
+        size_t slen = (size_t)(bl - 1);
+        size_t need = slen + (pos > 0 ? 1 : 0);
+        if (pos + need > out_cap) break;
+        if (pos > 0) out_ptr[pos++] = '\n';
+        memcpy(out_ptr + pos, utf8, slen);
+        pos += slen;
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return (uint32_t)pos;
+}
+
+typedef struct FindMainCtx {
+    DWORD pid;
+    HWND hwnd;
+} FindMainCtx;
+
+static BOOL CALLBACK enum_proc_win_cb(HWND hwnd, LPARAM lparam) {
+    FindMainCtx *ctx = (FindMainCtx *)lparam;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid != ctx->pid) return TRUE;
+    if (!IsWindowVisible(hwnd)) return TRUE;
+    if (GetWindow(hwnd, GW_OWNER) != NULL) return TRUE;
+    if (GetWindowTextLengthW(hwnd) == 0) return TRUE;
+    ctx->hwnd = hwnd;
+    return FALSE;
+}
+
+static HWND find_process_main_window(void) {
+    FindMainCtx ctx = { .pid = GetCurrentProcessId(), .hwnd = NULL };
+    EnumWindows(enum_proc_win_cb, (LPARAM)&ctx);
+    return ctx.hwnd;
+}
+
+bool bc_shell_apply_window_icon(void) {
+    HWND hwnd = find_process_main_window();
+    if (!hwnd) return false;
+    HINSTANCE inst = GetModuleHandleW(NULL);
+    HICON hsmall = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
+    HICON hbig = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR);
+    if (hsmall) SendMessageW(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)hsmall);
+    if (hbig) SendMessageW(hwnd, WM_SETICON, ICON_BIG, (LPARAM)hbig);
+    return hsmall != NULL || hbig != NULL;
+}
+
+bool bc_shell_get_window_rect(int32_t *out_x, int32_t *out_y, uint32_t *out_w, uint32_t *out_h, bool *out_max) {
+    if (!out_x || !out_y || !out_w || !out_h || !out_max) return false;
+    HWND hwnd = find_process_main_window();
+    if (!hwnd) return false;
+    WINDOWPLACEMENT wp = {0};
+    wp.length = sizeof(wp);
+    if (!GetWindowPlacement(hwnd, &wp)) return false;
+    RECT r = wp.rcNormalPosition;
+    int32_t w = r.right - r.left;
+    int32_t h = r.bottom - r.top;
+    if (w < 640 || h < 480) return false;
+    *out_x = r.left;
+    *out_y = r.top;
+    *out_w = (uint32_t)w;
+    *out_h = (uint32_t)h;
+    *out_max = wp.showCmd == SW_SHOWMAXIMIZED;
+    return true;
+}
+
+bool bc_shell_set_window_rect(int32_t x, int32_t y, uint32_t w, uint32_t h, bool maximized) {
+    HWND hwnd = find_process_main_window();
+    if (!hwnd) return false;
+    if (w < 900) w = 900;
+    if (h < 620) h = 620;
+    RECT rc = { x, y, x + (LONG)w, y + (LONG)h };
+    if (MonitorFromRect(&rc, MONITOR_DEFAULTTONULL) != NULL) {
+        SetWindowPos(hwnd, NULL, x, y, (int)w, (int)h, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    if (maximized) {
+        ShowWindow(hwnd, SW_MAXIMIZE);
+    }
+    return true;
+}
+
 static uint64_t ft_to_u64(FILETIME ft) {
     return ((uint64_t)ft.dwHighDateTime << 32) | (uint64_t)ft.dwLowDateTime;
 }
