@@ -1,8 +1,9 @@
 <p align="center"><img src="assets/vein.png" alt="vein logo" width="160"></p>
 
-# vein
+<h1 align="center">vein</h1>
 
-A lightweight, native Windows screen recorder and livestream studio, written in [Blood](https://github.com/anomalyco/blood)
+<p align="center">A lightweight, native Windows screen recorder and livestream studio, written in <a href="https://github.com/anomalyco/blood">Blood</a></p>
+
 ## Features
 
 - **Capture:** DXGI Desktop Duplication, with GPU crop, scale and BGRA→NV12 conversion through `ID3D11VideoProcessor`. Falls back to GDI when duplication isn't available.
