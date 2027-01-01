@@ -205,8 +205,190 @@ fn start_preview_session(mut s: StudioState) needs { bc_ffi.BcNative } {
     }
 }
 
+fn query_utf8_buf(n: u32, buf: Vec<u8>) -> str {
+    if n == 0 {
+        return ""
+    }
+    let slice: Vec<u8> = []
+    for i in 0..n.to_u64() {
+        slice.push(buf[i])
+    }
+    std.text.from_utf8(slice) ?? ""
+}
+
+fn hex_char(n: u8) -> u8 {
+    if n < 10 { 48 + n } else { 87 + n }
+}
+
+fn hex_nibble(c: u8) -> i32 {
+    if c >= 48 && c <= 57 {
+        (c - 48).to_i32()
+    } else if c >= 97 && c <= 102 {
+        (c - 87).to_i32()
+    } else if c >= 65 && c <= 70 {
+        (c - 55).to_i32()
+    } else {
+        -1
+    }
+}
+
+fn bytes_to_hex(data: [u8]) -> str {
+    let out: Vec<u8> = []
+    for i in 0..data.len() {
+        let b = data[i]
+        out.push(hex_char(b / 16))
+        out.push(hex_char(b % 16))
+    }
+    std.text.from_utf8(out) ?? ""
+}
+
+fn hex_to_bytes(s: str) -> Vec<u8> {
+    let raw = std.bytes.of_str(s)
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i + 1 < raw.len() {
+        let hi = hex_nibble(raw[i])
+        let lo = hex_nibble(raw[i + 1])
+        if hi < 0 || lo < 0 {
+            return []
+        }
+        out.push((hi * 16 + lo).to_u8())
+        i += 2
+    }
+    out
+}
+
+fn parse_lang_code(code: str) -> bc_core.Language {
+    if code == "es" { bc_core.Language.Es }
+    else if code == "de" { bc_core.Language.De }
+    else if code == "fr" { bc_core.Language.Fr }
+    else if code == "id" { bc_core.Language.Id }
+    else if code == "it" { bc_core.Language.It }
+    else if code == "ja" { bc_core.Language.Ja }
+    else if code == "pl" { bc_core.Language.Pl }
+    else if code == "pt-BR" { bc_core.Language.PtBr }
+    else if code == "ru" { bc_core.Language.Ru }
+    else if code == "zh-Hans" { bc_core.Language.ZhHans }
+    else if code == "zh-Hant" { bc_core.Language.ZhHant }
+    else { bc_core.Language.En }
+}
+
+fn load_persisted_settings(mut s: StudioState) needs { bc_ffi.BcNative, std.sys.Fs } {
+    let buf: Vec<u8> = []
+    for _ in 0..512 {
+        buf.push(0)
+    }
+    let en = bc_ffi.BcNative.os_exe_dir(mut buf.items.slice_mut(0, 512))
+    let exe_dir = query_utf8_buf(en, buf.clone())
+    let an = bc_ffi.BcNative.os_appdata_dir(mut buf.items.slice_mut(0, 512))
+    let appdata_dir = query_utf8_buf(an, buf)
+
+    let portable_path = "${exe_dir}\\settings.json"
+    let pb = std.bytes.of_str(portable_path)
+    let portable_exists = exe_dir.len() > 0 && bc_ffi.BcNative.os_file_exists(pb.view_of())
+    let spath = bc_core.resolve_settings_path(exe_dir, portable_exists, appdata_dir)
+    s.settings_path = spath.clone()
+
+    let sb = std.bytes.of_str(spath)
+    if !bc_ffi.BcNative.os_file_exists(sb.view_of()) {
+        return
+    }
+    try {
+        let raw = std.sys.Fs.read(spath)?
+        let text = std.text.from_utf8(raw) ?? ""
+        let cfg = bc_core.decode_config(text)?
+        s.lang = parse_lang_code(cfg.language)
+        if cfg.stream.primary.key_dpapi_b64.len() > 0 {
+            let enc = hex_to_bytes(cfg.stream.primary.key_dpapi_b64)
+            if enc.len() > 0 {
+                let dec: Vec<u8> = []
+                for _ in 0..512 {
+                    dec.push(0)
+                }
+                let n = bc_ffi.BcNative.dpapi_unprotect(enc.view_of(), mut dec.items.slice_mut(0, 512))
+                if n > 0 {
+                    s.stream_key = query_utf8_buf(n.to_u32(), dec)
+                }
+            }
+        }
+        s.config = move cfg
+        s.settings_dirty = false
+    } catch {
+        std.sys.IoError { .. } => {}
+        std.json.Bad { .. } => {}
+    }
+}
+
+fn save_persisted_settings(mut s: StudioState) needs { bc_ffi.BcNative } {
+    if s.settings_path.len() == 0 {
+        return
+    }
+    if s.stream_key.len() > 0 {
+        let kb = std.bytes.of_str(s.stream_key)
+        let enc: Vec<u8> = []
+        for _ in 0..1024 {
+            enc.push(0)
+        }
+        let n = bc_ffi.BcNative.dpapi_protect(kb.view_of(), mut enc.items.slice_mut(0, 1024))
+        if n > 0 {
+            s.config.stream.primary.key_dpapi_b64 = bytes_to_hex(enc.view_of()[0..n.to_u64()])
+        }
+    } else {
+        s.config.stream.primary.key_dpapi_b64 = ""
+    }
+    let json = bc_core.encode_config(s.config)
+    let pb = std.bytes.of_str(s.settings_path)
+    let jb = std.bytes.of_str(json)
+    let _ = bc_ffi.BcNative.os_write_atomic(pb.view_of(), jb.view_of())
+    s.settings_dirty = false
+}
+
+fn repair_recordings_on_startup(mut s: StudioState) needs { bc_ffi.BcNative, std.sys.Fs } {
+    let dir_bytes = std.bytes.of_str(s.recordings_dir)
+    let out: Vec<u8> = []
+    for _ in 0..16384 {
+        out.push(0)
+    }
+    let n = bc_ffi.BcNative.os_list_mp4(dir_bytes.view_of(), mut out.items.slice_mut(0, 16384))
+    if n == 0 {
+        return
+    }
+    let repaired: u32 = 0
+    let start: u64 = 0
+    let total = n.to_u64()
+    for i in 0..total + 1 {
+        let is_end = i == total
+        let is_nl = if !is_end { out[i] == 10 } else { false }
+        if is_end || is_nl {
+            if i > start {
+                let name_bytes: Vec<u8> = []
+                for k in start..i {
+                    name_bytes.push(out[k])
+                }
+                let fname = std.text.from_utf8(name_bytes) ?? ""
+                if fname.len() > 0 {
+                    let full = "${s.recordings_dir}/${fname}"
+                    try {
+                        let rep = bc_proto.repair_mp4_file(full)?
+                        if rep.dropped_tail_bytes > 0 {
+                            repaired += 1
+                        }
+                    } catch {
+                        std.sys.IoError { .. } => {}
+                    }
+                }
+            }
+            start = i + 1
+        }
+    }
+    if repaired > 0 {
+        s.status_notice = "Repaired ${repaired} interrupted recording(s)"
+    }
+}
+
 pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u32) -> u8 needs { ui.WindowHost, bc_ffi.BcNative, std.sys.Fs, std.sys.Clock } {
     let state = studio_state_new(has_d3d11, move displays, windows_count)
+    load_persisted_settings(mut state)
     let _ = bc_ffi.BcNative.query_telemetry(mut state.telemetry)
     state.default_render_name = query_audio_device_label(false)
     state.default_capture_name = query_audio_device_label(true)
@@ -215,9 +397,25 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
     } catch {
         std.sys.IoError { .. } => {}
     }
+    repair_recordings_on_startup(mut state)
 
     start_preview_session(mut state)
     defer {
+        let wx: i32 = 0
+        let wy: i32 = 0
+        let ww: u32 = 0
+        let wh: u32 = 0
+        let wmax = false
+        if bc_ffi.BcNative.shell_get_window_rect(mut wx, mut wy, mut ww, mut wh, mut wmax) {
+            state.config.window = .Some(bc_core.WindowPlacement {
+                x: wx,
+                y: wy,
+                width: ww,
+                height: wh,
+                maximized: wmax,
+            })
+        }
+        save_persisted_settings(mut state)
         if state.rtmp_handle != 0 {
             let _ = bc_ffi.BcNative.rtmp_stop(state.rtmp_handle)
             state.rtmp_handle = 0
@@ -245,6 +443,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
     let last_a_dts: u64 = 0
     let is_rec_session = false
     let is_encode_session = false
+    let win_init_done = false
 
     let r = ui.app.Runner.open<ui.app.Main, StudioMsg>()
     defer r.close()
@@ -266,6 +465,19 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             }
         },
     ) {
+        if !win_init_done {
+            win_init_done = true
+            let _ = bc_ffi.BcNative.shell_apply_window_icon()
+            match state.config.window {
+                .Some(wp) => {
+                    let _ = bc_ffi.BcNative.shell_set_window_rect(wp.x, wp.y, wp.width, wp.height, wp.maximized)
+                }
+                .None => {}
+            }
+        }
+        if state.settings_dirty {
+            save_persisted_settings(mut state)
+        }
         if state.pending_rec_toggle {
             state.pending_rec_toggle = false
             if state.is_recording {
@@ -295,7 +507,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                 }
             } else if is_rec_session {
                 let h = state.active_handle
-                if h != 0 && state.rtmp_handle == 0 {
+                if h != 0 && state.rtmp_handle == 0 && !state.replay_active {
                     let _ = bc_ffi.BcNative.session_stop(h)
                     let hdr = bc_ffi.BcPacketHeader { track_id: 0, dts: 0, duration: 0, payload_len: 0, keyframe: false }
                     let pcap = pkt_buf.len().to_u32()
@@ -390,10 +602,61 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                     rtmp_vcfg_set = false
                 }
                 state.status_notice = "Stream ended"
-                if !is_rec_session && is_encode_session {
+                if !is_rec_session && !state.replay_active {
                     is_encode_session = false
                     start_preview_session(mut state)
                 }
+            }
+        }
+
+        if state.pending_replay_toggle {
+            state.pending_replay_toggle = false
+            if state.replay_active {
+                let (rw, rh) = target_rec_size(state.config.output.resolution)
+                let ok_enc = if is_encode_session { true } else { start_encode_session(mut state) }
+                if ok_enc {
+                    is_encode_session = true
+                    if !is_rec_session {
+                        vcfg_set = false
+                        router = bc_proto.router_new(bc_proto.Mp4Config {
+                            codec: state.config.output.codec,
+                            width: rw,
+                            height: rh,
+                            audio_tracks: state.config.output.audio_tracks,
+                        })
+                    }
+                    bc_proto.router_enable_replay(mut router, state.config.output.replay_seconds)
+                    state.status_notice = "Replay buffer armed (${state.config.output.replay_seconds}s)"
+                } else {
+                    state.replay_active = false
+                    state.config.output.replay_enabled = false
+                    state.status_notice = "Failed to start encoder for replay"
+                    start_preview_session(mut state)
+                }
+            } else {
+                router.has_replay = false
+                state.status_notice = "Replay buffer stopped"
+                if !is_rec_session && state.rtmp_handle == 0 && is_encode_session {
+                    is_encode_session = false
+                    start_preview_session(mut state)
+                }
+            }
+        }
+
+        if state.pending_replay_save {
+            state.pending_replay_save = false
+            let ts = r.now_ns() / 1_000_000
+            let rpath = "${state.recordings_dir}/replay-${ts}.mp4"
+            try {
+                let ok = bc_proto.router_save_replay_file(router, rpath.clone())?
+                if ok {
+                    state.last_saved_file = rpath.clone()
+                    state.status_notice = "Saved replay -> ${rpath}"
+                } else {
+                    state.status_notice = "Replay buffer is empty"
+                }
+            } catch {
+                std.sys.IoError { .. } => state.status_notice = "Failed to write replay MP4",
             }
         }
 
@@ -404,11 +667,11 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
 
         if is_encode_session && state.active_handle != 0 {
             let h = state.active_handle
-            if (is_rec_session && !vcfg_set) || (state.rtmp_handle != 0 && !rtmp_vcfg_set) {
+            if ((is_rec_session || state.replay_active) && !vcfg_set) || (state.rtmp_handle != 0 && !rtmp_vcfg_set) {
                 let ccap = cfg_buf.len().to_u32()
                 let clen = bc_ffi.BcNative.session_copy_video_config(h, mut cfg_buf.items.slice_mut(0, ccap.to_u64()))
                 if clen > 0 {
-                    if is_rec_session && !vcfg_set {
+                    if (is_rec_session || state.replay_active) && !vcfg_set {
                         let vc: Vec<u8> = []
                         for k in 0..clen.to_u64() {
                             vc.push(cfg_buf[k])
@@ -438,7 +701,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                     last_a_dts = hdr.dts
                 }
                 let plen = hdr.payload_len.to_u64()
-                if is_rec_session {
+                if is_rec_session || state.replay_active {
                     let data: Vec<u8> = []
                     for k in 0..plen {
                         data.push(pkt_buf[k])
@@ -468,7 +731,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                         let _ = bc_ffi.BcNative.rtmp_stop(state.rtmp_handle)
                         state.rtmp_handle = 0
                         state.is_streaming = false
-                        if !is_rec_session && is_encode_session {
+                        if !is_rec_session && !state.replay_active && is_encode_session {
                             is_encode_session = false
                             start_preview_session(mut state)
                         }
@@ -524,6 +787,20 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
 
         if state.tick_count % 30 == 0 {
             let _ = bc_ffi.BcNative.query_telemetry(mut state.telemetry)
+            let wx: i32 = 0
+            let wy: i32 = 0
+            let ww: u32 = 0
+            let wh: u32 = 0
+            let wmax = false
+            if bc_ffi.BcNative.shell_get_window_rect(mut wx, mut wy, mut ww, mut wh, mut wmax) {
+                state.config.window = .Some(bc_core.WindowPlacement {
+                    x: wx,
+                    y: wy,
+                    width: ww,
+                    height: wh,
+                    maximized: wmax,
+                })
+            }
             r.invalidate(ui.app.MAIN)
         }
         if state.active_handle != 0 {

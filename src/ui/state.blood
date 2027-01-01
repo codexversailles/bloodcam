@@ -26,6 +26,7 @@ pub enum StudioModal {
     Stats,
     Profiles,
     TikTok,
+    ConfirmStream,
 }
 
 @derive(Copy, Eq)
@@ -41,6 +42,8 @@ pub enum StudioMsg {
     ToggleRecord,
     TogglePause,
     ToggleStream,
+    ConfirmStartStream,
+    ToggleConfirmStream,
     ToggleReplay,
     SaveReplay,
     TakeScreenshot,
@@ -128,6 +131,10 @@ pub struct StudioState {
     pub pending_pause_toggle: bool,
     pub pending_stream_toggle: bool,
     pub pending_screenshot: bool,
+    pub pending_replay_toggle: bool,
+    pub pending_replay_save: bool,
+    pub settings_dirty: bool,
+    pub settings_path: str,
     pub rtmp_handle: u64,
     pub rtmp_state: u32,
     pub stream_key: str,
@@ -230,6 +237,10 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         pending_pause_toggle: false,
         pending_stream_toggle: false,
         pending_screenshot: false,
+        pending_replay_toggle: false,
+        pending_replay_save: false,
+        settings_dirty: false,
+        settings_path: "",
         rtmp_handle: 0,
         rtmp_state: 0,
         stream_key: "",
@@ -374,7 +385,10 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             if !s.is_streaming && s.stream_key.len() == 0 {
                 s.modal = StudioModal.Settings(SettingsTab.Stream)
                 s.status_notice = "Enter a Stream Key in Settings → Stream"
+            } else if !s.is_streaming && s.config.stream.confirm_stream && s.modal != StudioModal.ConfirmStream {
+                s.modal = StudioModal.ConfirmStream
             } else {
+                s.modal = StudioModal.None
                 s.is_streaming = !s.is_streaming
                 s.pending_stream_toggle = true
                 if s.is_streaming {
@@ -388,14 +402,32 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 }
             }
         }
+        StudioMsg.ConfirmStartStream => {
+            s.modal = StudioModal.None
+            if !s.is_streaming && s.stream_key.len() > 0 {
+                s.is_streaming = true
+                s.pending_stream_toggle = true
+                s.stream_seconds = 0
+                s.stream_kbps = 0
+                s.dropped_frames = 0
+                s.status_notice = "Connecting to ${service_label(s.config.stream.primary.service)}..."
+            }
+        }
+        StudioMsg.ToggleConfirmStream => {
+            s.config.stream.confirm_stream = !s.config.stream.confirm_stream
+            s.settings_dirty = true
+        }
         StudioMsg.ToggleReplay => {
             s.replay_active = !s.replay_active
             s.config.output.replay_enabled = s.replay_active
-            s.status_notice = if s.replay_active { "Replay buffer armed" } else { "Replay buffer stopped" }
+            s.pending_replay_toggle = true
+            s.settings_dirty = true
+            s.status_notice = if s.replay_active { "Arming replay buffer..." } else { "Stopping replay buffer..." }
         }
         StudioMsg.SaveReplay => {
             if s.replay_active {
-                s.status_notice = "Saved last ${s.config.output.replay_seconds}s replay clip"
+                s.pending_replay_save = true
+                s.status_notice = "Saving last ${s.config.output.replay_seconds}s replay..."
             } else {
                 s.status_notice = "Enable Replay Buffer first"
             }
@@ -644,18 +676,22 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         StudioMsg.CloseModal => {
             s.open_menu = TopMenu.None
             s.modal = StudioModal.None
+            s.settings_dirty = true
         }
         StudioMsg.SetLanguage(l) => {
             s.lang = l
             s.config.language = bc_core.language_code(l)
+            s.settings_dirty = true
         }
         StudioMsg.CycleLanguage => {
             let nl = next_language(s.lang)
             s.lang = nl
             s.config.language = bc_core.language_code(nl)
+            s.settings_dirty = true
         }
         StudioMsg.SetCodec(c) => {
             s.config.output.codec = c
+            s.settings_dirty = true
         }
         StudioMsg.SetResolutionPreset(p) => {
             s.config.output.resolution = match p {
@@ -666,27 +702,34 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 4 => bc_core.Resolution.P720,
                 _ => bc_core.Resolution.P480,
             }
+            s.settings_dirty = true
         }
         StudioMsg.SetFps(fps) => {
             s.config.output.fps = fps
+            s.settings_dirty = true
         }
         StudioMsg.SetQuality(q) => {
             s.config.output.quality = q
+            s.settings_dirty = true
         }
         StudioMsg.AdjustStreamBitrate(delta) => {
             let cur = s.config.stream.bitrate_kbps.to_i32() + delta
             let clamped = if cur < 1500 { 1500 } else if cur > 25000 { 25000 } else { cur }
             s.config.stream.bitrate_kbps = clamped.to_u32()
+            s.settings_dirty = true
         }
         StudioMsg.SetStreamService(svc) => {
             s.config.stream.primary.service = svc
             s.config.stream.primary.url = service_default_url(svc)
+            s.settings_dirty = true
         }
         StudioMsg.SetStreamUrl(url) => {
             s.config.stream.primary.url = move url
+            s.settings_dirty = true
         }
         StudioMsg.SetStreamKey(key) => {
             s.stream_key = move key
+            s.settings_dirty = true
         }
         StudioMsg.ToggleShowStreamKey => {
             s.show_stream_key = !s.show_stream_key
@@ -695,13 +738,16 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             let cur = s.config.stream.delay_secs.to_i32() + delta
             let clamped = if cur < 0 { 0 } else if cur > 300 { 300 } else { cur }
             s.config.stream.delay_secs = clamped.to_u32()
+            s.settings_dirty = true
         }
         StudioMsg.SetAudioTracks(n) => {
             s.config.output.audio_tracks = if n < 1 { 1 } else if n > 4 { 4 } else { n }
+            s.settings_dirty = true
         }
         StudioMsg.SelectProfile(idx) => {
             if idx < s.profiles.profiles.len() {
                 bc_core.apply_profile(mut s.config, s.profiles.profiles[idx])
+                s.settings_dirty = true
                 s.status_notice = "Switched profile: ${s.config.active_profile}"
             }
         }
@@ -710,6 +756,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             let p = bc_core.capture_profile("Profile ${n}", s.config)
             s.config.active_profile = p.name.clone()
             s.profiles.profiles.push(move p)
+            s.settings_dirty = true
             s.status_notice = "Created profile: ${s.config.active_profile}"
         }
         StudioMsg.TikTokToggleAuth => {
