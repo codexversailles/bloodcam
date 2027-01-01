@@ -2,8 +2,7 @@
 
 # VeinStudio
 
-A lightweight, native Windows screen recorder and livestream studio, written in [Blood](https://github.com/anomalyco/blood) with a C23 media engine. One toolchain, one small executable, and no runtime beyond the system MSVC CRT.
-
+A lightweight, native Windows screen recorder and livestream studio, written in [Blood](https://github.com/anomalyco/blood)
 ## Features
 
 - **Capture:** DXGI Desktop Duplication, with GPU crop, scale and BGRA→NV12 conversion through `ID3D11VideoProcessor`. Falls back to GDI when duplication isn't available.
