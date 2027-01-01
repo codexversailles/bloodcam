@@ -15,8 +15,9 @@ Package {
     ]
     windows: Windows {
         product: "VeinStudio"
-        description: "Lightweight native Blood and Rust screen recorder and livestream studio"
+        description: "Lightweight native Blood and C23 screen recorder and livestream studio"
         company: "VeinStudio Project"
         copyright: "MIT License"
+        icon: "assets/veinstudio.ico"
     }
 }
