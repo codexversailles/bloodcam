@@ -19,8 +19,8 @@ static const GUID BC_KSDATAFORMAT_SUBTYPE_IEEE_FLOAT = {0x00000003, 0x0000, 0x00
 #define BC_CH 2u
 #define BC_BLOCK_FRAMES 480u
 #define BC_BLOCK_SAMPLES (BC_BLOCK_FRAMES * BC_CH)
-#define BC_CAP_RING_SAMPLES (BC_BLOCK_SAMPLES * 12u)
-#define BC_OUT_RING_SAMPLES (BC_SR * BC_CH)
+#define BC_CAP_RING_SAMPLES (BC_BLOCK_SAMPLES * 24u)
+#define BC_OUT_RING_SAMPLES (BC_SR * BC_CH * 2u)
 
 typedef struct FloatRing {
     SRWLOCK lock;
@@ -71,6 +71,32 @@ static void ring_push(FloatRing *r, const float *src, size_t n) {
     }
     r->count += n;
     ReleaseSRWLockExclusive(&r->lock);
+}
+
+static size_t ring_count(FloatRing *r) {
+    AcquireSRWLockShared(&r->lock);
+    size_t c = r->count;
+    ReleaseSRWLockShared(&r->lock);
+    return c;
+}
+
+static bool ring_pop_if_ready(FloatRing *r, float *dst, size_t n) {
+    AcquireSRWLockExclusive(&r->lock);
+    if (r->count < n) {
+        ReleaseSRWLockExclusive(&r->lock);
+        memset(dst, 0, n * sizeof(float));
+        return false;
+    }
+    size_t first = r->cap - r->head;
+    if (first > n) first = n;
+    memcpy(dst, r->data + r->head, first * sizeof(float));
+    if (n > first) {
+        memcpy(dst + first, r->data, (n - first) * sizeof(float));
+    }
+    r->head = (r->head + n) % r->cap;
+    r->count -= n;
+    ReleaseSRWLockExclusive(&r->lock);
+    return true;
 }
 
 static void ring_pop(FloatRing *r, float *dst, size_t n) {
@@ -511,6 +537,7 @@ cleanup:
 
 static DWORD WINAPI sys_cap_thread(LPVOID param) {
     BcAudioEngine *eng = (BcAudioEngine *)param;
+    (void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     (void)CoInitializeEx(NULL, COINIT_MULTITHREADED);
     while (!InterlockedCompareExchange(&eng->stop, 0, 0)) {
         AcquireSRWLockShared(&eng->cfg_lock);
@@ -526,6 +553,7 @@ static DWORD WINAPI sys_cap_thread(LPVOID param) {
 
 static DWORD WINAPI mic_cap_thread(LPVOID param) {
     BcAudioEngine *eng = (BcAudioEngine *)param;
+    (void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     (void)CoInitializeEx(NULL, COINIT_MULTITHREADED);
     while (!InterlockedCompareExchange(&eng->stop, 0, 0)) {
         run_wasapi_capture(eng, false, 0, true, &eng->mic_ring);
@@ -543,6 +571,7 @@ static float smooth_db(float prev, float cur) {
 
 static DWORD WINAPI mixer_thread(LPVOID param) {
     BcAudioEngine *eng = (BcAudioEngine *)param;
+    (void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     DspState sys_dsp = { .gate_open = true, .gate_gain = 1.0f, .noise_floor = 0.002f, .ns_gain = 1.0f };
     DspState mic_dsp = { .gate_open = true, .gate_gain = 1.0f, .noise_floor = 0.002f, .ns_gain = 1.0f };
     float sys_blk[BC_BLOCK_SAMPLES];
@@ -551,15 +580,22 @@ static DWORD WINAPI mixer_thread(LPVOID param) {
     float mon_blk[BC_BLOCK_SAMPLES];
     float duck_gain = 1.0f;
 
+    LARGE_INTEGER qpf = {0}, qpc_start = {0}, qpc_now = {0};
+    QueryPerformanceFrequency(&qpf);
+    QueryPerformanceCounter(&qpc_start);
+    HANDLE htimer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    if (!htimer) htimer = CreateWaitableTimerW(NULL, FALSE, NULL);
+    LONGLONG qpc_per_block = qpf.QuadPart / 100LL;
+    uint64_t block_no = 0;
+
     while (!InterlockedCompareExchange(&eng->stop, 0, 0)) {
-        DWORD t0 = GetTickCount();
         AcquireSRWLockShared(&eng->cfg_lock);
         BcAudioChannelConfig sc = eng->sys_cfg;
         BcAudioChannelConfig mc = eng->mic_cfg;
         ReleaseSRWLockShared(&eng->cfg_lock);
 
-        ring_pop(&eng->sys_ring, sys_blk, BC_BLOCK_SAMPLES);
-        ring_pop(&eng->mic_ring, mic_blk, BC_BLOCK_SAMPLES);
+        (void)ring_pop_if_ready(&eng->sys_ring, sys_blk, BC_BLOCK_SAMPLES);
+        (void)ring_pop_if_ready(&eng->mic_ring, mic_blk, BC_BLOCK_SAMPLES);
 
         ChanMeter mm = dsp_process(&mic_dsp, &mc, mic_blk, BC_BLOCK_FRAMES);
 
@@ -634,9 +670,24 @@ static DWORD WINAPI mixer_thread(LPVOID param) {
             ring_push(&eng->mic_out, mic_blk, BC_BLOCK_SAMPLES);
         }
 
-        DWORD dt = GetTickCount() - t0;
-        if (dt < 10) Sleep(10 - dt);
+        block_no++;
+        QueryPerformanceCounter(&qpc_now);
+        LONGLONG target = qpc_start.QuadPart + (LONGLONG)block_no * qpc_per_block;
+        LONGLONG rem = target - qpc_now.QuadPart;
+        if (rem > 0) {
+            LONGLONG wait_100ns = (rem * 10000000LL) / qpf.QuadPart;
+            if (htimer && wait_100ns > 5000LL) {
+                LARGE_INTEGER due;
+                due.QuadPart = -wait_100ns;
+                if (SetWaitableTimer(htimer, &due, 0, NULL, NULL, FALSE)) {
+                    WaitForSingleObject(htimer, 50);
+                }
+            }
+        } else if (-rem > qpc_per_block * 5LL) {
+            qpc_start.QuadPart = qpc_now.QuadPart - (LONGLONG)block_no * qpc_per_block;
+        }
     }
+    if (htimer) CloseHandle(htimer);
     return 0;
 }
 
@@ -777,6 +828,12 @@ void bc_audio_engine_meters(BcAudioEngine *eng, BcAudioMeters *out) {
     AcquireSRWLockShared(&eng->meter_lock);
     *out = eng->meters;
     ReleaseSRWLockShared(&eng->meter_lock);
+}
+
+size_t bc_audio_engine_available(BcAudioEngine *eng, uint32_t track_index) {
+    if (!eng) return 0;
+    FloatRing *r = (track_index == 1) ? &eng->sys_out : ((track_index == 2) ? &eng->mic_out : &eng->mix_out);
+    return ring_count(r);
 }
 
 void bc_audio_engine_pop_track_1024(BcAudioEngine *eng, uint32_t track_index, int16_t *dst_i16_2048) {

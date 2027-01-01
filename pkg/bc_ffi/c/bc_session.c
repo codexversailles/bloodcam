@@ -135,8 +135,6 @@ static DWORD WINAPI encode_worker(LPVOID param) {
     (void)CoInitializeEx(NULL, COINIT_MULTITHREADED);
 
     int16_t pcm_i16[2048];
-    double audio_accum = 0.0;
-    double samples_per_frame = 48000.0 / (double)s->fps;
 
     while (!InterlockedCompareExchange(&s->enc_stop, 0, 0)) {
         void *tex = NULL;
@@ -151,14 +149,12 @@ static DWORD WINAPI encode_worker(LPVOID param) {
         }
         ReleaseSRWLockExclusive(&s->enc_lock);
 
-        if (!tex) continue;
+        if (tex) {
+            (void)bc_mf_video_encode_d3d11(s->enc_v, tex, emit_pkt_cb, s);
+            maybe_update_vcfg(s, s->enc_v);
+        }
 
-        (void)bc_mf_video_encode_d3d11(s->enc_v, tex, emit_pkt_cb, s);
-        maybe_update_vcfg(s, s->enc_v);
-
-        audio_accum += samples_per_frame;
-        while (audio_accum >= 1024.0) {
-            audio_accum -= 1024.0;
+        while (bc_audio_engine_available(s->audio, 0) >= 2048u) {
             for (uint32_t ti = 0; ti < s->tracks; ti++) {
                 if (s->enc_a[ti]) {
                     bc_audio_engine_pop_track_1024(s->audio, ti, pcm_i16);
@@ -395,9 +391,7 @@ static DWORD WINAPI session_worker(LPVOID param) {
         }
         if (!use_async_enc) {
             if (encoded_gpu || have_nv12) maybe_update_vcfg(s, venc);
-            audio_accum += 48000.0 / (double)s->fps;
-            while (audio_accum >= 1024.0) {
-                audio_accum -= 1024.0;
+            while (bc_audio_engine_available(s->audio, 0) >= 2048u) {
                 for (uint32_t ti = 0; ti < s->tracks; ti++) {
                     if (aencs[ti]) {
                         bc_audio_engine_pop_track_1024(s->audio, ti, pcm_i16);

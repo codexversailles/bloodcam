@@ -188,6 +188,7 @@ void bc_audio_engine_stop(BcAudioEngine *eng);
 void bc_audio_engine_destroy(BcAudioEngine *eng);
 void bc_audio_engine_set_channel(BcAudioEngine *eng, uint32_t ch, const BcAudioChannelConfig *cfg);
 void bc_audio_engine_meters(BcAudioEngine *eng, BcAudioMeters *out);
+size_t bc_audio_engine_available(BcAudioEngine *eng, uint32_t track_index);
 void bc_audio_engine_pop_track_1024(BcAudioEngine *eng, uint32_t track_index, int16_t *dst_i16_2048);
 
 bool bc_mf_probe_hw_h264(void);
