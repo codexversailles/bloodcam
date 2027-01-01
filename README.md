@@ -2,31 +2,31 @@
 
 <h1 align="center">vein</h1>
 
-<p align="center">A lightweight (~2.3 MB), native Windows screen recorder and livestream studio written in <a href="https://github.com/anomalyco/blood">Blood</a> and C23 — zero FFmpeg, Qt, Electron, or OpenSSL dependencies.</p>
+<p align="center">A fast, lightweight (~2.3 MB) Windows screen recorder and livestream studio written in <a href="https://github.com/anomalyco/blood">Blood</a> and C — no FFmpeg, Qt, Electron, or external plugins required.</p>
 
 ## Features
 
-- **Zero-Copy GPU Capture:** DXGI Desktop Duplication with a 3-slot D3D11 NV12 render-target ring (BT.709), cached `ID3D11VideoProcessorInputView`, and single-pass GPU crop, scale, and BGRA→NV12 conversion through `ID3D11VideoProcessor`. Automatically detects native monitor resolution and falls back to GDI when duplication isn't available.
-- **Decoupled Async Hardware Encoding:** Separate high-priority capture and encode threads paced by QPC waitable timers, feeding hardware async Media Foundation encoders (H.264 / HEVC / AV1 via `IMFDXGIDeviceManager` + `MFCreateDXGISurfaceBuffer`) with CBR rate control, a 2-second GOP, no B-frames, and low-latency mode (with automatic software fallback). Supports 1–4 AAC audio tracks (Mix, Desktop, Mic, Mix backup).
-- **Crash-Resilient Direct-to-Disk Recording:** Streams fragmented ISO-BMFF MP4 (`ftyp`/`moov` + `moof`/`mdat`) directly to disk for flat RAM usage on multi-GB recordings. Automatically scans and repairs crash-cut recordings on startup. Includes pause/resume with timestamp shifting, keyframe-aligned **Replay Buffer** saving, and PNG screenshots.
-- **Low-Latency Streaming & Security:** Non-blocking RTMP and RTMPS (Windows Schannel SSPI TLS) to Twitch, YouTube, Facebook Live, Kick, TikTok LIVE, or any custom server—running independently or simultaneously alongside local recording from a shared encode session. Features congestion frame dropping with keyframe resync, live kbps/dropped-frame telemetry, optional go-live confirmation, and **Windows DPAPI** encryption for stored stream keys.
-- **Real-Time WASAPI Audio Engine:** 4-thread WASAPI pipeline active in both standby and recording—desktop loopback (auto-following the default Windows output), per-app process loopback (**include and exclude** modes), microphone capture, and on-demand audio monitoring (`Off` / `Monitor Only` / `Mon + Out`). Includes a 10 ms stereo DSP mixer with noise suppression, noise gate, compressor, sidechain ducking, and 60 Hz peak-hold meters.
-- **Native Studio UI:** Built directly on Blood `pkg/ui` (D3D12 + DirectWrite) in a pure red-and-black layout with a non-blocking double-buffered 16:9 live preview (60 fps standby / 30 fps active), draggable `ui.kit.slider` faders, Scenes / Sources / Audio Mixer / Controls docks, live process CPU & disk telemetry, window geometry persistence, and 12 UI languages.
+- **GPU-Accelerated Capture:** Captures your screen and scales it directly on your graphics card with minimal CPU usage. Automatically detects your monitor's native resolution and falls back cleanly if hardware capture isn't available.
+- **Hardware Video & Multi-Track Audio:** Records and streams using your GPU's built-in H.264, HEVC, or AV1 encoder (with a software fallback) tuned for low-latency live video. Supports up to 4 separate audio tracks (Full Mix, Desktop, Mic, and Backup Mix) for easier editing.
+- **Crash-Safe Recording & Instant Replay:** Writes MP4 recordings straight to disk so memory stays flat even during hours-long sessions. If your PC crashes or loses power, incomplete recordings are automatically repaired the next time you open the app. Includes pause/resume, instant **Replay Buffer** saving, and PNG screenshots.
+- **Live Streaming & Built-In Security:** Stream directly to Twitch, YouTube, Facebook Live, Kick, TikTok LIVE, or any custom RTMP/RTMPS server—on its own or while recording at the same time. Recovers cleanly from dropped frames, displays live bitrate and drop stats, offers an optional go-live confirmation prompt, and encrypts saved stream keys using your Windows account.
+- **Real-Time Audio Mixer:** Captures desktop audio (automatically following your default output device), microphone input, and per-app audio—letting you record a single app or exclude specific apps (like Discord or music) from your mix. Includes live audio monitoring, noise suppression, noise gate, compressor, ducking, and smooth peak-hold meters.
+- **Native Studio Interface:** Clean red-and-black Windows studio layout with a smooth 16:9 live preview (60 fps standby, 30 fps while active), draggable volume sliders, Scenes / Sources / Audio Mixer / Controls panels, live CPU and disk space stats, remembered window position, and 12 interface languages.
 
-## Benchmarks
+## Performance
 
-Verified with the built-in 10-second `--selftest` hardware pipeline harness (DXGI zero-copy NV12 → async Media Foundation → direct-to-disk fragmented MP4 + live preview + WASAPI AAC):
+Measured with the built-in 10-second hardware self-test (live screen capture, GPU encoding, live preview, and multi-track audio written straight to MP4):
 
-| Profile | Codec & Bitrate | Audio Tracks | Captured (10 s) | Sustained Rate |
-|---|---|---|---|---|
-| Native / 1080p60 | H.264 @ 12 Mbps | 2 | 562 video / 878 audio | ~60 fps |
-| 1440p60 | H.264 @ 20 Mbps | 2 | 559 video / 872 audio | ~56 fps |
-| 1440p60 | HEVC @ 16 Mbps | 2 | 533 video / 832 audio | ~53 fps |
-| 4K60 | H.264 @ 35 Mbps | 1 | 511 video / 399 audio | ~51 fps |
+| Preset | Codec & Bitrate | Audio Tracks | Sustained Speed |
+|---|---|---|---|
+| Native / 1080p60 | H.264 @ 12 Mbps | 2 | ~60 fps |
+| 1440p60 | H.264 @ 20 Mbps | 2 | ~56 fps |
+| 1440p60 | HEVC @ 16 Mbps | 2 | ~53 fps |
+| 4K60 | H.264 @ 35 Mbps | 1 | ~51 fps |
 
 ## Requirements
 
-- Windows 10/11 x86-64
+- Windows 10 or Windows 11 (64-bit)
 - [Blood](https://github.com/anomalyco/blood) `0.0.29`
 - LLVM / Clang 23 (`clang.exe`, `lld-link.exe`)
 - Visual C++ runtime (`VCRUNTIME140.dll`)
@@ -41,3 +41,48 @@ blood check
 blood test
 New-Item -ItemType Directory -Force -Path dist | Out-Null
 blood build vein.main --release --lto=thin -o dist/vein.exe
+```
+
+## Usage
+
+```powershell
+.\dist\vein.exe                 # launch the studio
+.\dist\vein.exe --version       # show version and hardware info
+.\dist\vein.exe --selftest 3 dist/test.mp4 preview=10 shot tracks=2
+```
+
+- **Going live:** Open **Settings → Stream**, pick a platform, paste your server URL and stream key, then click **Start Streaming**.
+- **Where files go:** Settings are saved to `%APPDATA%\vein\settings.json`, or next to `vein.exe` if you prefer portable mode. Recordings save to `recordings/vein-<timestamp>.mp4` and instant replays to `recordings/replay-<timestamp>.mp4`.
+- **Self-test flags (`--selftest`):** `<seconds> <out.mp4>`, `pause`, `720`, `1080`, `1440`, `4k`, `native`, `60`, `br=<mbps>`, `replay`, `preview[=N]`, `shot`, `region`, `webcam`, `tracks=1..4`, `codec=h264|hevc|av1`.
+
+## Project Layout
+
+| Path | What's inside |
+|---|---|
+| `src/main.blood` | App startup, command-line options, and built-in self-test |
+| `src/ui/` | Studio window, theme, docks, dialogs, and controls |
+| `pkg/bc_core/` | Core app logic: settings, profiles, scenes, hotkeys, QR codes, and 12 languages |
+| `pkg/bc_proto/` | MP4 recording & repair, replay buffer, streaming protocols, local ingest, and overlays |
+| `pkg/bc_ffi/` | Native Windows C engine for screen capture, GPU encoding, audio, networking, and OS tools |
+
+## Status
+
+In active development (all 34 automated tests passing). Coming next:
+
+- Drag-to-resize/crop preview controls & Source Properties
+- Multi-layer scene compositing
+- Global hotkeys & system tray icon
+- Multistreaming & TikTok LIVE studio controls
+- Browser overlays & phone camera sources
+- Windows installer (MSI)
+
+## Credits
+
+**vein** builds on the design and engineering foundation of these open-source MIT-licensed projects:
+
+- **[Tinycorder](https://github.com/25Dark25/Tinycorder)** by **Darkk** ([@25Dark25](https://github.com/25Dark25)) — lightweight screen recorder foundation (hardware H.264 to MP4, desktop audio and mic, replay buffer, and global hotkeys).
+- **[RustKam](https://github.com/IbnkbarProject/RustKam)** by **ibnkbar_** ([@IbnkbarProject](https://github.com/IbnkbarProject)) — lightweight native screen recorder and livestream studio foundation (multi-scene studio workflow, GPU capture pipeline, hardware encoding, audio mixer, and live streaming).
+
+## License
+
+Licensed under the [MIT License](LICENSE) © 2027 Lance Andre G. Fermo ([@codexversailles](https://github.com/codexversailles)).
