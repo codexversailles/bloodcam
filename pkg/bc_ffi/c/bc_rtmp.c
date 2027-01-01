@@ -1,7 +1,7 @@
 #include "bc_internal.h"
 
 #define RTMP_CHUNK_OUT 4096u
-#define RTMP_MAX_QUEUE 240u
+#define RTMP_MAX_QUEUE 360u
 #define BC_MAX_RTMP 8
 
 typedef struct RtmpUrl {
@@ -183,6 +183,10 @@ static bool tr_connect(RtmpTransport *t, const RtmpUrl *ep) {
         setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv, sizeof(tv));
         BOOL nd = TRUE;
         setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (const char *)&nd, sizeof(nd));
+        int sndbuf = 262144;
+        setsockopt(s, SOL_SOCKET, SO_SNDBUF, (const char *)&sndbuf, sizeof(sndbuf));
+        int rcvbuf = 65536;
+        setsockopt(s, SOL_SOCKET, SO_RCVBUF, (const char *)&rcvbuf, sizeof(rcvbuf));
         if (connect(s, ai->ai_addr, (int)ai->ai_addrlen) == 0) {
             t->sock = s;
             break;
@@ -230,6 +234,21 @@ static void tr_try_drain(RtmpTransport *t) {
     }
 }
 
+static void tr_poll_drain(RtmpTransport *t) {
+    if (t->is_tls) {
+        bc_tls_poll_drain(t->tls_h);
+    } else if (t->sock != INVALID_SOCKET) {
+        fd_set rfds;
+        FD_ZERO(&rfds);
+        FD_SET(t->sock, &rfds);
+        struct timeval tv = { 0, 0 };
+        if (select(0, &rfds, NULL, NULL, &tv) > 0) {
+            char tmp[2048];
+            (void)recv(t->sock, tmp, sizeof(tmp), 0);
+        }
+    }
+}
+
 static void tr_close(RtmpTransport *t) {
     if (t->is_tls && t->tls_h != 0) {
         bc_tls_close(t->tls_h);
@@ -263,6 +282,8 @@ typedef struct RtmpPub {
     uint32_t fps;
     uint32_t bitrate_kbps;
     SRWLOCK lock;
+    CONDITION_VARIABLE cv;
+    bool need_keyframe;
     uint8_t vcfg[256];
     size_t vcfg_len;
     RtmpOutPkt queue[RTMP_MAX_QUEUE];
@@ -374,10 +395,17 @@ static DWORD WINAPI rtmp_worker(LPVOID param) {
     ByteBuf wire = {0};
     bool sent_v_seq = false;
     bool sent_a_seq = false;
+    bool sent_first_key = false;
+    bool has_base_ts = false;
+    uint32_t base_ts = 0;
+    uint32_t poll_ctr = 0;
     DWORD win_t0 = GetTickCount();
     uint64_t win_bytes = 0;
 
     while (!InterlockedCompareExchange(&p->stop, 0, 0)) {
+        if ((++poll_ctr & 15u) == 0u) {
+            tr_poll_drain(&tr);
+        }
         if (!sent_v_seq) {
             uint8_t vc[256];
             size_t vcl = 0;
@@ -406,23 +434,42 @@ static DWORD WINAPI rtmp_worker(LPVOID param) {
         RtmpOutPkt pkt = {0};
         bool has_pkt = false;
         AcquireSRWLockExclusive(&p->lock);
+        if (p->q_count == 0 && !InterlockedCompareExchange(&p->stop, 0, 0)) {
+            SleepConditionVariableSRW(&p->cv, &p->lock, 15, 0);
+        }
         if (p->q_count > 0) {
             pkt = p->queue[p->q_head];
             p->queue[p->q_head].data = NULL;
             p->q_head = (p->q_head + 1) % RTMP_MAX_QUEUE;
             p->q_count--;
             has_pkt = true;
+            if (p->need_keyframe) {
+                sent_first_key = false;
+                p->need_keyframe = false;
+            }
         }
         ReleaseSRWLockExclusive(&p->lock);
 
         if (!has_pkt) {
-            Sleep(5);
             continue;
         }
 
         bool ok = true;
+        bool wrote = false;
         if (pkt.track_id == 1) {
             if (sent_v_seq) {
+                if (!sent_first_key) {
+                    if (!pkt.keyframe) {
+                        free(pkt.data);
+                        continue;
+                    }
+                    sent_first_key = true;
+                }
+                if (!has_base_ts) {
+                    base_ts = pkt.dts_ms;
+                    has_base_ts = true;
+                }
+                uint32_t ts = pkt.dts_ms >= base_ts ? (pkt.dts_ms - base_ts) : 0u;
                 flv.len = 0;
                 if (p->codec == 1) {
                     bb_u8(&flv, (uint8_t)(0x80u | ((pkt.keyframe ? 1u : 2u) << 4) | 0x01u));
@@ -437,24 +484,33 @@ static DWORD WINAPI rtmp_worker(LPVOID param) {
                     bb_u24be(&flv, 0);
                 }
                 bb_bytes(&flv, pkt.data, pkt.len);
-                build_chunked(&wire, 6, pkt.dts_ms, 9, 1, flv.data, flv.len, RTMP_CHUNK_OUT);
+                build_chunked(&wire, 6, ts, 9, 1, flv.data, flv.len, RTMP_CHUNK_OUT);
                 ok = tr_write_all(&tr, wire.data, wire.len);
+                wrote = true;
             }
-        } else {
+        } else if (sent_first_key) {
+            if (!has_base_ts) {
+                base_ts = pkt.dts_ms;
+                has_base_ts = true;
+            }
+            uint32_t ts = pkt.dts_ms >= base_ts ? (pkt.dts_ms - base_ts) : 0u;
             flv.len = 0;
             bb_u8(&flv, 0xAF);
             bb_u8(&flv, 0x01);
             bb_bytes(&flv, pkt.data, pkt.len);
-            build_chunked(&wire, 4, pkt.dts_ms, 8, 1, flv.data, flv.len, RTMP_CHUNK_OUT);
+            build_chunked(&wire, 4, ts, 8, 1, flv.data, flv.len, RTMP_CHUNK_OUT);
             ok = tr_write_all(&tr, wire.data, wire.len);
+            wrote = true;
         }
         free(pkt.data);
         if (!ok) {
             InterlockedExchange(&p->state, 3);
             break;
         }
-        InterlockedAdd64(&p->bytes_sent, (LONGLONG)wire.len);
-        win_bytes += wire.len;
+        if (wrote) {
+            InterlockedAdd64(&p->bytes_sent, (LONGLONG)wire.len);
+            win_bytes += wire.len;
+        }
         DWORD dt = GetTickCount() - win_t0;
         if (dt >= 1000) {
             LONG kbps = (LONG)((win_bytes * 8ULL) / (uint64_t)dt);
@@ -507,6 +563,7 @@ int32_t bc_rtmp_start(
     p->bitrate_kbps = bitrate_kbps;
     p->state = 1;
     InitializeSRWLock(&p->lock);
+    InitializeConditionVariable(&p->cv);
 
     AcquireSRWLockExclusive(&g_rtmp_lock);
     int slot = -1;
@@ -548,11 +605,13 @@ int32_t bc_rtmp_push_packet(uint64_t handle, uint32_t track_id, uint32_t dts_ms,
     AcquireSRWLockExclusive(&p->lock);
     if (p->q_count >= RTMP_MAX_QUEUE) {
         if (track_id == 1 && !keyframe) {
+            p->need_keyframe = true;
             InterlockedIncrement64(&p->dropped);
             ReleaseSRWLockExclusive(&p->lock);
             ReleaseSRWLockShared(&g_rtmp_lock);
             return 0;
         }
+        if (p->queue[p->q_head].track_id == 1) p->need_keyframe = true;
         free(p->queue[p->q_head].data);
         p->queue[p->q_head].data = NULL;
         p->q_head = (p->q_head + 1) % RTMP_MAX_QUEUE;
@@ -569,6 +628,7 @@ int32_t bc_rtmp_push_packet(uint64_t handle, uint32_t track_id, uint32_t dts_ms,
         p->queue[idx].data = cp;
         p->queue[idx].len = len;
         p->q_count++;
+        WakeConditionVariable(&p->cv);
     }
     ReleaseSRWLockExclusive(&p->lock);
     ReleaseSRWLockShared(&g_rtmp_lock);
@@ -601,6 +661,7 @@ int32_t bc_rtmp_stop(uint64_t handle) {
     ReleaseSRWLockExclusive(&g_rtmp_lock);
     if (!p) return BC_ERR_BAD_HANDLE;
     InterlockedExchange(&p->stop, 1);
+    WakeAllConditionVariable(&p->cv);
     if (p->thread) {
         WaitForSingleObject(p->thread, 4000);
         CloseHandle(p->thread);

@@ -144,7 +144,11 @@ int32_t bc_tls_connect_raw(const char *host, uint16_t port, uint64_t *out_handle
 int32_t bc_tls_write_all(uint64_t handle, const uint8_t *data, size_t len);
 int32_t bc_tls_read_exact(uint64_t handle, uint8_t *out, size_t len);
 void bc_tls_try_drain(uint64_t handle);
+void bc_tls_poll_drain(uint64_t handle);
 int32_t bc_tls_close(uint64_t handle);
+
+int32_t bc_rtmp_set_video_config(uint64_t handle, const uint8_t *ptr, size_t len);
+int32_t bc_rtmp_push_packet(uint64_t handle, uint32_t track_id, uint32_t dts_ms, bool keyframe, const uint8_t *ptr, size_t len);
 
 bool bc_cap_probe_d3d11(void);
 uint32_t bc_cap_list_displays(BcDisplayInfo *out, uint32_t max_count);

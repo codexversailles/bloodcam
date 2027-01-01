@@ -249,6 +249,10 @@ int32_t bc_tls_connect_raw(const char *host, uint16_t port, uint64_t *out_handle
         setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv, sizeof(tv));
         BOOL nd = TRUE;
         setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (const char *)&nd, sizeof(nd));
+        int sndbuf = 262144;
+        setsockopt(sock, SOL_SOCKET, SO_SNDBUF, (const char *)&sndbuf, sizeof(sndbuf));
+        int rcvbuf = 65536;
+        setsockopt(sock, SOL_SOCKET, SO_RCVBUF, (const char *)&rcvbuf, sizeof(rcvbuf));
         if (connect(sock, ai->ai_addr, (int)ai->ai_addrlen) == 0) {
             break;
         }
@@ -576,6 +580,28 @@ void bc_tls_try_drain(uint64_t handle) {
     }
     ReleaseSRWLockExclusive(&g_tls_lock);
     uint8_t tmp[1024];
+    (void)bc_tls_read(handle, tmp, sizeof(tmp));
+}
+
+void bc_tls_poll_drain(uint64_t handle) {
+    SOCKET s = INVALID_SOCKET;
+    bool has_dec = false;
+    AcquireSRWLockShared(&g_tls_lock);
+    BcTlsConn *c = find_tls_locked(handle);
+    if (c) {
+        s = c->sock;
+        has_dec = (c->dec_off < c->dec_len);
+    }
+    ReleaseSRWLockShared(&g_tls_lock);
+    if (s == INVALID_SOCKET) return;
+    if (!has_dec) {
+        fd_set rfds;
+        FD_ZERO(&rfds);
+        FD_SET(s, &rfds);
+        struct timeval tv = { 0, 0 };
+        if (select(0, &rfds, NULL, NULL, &tv) <= 0) return;
+    }
+    uint8_t tmp[2048];
     (void)bc_tls_read(handle, tmp, sizeof(tmp));
 }
 
