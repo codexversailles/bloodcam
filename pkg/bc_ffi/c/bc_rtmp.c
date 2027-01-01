@@ -325,7 +325,7 @@ static bool do_rtmp_handshake(RtmpTransport *tr, const RtmpPub *p) {
         bb_u8(&cmd, 0x03);
         amf_prop_str(&cmd, "app", p->ep.app);
         amf_prop_str(&cmd, "type", "nonprivate");
-        amf_prop_str(&cmd, "flashVer", "FMLE/3.0 (compatible; VeinStudio/0.1)");
+        amf_prop_str(&cmd, "flashVer", "FMLE/3.0 (compatible; vein/0.1)");
         amf_prop_str(&cmd, "tcUrl", p->ep.tc_url);
         amf_prop_bool(&cmd, "fpad", false);
         amf_prop_num(&cmd, "audioCodecs", 1024.0);

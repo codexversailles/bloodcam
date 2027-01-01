@@ -42,11 +42,11 @@ test "output resolution downscales proportionally and clamps custom" {
 }
 
 test "settings path prefers portable file when present" {
-    let portable = resolve_settings_path("D:\\Tools\\VeinStudio", true, "C:\\Users\\a\\AppData\\Roaming")
-    assert portable == "D:\\Tools\\VeinStudio\\settings.json"
+    let portable = resolve_settings_path("D:\\Tools\\vein", true, "C:\\Users\\a\\AppData\\Roaming")
+    assert portable == "D:\\Tools\\vein\\settings.json"
 
-    let installed = resolve_settings_path("C:\\Program Files\\VeinStudio", false, "C:\\Users\\a\\AppData\\Roaming")
-    assert installed == "C:\\Users\\a\\AppData\\Roaming\\veinstudio\\settings.json"
+    let installed = resolve_settings_path("C:\\Program Files\\vein", false, "C:\\Users\\a\\AppData\\Roaming")
+    assert installed == "C:\\Users\\a\\AppData\\Roaming\\vein\\settings.json"
 }
 
 test "config JSON round-trip preserves fields" {

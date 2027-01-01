@@ -1,4 +1,4 @@
-namespace veinstudio.ui;
+namespace vein.ui;
 
 pub const HEX_VOID: u32 = 0x080607;
 pub const HEX_BASE: u32 = 0x0F0A0C;

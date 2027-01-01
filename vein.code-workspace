@@ -1,7 +1,7 @@
 {
   "folders": [
     {
-      "name": "veinstudio (root)",
+      "name": "vein (root)",
       "path": "."
     },
     {
@@ -31,9 +31,9 @@
         "group": "test"
       },
       {
-        "label": "3. Build VeinStudio Release (LTO)",
+        "label": "3. Build vein Release (LTO)",
         "type": "shell",
-        "command": "New-Item -ItemType Directory -Force -Path dist | Out-Null; blood build veinstudio.main --release --lto=thin -o dist/veinstudio.exe",
+        "command": "New-Item -ItemType Directory -Force -Path dist | Out-Null; blood build vein.main --release --lto=thin -o dist/vein.exe",
         "group": {
           "kind": "build",
           "isDefault": true

@@ -1,6 +1,6 @@
-<p align="center"><img src="assets/veinstudio.png" alt="VeinStudio logo" width="160"></p>
+<p align="center"><img src="assets/vein.png" alt="vein logo" width="160"></p>
 
-# VeinStudio
+# vein
 
 A lightweight, native Windows screen recorder and livestream studio, written in [Blood](https://github.com/anomalyco/blood)
 ## Features
@@ -28,22 +28,22 @@ $env:BLOOD_CC = "$HOME\.llvm\LLVM\bin\clang.exe"
 blood check
 blood test
 New-Item -ItemType Directory -Force -Path dist | Out-Null
-blood build veinstudio.main --release --lto=thin -o dist/veinstudio.exe
+blood build vein.main --release --lto=thin -o dist/vein.exe
 ```
 
 ## Usage
 
 ```powershell
-.\dist\veinstudio.exe                 # launch the studio
-.\dist\veinstudio.exe --version       # print version and capabilities
-.\dist\veinstudio.exe --selftest 3 dist/test.mp4 preview=10 shot tracks=2
+.\dist\vein.exe                 # launch the studio
+.\dist\vein.exe --version       # print version and capabilities
+.\dist\vein.exe --selftest 3 dist/test.mp4 preview=10 shot tracks=2
 ```
 
 `--selftest` options: `<seconds> <out.mp4>`, `pause`, `720`, `replay`, `preview[=N]`, `shot`, `region`, `webcam`, `tracks=1..4` and `codec=h264|hevc|av1`.
 
 To stream, open **Settings → Stream**, choose a service, enter the server URL and stream key, then press **Start Streaming**.
 
-Settings are saved to `%APPDATA%\veinstudio\settings.json`, or next to the executable in portable mode. Recordings are saved to `recordings/veinstudio-<timestamp>.mp4`.
+Settings are saved to `%APPDATA%\vein\settings.json`, or next to the executable in portable mode. Recordings are saved to `recordings/vein-<timestamp>.mp4`.
 
 ## Layout
 

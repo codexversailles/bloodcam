@@ -1,8 +1,8 @@
 Package {
-    name: "veinstudio"
+    name: "vein"
     version: "0.1.0"
     src: "src"
-    entry: "veinstudio.main"
+    entry: "vein.main"
     caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler]
     test_caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler]
     deps: [
@@ -15,10 +15,10 @@ Package {
         Dep { name: "ui.tokens", source: .Blood },
     ]
     windows: Windows {
-        product: "VeinStudio"
+        product: "vein"
         description: "Lightweight native Blood and C23 screen recorder and livestream studio"
-        company: "VeinStudio Project"
+        company: "vein Project"
         copyright: "MIT License"
-        icon: "assets/veinstudio.ico"
+        icon: "assets/vein.ico"
     }
 }

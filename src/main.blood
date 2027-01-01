@@ -1,6 +1,6 @@
-namespace veinstudio;
+namespace vein;
 
-pub const APP_NAME: str = "VeinStudio";
+pub const APP_NAME: str = "vein";
 pub const APP_VERSION: str = "0.1.0";
 
 fn strip_extension(path: str) -> str {
@@ -377,9 +377,9 @@ pub fn main() -> u8 {
             }
         }
 
-        let mutex_name = std.bytes.of_str("Global\\VeinStudioSingleInstance")
+        let mutex_name = std.bytes.of_str("Global\\VeinSingleInstance")
         let _ = bc_ffi.BcNative.shell_single_instance(mutex_name.view_of())
-        let ui_rc = veinstudio.ui.run_studio_ui(caps.has_d3d11, move displays, windows_count)
+        let ui_rc = vein.ui.run_studio_ui(caps.has_d3d11, move displays, windows_count)
         bc_ffi.BcNative.shell_release_instance()
         ui_rc
     }

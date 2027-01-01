@@ -1,4 +1,4 @@
-namespace veinstudio.ui_smoke;
+namespace vein.ui_smoke;
 
 @derive(Copy, Eq)
 pub enum SmokeMsg {
@@ -11,16 +11,16 @@ pub struct SmokeState {
 }
 
 fn draw(s: SmokeState, mut v: ui.View<SmokeMsg>) {
-    let st_void = v.style(veinstudio.ui.style_void())
-    let st_dock = v.style(veinstudio.ui.style_dock())
-    let st_hdr = v.style(veinstudio.ui.style_dock_header())
-    let st_text = v.style(veinstudio.ui.style_text_primary())
-    let st_tally = v.style(if s.live { veinstudio.ui.style_tally_live() } else { veinstudio.ui.style_tally_standby() })
-    let st_btn = v.style(if s.live { veinstudio.ui.style_button_live() } else { veinstudio.ui.style_button_primary() })
+    let st_void = v.style(vein.ui.style_void())
+    let st_dock = v.style(vein.ui.style_dock())
+    let st_hdr = v.style(vein.ui.style_dock_header())
+    let st_text = v.style(vein.ui.style_text_primary())
+    let st_tally = v.style(if s.live { vein.ui.style_tally_live() } else { vein.ui.style_tally_standby() })
+    let st_btn = v.style(if s.live { vein.ui.style_button_live() } else { vein.ui.style_button_primary() })
 
     v.col("root", ui.Box { h: .Fill, gap: 12.0, style: st_void }.with_pad_all(16.0)) { mut v =>
         v.col("hdr", ui.Box { style: st_hdr }) { mut v =>
-            v.text("title", "VeinStudio — Red & Black / 日本語 / 中文", st_text)
+            v.text("title", "vein — Red & Black / 日本語 / 中文", st_text)
         }
         v.col("dock", ui.Box { gap: 10.0, style: st_dock }) { mut v =>
             v.text("status", if s.live { "LIVE" } else { "Standby" }, st_tally)
@@ -37,6 +37,6 @@ fn on(mut s: SmokeState, move msg: SmokeMsg, mut _cmds: ui.Cmds<SmokeMsg>) {
 
 pub fn main() -> u8 {
     provide { ui.WindowHost } {
-        ui.app.run("VeinStudio", 900.0, 620.0, SmokeState {}, draw, on)
+        ui.app.run("vein", 900.0, 620.0, SmokeState {}, draw, on)
     }
 }

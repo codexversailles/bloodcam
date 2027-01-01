@@ -1,4 +1,4 @@
-namespace veinstudio.ui;
+namespace vein.ui;
 
 pub fn draw_studio(s: StudioState, mut v: ui.View<StudioMsg>) {
     let st_void = v.style(style_void())
@@ -473,7 +473,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
     while r.next(
         mut state,
         { _s, mut sh =>
-            sh.window(ui.app.MAIN, "VeinStudio", 1180.0, 760.0)
+            sh.window(ui.app.MAIN, "vein", 1180.0, 760.0)
             sh.on_change({ info => StudioMsg.WindowResized(info.w, info.h) })
             sh.every("preview", std.time.millis(16), StudioMsg.PreviewTick)
         },
@@ -512,7 +512,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                     last_v_dts = 0
                     last_a_dts = 0
                     let ts = r.now_ns() / 1_000_000
-                    let out_path = "${state.recordings_dir}/veinstudio-${ts}.mp4"
+                    let out_path = "${state.recordings_dir}/vein-${ts}.mp4"
                     router = bc_proto.router_new(bc_proto.Mp4Config {
                         codec: state.config.output.codec,
                         width: rw,

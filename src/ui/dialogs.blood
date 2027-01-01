@@ -1,4 +1,4 @@
-namespace veinstudio.ui;
+namespace vein.ui;
 
 fn draw_section_title(mut v: ui.View<StudioMsg>, key: str, title: str) {
     let st_txt = v.style(style_text_primary())

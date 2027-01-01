@@ -1,4 +1,4 @@
-namespace veinstudio.ui;
+namespace vein.ui;
 
 pub const PREVIEW_SLOT: u32 = 1;
 

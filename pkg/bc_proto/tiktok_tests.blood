@@ -12,7 +12,7 @@ test "tiktok cdp cookies parse filter and require sessionid" {
             let hdr = extract_tiktok_cookie_header(cookies.view_of())
             assert hdr == "sessionid=abc123; tt_csrf_token=tok"
             let s = tiktok_session_new()
-            assert tiktok_apply_cookies(mut s, cookies.view_of(), "@veinstudio_dev")
+            assert tiktok_apply_cookies(mut s, cookies.view_of(), "@vein_dev")
             assert s.state == TikTokAuthState.SignedIn
         }
         .None => assert false,
