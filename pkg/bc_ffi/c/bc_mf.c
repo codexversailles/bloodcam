@@ -3,6 +3,39 @@
 #include <mfidl.h>
 #include <mftransform.h>
 #include <mferror.h>
+#include <strmif.h>
+#include <codecapi.h>
+
+static const GUID BC_IID_ICodecAPI =
+    {0x901db4c7, 0x31ce, 0x41a2, {0x85, 0xdc, 0x8f, 0xa0, 0xbf, 0x41, 0xb8, 0xda}};
+static const GUID BC_CODECAPI_RateControlMode =
+    {0x1c0608e9, 0x370c, 0x4710, {0x8a, 0x58, 0xcb, 0x61, 0x81, 0xc8, 0x02, 0x99}};
+static const GUID BC_CODECAPI_MeanBitRate =
+    {0xf7222374, 0x2144, 0x4815, {0xb5, 0x50, 0xa3, 0x7f, 0x8e, 0x12, 0xee, 0x52}};
+static const GUID BC_CODECAPI_MaxBitRate =
+    {0x9651eae4, 0x39b9, 0x4ebf, {0x85, 0xef, 0xd7, 0xf4, 0x44, 0xec, 0x74, 0x65}};
+static const GUID BC_CODECAPI_BufferSize =
+    {0x0db96574, 0xb6a4, 0x4c8b, {0x81, 0x06, 0x37, 0x73, 0xde, 0x03, 0x10, 0xcd}};
+static const GUID BC_CODECAPI_GopSize =
+    {0x95f31b26, 0x95a4, 0x41aa, {0x93, 0x03, 0x24, 0x6a, 0x7f, 0xc6, 0xee, 0xf1}};
+static const GUID BC_CODECAPI_BPictureCount =
+    {0x8d390aac, 0xdc5c, 0x4200, {0xb5, 0x7f, 0x81, 0x4d, 0x04, 0xba, 0xba, 0xb2}};
+static const GUID BC_CODECAPI_LowLatencyMode =
+    {0x9c27891a, 0xed7a, 0x40e1, {0x88, 0xe8, 0xb2, 0x27, 0x27, 0xa0, 0x24, 0xee}};
+
+static void codec_set_u32(ICodecAPI *api, const GUID *key, uint32_t val) {
+    VARIANT v = {0};
+    v.vt = VT_UI4;
+    v.ulVal = val;
+    (void)ICodecAPI_SetValue(api, key, &v);
+}
+
+static void codec_set_bool(ICodecAPI *api, const GUID *key, bool val) {
+    VARIANT v = {0};
+    v.vt = VT_BOOL;
+    v.boolVal = val ? VARIANT_TRUE : VARIANT_FALSE;
+    (void)ICodecAPI_SetValue(api, key, &v);
+}
 
 static void ensure_mf(void) {
     static volatile LONG inited = 0;
@@ -41,6 +74,7 @@ struct BcVideoEncoder {
     uint32_t codec;
     bool provides_samples;
     uint32_t out_buf_size;
+    uint64_t in_frame_index;
     uint64_t frame_index;
     uint8_t sps[256];
     size_t sps_len;
@@ -231,6 +265,21 @@ BcVideoEncoder *bc_mf_video_open(uint32_t width, uint32_t height, uint32_t fps, 
     IMFMediaType_Release(out_mt);
     IMFMediaType_Release(in_mt);
 
+    ICodecAPI *capi = NULL;
+    if (SUCCEEDED(IMFTransform_QueryInterface(mft, &BC_IID_ICodecAPI, (void **)&capi)) && capi) {
+        uint32_t gop = (fps > 0 ? fps : 30u) * 2u;
+        uint32_t vbv = bitrate_bps / 4u;
+        if (vbv < 250000u) vbv = 250000u;
+        codec_set_u32(capi, &BC_CODECAPI_RateControlMode, 0u);
+        codec_set_u32(capi, &BC_CODECAPI_MeanBitRate, bitrate_bps);
+        codec_set_u32(capi, &BC_CODECAPI_MaxBitRate, bitrate_bps);
+        codec_set_u32(capi, &BC_CODECAPI_BufferSize, vbv);
+        codec_set_u32(capi, &BC_CODECAPI_GopSize, gop);
+        codec_set_u32(capi, &BC_CODECAPI_BPictureCount, 0u);
+        codec_set_bool(capi, &BC_CODECAPI_LowLatencyMode, true);
+        ICodecAPI_Release(capi);
+    }
+
     MFT_OUTPUT_STREAM_INFO osi = {0};
     IMFTransform_GetOutputStreamInfo(mft, 0, &osi);
     IMFTransform_ProcessMessage(mft, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
@@ -276,8 +325,9 @@ bool bc_mf_video_encode_nv12(BcVideoEncoder *enc, const uint8_t *nv12, size_t nv
     IMFSample_AddBuffer(sample, buf);
     IMFMediaBuffer_Release(buf);
     LONGLONG dur = 10000000LL / (LONGLONG)(enc->fps > 0 ? enc->fps : 30u);
-    IMFSample_SetSampleTime(sample, (LONGLONG)enc->frame_index * dur);
+    IMFSample_SetSampleTime(sample, (LONGLONG)enc->in_frame_index * dur);
     IMFSample_SetSampleDuration(sample, dur);
+    enc->in_frame_index++;
     HRESULT hr = IMFTransform_ProcessInput(enc->mft, 0, sample, 0);
     IMFSample_Release(sample);
     if (FAILED(hr) && hr != MF_E_NOTACCEPTING) return false;
@@ -319,6 +369,7 @@ struct BcAacEncoder {
     IMFTransform *mft;
     bool provides_samples;
     uint32_t out_buf_size;
+    uint64_t in_sample_index;
     uint64_t sample_index;
 };
 
@@ -452,8 +503,9 @@ bool bc_mf_aac_encode_i16(BcAacEncoder *enc, uint32_t track_id, const int16_t *p
     IMFSample_AddBuffer(sample, buf);
     IMFMediaBuffer_Release(buf);
     LONGLONG dur = (1024LL * 10000000LL) / 48000LL;
-    IMFSample_SetSampleTime(sample, (LONGLONG)enc->sample_index * dur);
+    IMFSample_SetSampleTime(sample, (LONGLONG)enc->in_sample_index * dur);
     IMFSample_SetSampleDuration(sample, dur);
+    enc->in_sample_index++;
     HRESULT hr = IMFTransform_ProcessInput(enc->mft, 0, sample, 0);
     IMFSample_Release(sample);
     if (FAILED(hr) && hr != MF_E_NOTACCEPTING) return false;
