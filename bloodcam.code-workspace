@@ -5,53 +5,35 @@
       "path": "."
     },
     {
-      "name": "bc_native (rust)",
-      "path": "native"
+      "name": "bc_ffi (C23)",
+      "path": "pkg/bc_ffi/c"
     }
   ],
   "settings": {
     "files.eol": "\n",
     "files.associations": {
       "*.blood": "rust"
-    },
-    "rust-analyzer.linkedProjects": [
-      "native/Cargo.toml"
-    ]
+    }
   },
   "tasks": {
     "version": "2.0.0",
     "tasks": [
       {
-        "label": "1. Build Rust Native Engine (release)",
-        "type": "shell",
-        "command": "cargo build --release --manifest-path native/Cargo.toml; if ($LASTEXITCODE -eq 0) { New-Item -ItemType Directory -Force -Path pkg/bc_ffi/lib | Out-Null; Copy-Item native/target/release/bc_native.lib pkg/bc_ffi/lib/bc_native.lib -Force }",
-        "group": "build"
-      },
-      {
-        "label": "2. Test Rust Native Engine",
-        "type": "shell",
-        "command": "cargo test --manifest-path native/Cargo.toml",
-        "group": "test"
-      },
-      {
-        "label": "3. Blood Check Workspace",
+        "label": "1. Blood Check Workspace",
         "type": "shell",
         "command": "blood check",
         "group": "build"
       },
       {
-        "label": "4. Blood Test Workspace",
+        "label": "2. Blood Test Workspace",
         "type": "shell",
         "command": "blood test",
         "group": "test"
       },
       {
-        "label": "5. Build BloodCam Executable",
+        "label": "3. Build BloodCam Release (LTO)",
         "type": "shell",
-        "command": "blood build bloodcam.main -o dist/bloodcam.exe",
-        "dependsOn": [
-          "1. Build Rust Native Engine (release)"
-        ],
+        "command": "New-Item -ItemType Directory -Force -Path dist | Out-Null; blood build bloodcam.main --release --lto=thin -o dist/bloodcam.exe",
         "group": {
           "kind": "build",
           "isDefault": true
