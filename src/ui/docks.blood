@@ -169,7 +169,7 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
         v.col("preview_center", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
             if !s.preview_enabled {
                 v.col("preview_off", ui.Box { w: .Fixed(pv_w), h: .Fixed(pv_h), align: .Center, justify: .Center, style: st_frame }) { mut v =>
-                    v.text("pv_off_t", "Preview disabled · Enable in View menu", st_sec)
+                    v.text("pv_off_t", "Preview disabled — Enable in View menu", st_sec)
                 }
             } else if s.preview_ready {
                 let img = ui.ImageId.external(ui.ExternalSlot { raw: PREVIEW_SLOT })
@@ -182,7 +182,7 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
         }
 
         v.row("preview_info", ui.Box { justify: .SpaceBetween, align: .Center }.with_pad_xy(4.0, 2.0)) { mut v =>
-            v.text("pv_meta", "${res_str}  ·  ${s.config.output.fps} fps  ·  ${zoom_pct}%", st_sec)
+            v.text("pv_meta", "${res_str}  |  ${s.config.output.fps} fps  |  ${zoom_pct}%", st_sec)
             v.row("pv_tally_pill", ui.Box { w: .Hug, align: .Center, style: st_tally_box }) { mut v =>
                 v.text("pv_tally_t", tally_text, tally_txt_st)
             }
@@ -292,7 +292,7 @@ fn draw_sources_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
                                 v.rect("src_bar_${i}", ui.Box { w: .Fixed(3.0), h: .Fill, style: st_bar })
                             }
                             v.button_styled("src_vis_${i}", if it.visible { "◉" } else { "○" }, st_ico, StudioMsg.ToggleSourceVisible(i))
-                            v.button_styled("src_lck_${i}", if it.locked { "🔒" } else { "·" }, st_ico, StudioMsg.ToggleSourceLock(i))
+                            v.button_styled("src_lck_${i}", if it.locked { "🔒" } else { "🔓" }, st_ico, StudioMsg.ToggleSourceLock(i))
                             v.row("src_lbl_hit_${i}", ui.Box { w: .Fill, align: .Center }) { mut v =>
                                 v.on_click(StudioMsg.SelectSource(i))
                                 v.text("src_lbl_${i}", it.name, st_txt)
@@ -337,7 +337,7 @@ fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32
         v.row("${key}_top", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
             v.row("${key}_left", ui.Box { gap: 6.0, align: .Center }) { mut v =>
                 v.text("${key}_lbl", title, st_txt)
-                v.button_styled("${key}_more", "···", st_ico, StudioMsg.OpenModal(StudioModal.AudioFilters(ch_idx)))
+                v.button_styled("${key}_more", "Filters", st_ico, StudioMsg.OpenModal(StudioModal.AudioFilters(ch_idx)))
             }
             v.text("${key}_db", db_str, st_sec)
         }
@@ -357,29 +357,26 @@ fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32
             v.text("${key}_s0", "0", st_faint)
         }
 
-        v.row("${key}_ctl", ui.Box { gap: 5.0, align: .Center }) { mut v =>
-            v.button_styled("${key}_dn", "−", st_ico, StudioMsg.AdjustGain(ch_idx, -10))
-            v.stack("${key}_fader", ui.Box { w: .Fill, h: .Fixed(18.0) }) { mut v =>
-                v.row("${key}_trk_row", ui.Box { w: .Fill, h: .Fixed(18.0), align: .Center, gap: 0.0 }) { mut v =>
-                    for i in 0..48 {
-                        let is_fill = i < active_seg
-                        v.rect("${key}_tr_${i}", ui.Box { w: .Fill, h: .Fixed(4.0), style: if is_fill && !ch.muted { st_fill } else { st_rest } })
-                    }
+        v.row("${key}_ctl", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            v.row("${key}_sl_wrap", ui.Box { w: .Fill, h: .Fixed(22.0), align: .Center }) { mut v =>
+                let gain_f = ch.volume_tenths_db.to_f32() / 10.0
+                let spec = ui.kit.SliderSpec {
+                    min: -60.0,
+                    max: 12.0,
+                    step: 0.5,
+                    width: 240.0,
+                    disabled: ch.muted,
                 }
-                v.row("${key}_th_row", ui.Box { w: .Fill, h: .Fixed(18.0), align: .Center, gap: 0.0 }) { mut v =>
-                    for i in 0..48 {
-                        let target_db = -600 + ((i + 1).to_i32() * 15)
-                        let is_th = (active_seg > 0 && i + 1 == active_seg) || (active_seg == 0 && i == 0)
-                        v.row("${key}_ht_${i}", ui.Box { w: .Fill, h: .Fixed(18.0), align: .Center, justify: .Center, style: st_hit }) { mut v =>
-                            v.on_click(StudioMsg.SetGainTenths(ch_idx, target_db))
-                            if is_th {
-                                v.rect("${key}_th", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), style: st_thumb })
-                            }
-                        }
-                    }
-                }
+                ui.kit.slider(
+                    mut v,
+                    "${key}_fader",
+                    title,
+                    gain_f,
+                    spec,
+                    ui.tokens.Theme.Dark,
+                    { val => StudioMsg.SetGainTenths(ch_idx, (val * 10.0).to_i32()) },
+                )
             }
-            v.button_styled("${key}_up", "＋", st_ico, StudioMsg.AdjustGain(ch_idx, 10))
             v.button_styled("${key}_mute", if ch.muted { "🔇" } else { "🔊" }, if ch.muted { st_live } else { st_ico }, StudioMsg.ToggleMute(ch_idx))
             v.button_styled("${key}_flt", "⚙", st_ico, StudioMsg.OpenModal(StudioModal.AudioFilters(ch_idx)))
         }
@@ -511,9 +508,9 @@ pub fn draw_status_bar(s: StudioState, mut v: ui.View<StudioMsg>) {
         v.text("sb_notice", s.status_notice, st_sec)
         v.row("sb_right", ui.Box { w: .Hug, align: .Center, gap: 10.0 }) { mut v =>
             v.text("sb_disk", "Disk: ${disk_str}", disk_st)
-            v.text("sb_sep1", "·", st_sec)
+            v.text("sb_sep1", "|", st_sec)
             v.text("sb_cpu", "CPU  ${cpu_str}", st_sec)
-            v.text("sb_sep2", "·", st_sec)
+            v.text("sb_sep2", "|", st_sec)
             v.text("sb_clock", "● ${clock_t}", dot_style)
         }
     }
