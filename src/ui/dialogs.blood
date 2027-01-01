@@ -49,8 +49,10 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
     let st_pri = v.style(style_button_primary())
     let st_btn = v.style(style_button_secondary())
     let st_in = v.style(style_input_box())
+    let st_grp = v.style(style_setting_card())
+    let st_kbd = v.style(style_kbd())
 
-    v.col("modal_settings", ui.Box { w: .Fixed(680.0), h: .Fixed(460.0), gap: 0.0, style: st_card }) { mut v =>
+    v.col("modal_settings", ui.Box { w: .Fixed(720.0), h: .Fixed(490.0), gap: 0.0, style: st_card }) { mut v =>
         v.row("set_hdr", ui.Box { w: .Fill, h: .Fixed(32.0), justify: .SpaceBetween, align: .Center, style: st_hdr }) { mut v =>
             v.text("set_title", bc_core.tr(s.lang, bc_core.UiKey.BtnSettings), st_txt)
             v.button_styled("set_x", "✕", st_btn, StudioMsg.CloseModal)
@@ -131,6 +133,10 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                                 v.text("str_dl_v", "${s.config.stream.delay_secs} s", st_txt)
                                 v.button_styled("dl_up", "+5s", st_btn, StudioMsg.AdjustStreamDelay(5))
                             }
+                        }
+                        v.row("str_cfm_row", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                            v.text("str_cfm_l", "Confirm Before Going Live", st_sec)
+                            v.button_styled("str_cfm_b", if s.config.stream.confirm_stream { "On" } else { "Off" }, if s.config.stream.confirm_stream { st_pri } else { st_btn }, StudioMsg.ToggleConfirmStream)
                         }
                     }
                     SettingsTab.Output => {
@@ -214,25 +220,31 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                     }
                     SettingsTab.Hotkeys => {
                         draw_section_title(mut v, "sec_hk", "Global Shortcuts")
-                        v.row("hk_r1", ui.Box { w: .Fill, justify: .SpaceBetween }) { mut v =>
-                            v.text("hk_1l", "Start / Stop Recording", st_sec)
-                            v.text("hk_1v", "Ctrl + Shift + R", st_txt)
-                        }
-                        v.row("hk_r2", ui.Box { w: .Fill, justify: .SpaceBetween }) { mut v =>
-                            v.text("hk_2l", "Pause / Resume Recording", st_sec)
-                            v.text("hk_2v", "Ctrl + Shift + P", st_txt)
-                        }
-                        v.row("hk_r3", ui.Box { w: .Fill, justify: .SpaceBetween }) { mut v =>
-                            v.text("hk_3l", "Start / Stop Streaming", st_sec)
-                            v.text("hk_3v", "Ctrl + Shift + S", st_txt)
-                        }
-                        v.row("hk_r4", ui.Box { w: .Fill, justify: .SpaceBetween }) { mut v =>
-                            v.text("hk_4l", "Save Replay Clip", st_sec)
-                            v.text("hk_4v", "Ctrl + Shift + B", st_txt)
-                        }
-                        v.row("hk_r5", ui.Box { w: .Fill, justify: .SpaceBetween }) { mut v =>
-                            v.text("hk_5l", "Take Screenshot (PNG)", st_sec)
-                            v.text("hk_5v", "Ctrl + Shift + F12", st_txt)
+                        v.col("hk_card", ui.Box { w: .Fill, gap: 8.0, style: st_grp }) { mut v =>
+                            v.row("hk_r1", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                                v.text("hk_1l", "Start / Stop Recording", st_sec)
+                                v.row("hk_1b", ui.Box { w: .Hug, style: st_kbd }) { mut v => v.text("hk_1v", "Ctrl + Shift + R", st_txt) }
+                            }
+                            v.rect("hk_s1", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+                            v.row("hk_r2", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                                v.text("hk_2l", "Pause / Resume Recording", st_sec)
+                                v.row("hk_2b", ui.Box { w: .Hug, style: st_kbd }) { mut v => v.text("hk_2v", "Ctrl + Shift + P", st_txt) }
+                            }
+                            v.rect("hk_s2", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+                            v.row("hk_r3", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                                v.text("hk_3l", "Start / Stop Streaming", st_sec)
+                                v.row("hk_3b", ui.Box { w: .Hug, style: st_kbd }) { mut v => v.text("hk_3v", "Ctrl + Shift + S", st_txt) }
+                            }
+                            v.rect("hk_s3", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+                            v.row("hk_r4", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                                v.text("hk_4l", "Save Replay Clip", st_sec)
+                                v.row("hk_4b", ui.Box { w: .Hug, style: st_kbd }) { mut v => v.text("hk_4v", "Ctrl + Shift + B", st_txt) }
+                            }
+                            v.rect("hk_s4", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+                            v.row("hk_r5", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                                v.text("hk_5l", "Take Screenshot (PNG)", st_sec)
+                                v.row("hk_5b", ui.Box { w: .Hug, style: st_kbd }) { mut v => v.text("hk_5v", "Ctrl + Shift + F12", st_txt) }
+                            }
                         }
                     }
                 }

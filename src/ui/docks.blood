@@ -194,7 +194,9 @@ fn draw_meter_channel(mut v: ui.View<StudioMsg>, key: str, peak_db: f32, muted: 
     let st_g = v.style(style_meter_green())
     let st_a = v.style(style_meter_amber())
     let st_r = v.style(style_meter_red())
-    let st_off = v.style(style_meter_off())
+    let st_gd = v.style(style_meter_green_dim())
+    let st_ad = v.style(style_meter_amber_dim())
+    let st_rd = v.style(style_meter_red_dim())
 
     let norm = if muted {
         0.0
@@ -202,16 +204,16 @@ fn draw_meter_channel(mut v: ui.View<StudioMsg>, key: str, peak_db: f32, muted: 
         let c = if peak_db < -60.0 { -60.0 } else if peak_db > 0.0 { 0.0 } else { peak_db }
         (c + 60.0) / 60.0
     }
-    let lit = (norm * 20.0).to_u64()
+    let lit = (norm * 48.0).to_u64()
 
-    v.row(key, ui.Box { gap: 2.0 }) { mut v =>
-        for i in 0..20 {
+    v.row(key, ui.Box { gap: 0.0 }) { mut v =>
+        for i in 0..48 {
             let st = if i < lit {
-                if i < 14 { st_g } else if i < 18 { st_a } else { st_r }
+                if i < 32 { st_g } else if i < 42 { st_a } else { st_r }
             } else {
-                st_off
+                if i < 32 { st_gd } else if i < 42 { st_ad } else { st_rd }
             }
-            v.rect("${key}_${i}", ui.Box { w: .Fill, h: .Fixed(4.0), style: st })
+            v.rect("${key}_${i}", ui.Box { w: .Fill, h: .Fixed(5.0), style: st })
         }
     }
 }
@@ -253,10 +255,10 @@ fn draw_scenes_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
                 v.text("tr_dd_arr", "▾", st_sec)
             }
             v.row("scenes_act", ui.Box { gap: 4.0 }) { mut v =>
-                v.button_styled("sc_add", "+", st_ico, StudioMsg.AddScene)
-                v.button_styled("sc_rem", "-", st_ico, StudioMsg.RemoveScene)
-                v.button_styled("sc_up", "^", st_ico, StudioMsg.SelectScene(0))
-                v.button_styled("sc_dn", "v", st_ico, StudioMsg.SelectScene(if s.scenes.len() > 0 { s.scenes.len() - 1 } else { 0 }))
+                v.button_styled("sc_add", "＋", st_ico, StudioMsg.AddScene)
+                v.button_styled("sc_rem", "−", st_ico, StudioMsg.RemoveScene)
+                v.button_styled("sc_up", "▲", st_ico, StudioMsg.SelectScene(0))
+                v.button_styled("sc_dn", "▼", st_ico, StudioMsg.SelectScene(if s.scenes.len() > 0 { s.scenes.len() - 1 } else { 0 }))
             }
         }
     }
@@ -290,7 +292,7 @@ fn draw_sources_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
                                 v.rect("src_bar_${i}", ui.Box { w: .Fixed(3.0), h: .Fill, style: st_bar })
                             }
                             v.button_styled("src_vis_${i}", if it.visible { "◉" } else { "○" }, st_ico, StudioMsg.ToggleSourceVisible(i))
-                            v.button_styled("src_lck_${i}", if it.locked { "L" } else { "U" }, st_ico, StudioMsg.ToggleSourceLock(i))
+                            v.button_styled("src_lck_${i}", if it.locked { "🔒" } else { "·" }, st_ico, StudioMsg.ToggleSourceLock(i))
                             v.row("src_lbl_hit_${i}", ui.Box { w: .Fill, align: .Center }) { mut v =>
                                 v.on_click(StudioMsg.SelectSource(i))
                                 v.text("src_lbl_${i}", it.name, st_txt)
@@ -300,10 +302,10 @@ fn draw_sources_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
                 }
             }
             v.row("sources_act", ui.Box { gap: 4.0 }) { mut v =>
-                v.button_styled("add_disp", "+", st_ico, StudioMsg.AddSource(SourceAddKind.Window))
-                v.button_styled("src_del", "-", st_ico, StudioMsg.RemoveSource)
-                v.button_styled("src_up", "^", st_ico, StudioMsg.MoveSourceUp)
-                v.button_styled("src_dn", "v", st_ico, StudioMsg.MoveSourceDown)
+                v.button_styled("add_disp", "＋", st_ico, StudioMsg.AddSource(SourceAddKind.Window))
+                v.button_styled("src_del", "−", st_ico, StudioMsg.RemoveSource)
+                v.button_styled("src_up", "▲", st_ico, StudioMsg.MoveSourceUp)
+                v.button_styled("src_dn", "▼", st_ico, StudioMsg.MoveSourceDown)
                 v.button_styled("src_cfg", "⚙", st_ico, StudioMsg.OpenModal(StudioModal.Settings(SettingsTab.Video)))
             }
         }
@@ -319,16 +321,17 @@ fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32
     let st_track = v.style(style_meter_track())
     let st_fill = v.style(style_slider_fill())
     let st_rest = v.style(style_slider_rest())
-    let st_thumb = v.style(style_slider_thumb())
+    let st_hit = v.style(style_slider_hit())
+    let st_thumb = v.style(if ch.muted { style_slider_thumb_muted() } else { style_slider_thumb() })
 
     let db_str = format_db_tenths(ch.volume_tenths_db, ch.muted)
-    let active_seg: u64 = if ch.muted {
-        0
+    let ratio = if ch.muted {
+        0.0
     } else {
         let g = (ch.volume_tenths_db + 600).to_f32() / 720.0
-        let c = if g < 0.0 { 0.0 } else if g > 1.0 { 1.0 } else { g }
-        (c * 24.0).to_u64()
+        if g < 0.0 { 0.0 } else if g > 1.0 { 1.0 } else { g }
     }
+    let active_seg = (ratio * 48.0).to_u64()
 
     v.col(key, ui.Box { gap: 4.0 }) { mut v =>
         v.row("${key}_top", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
@@ -339,7 +342,7 @@ fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32
             v.text("${key}_db", db_str, st_sec)
         }
 
-        v.col("${key}_meters", ui.Box { gap: 2.0, style: st_track }) { mut v =>
+        v.col("${key}_meters", ui.Box { gap: 1.0, style: st_track }) { mut v =>
             draw_meter_channel(mut v, "${key}_ml", peak_l, ch.muted)
             draw_meter_channel(mut v, "${key}_mr", peak_r, ch.muted)
         }
@@ -354,21 +357,30 @@ fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32
             v.text("${key}_s0", "0", st_faint)
         }
 
-        v.row("${key}_ctl", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-            v.row("${key}_bar", ui.Box { w: .Fill, gap: 0.0, align: .Center }) { mut v =>
-                for i in 0..24 {
-                    let target_db = -600 + ((i + 1).to_i32() * 30)
-                    let is_fill = i < active_seg
-                    v.row("${key}_s_${i}", ui.Box { w: .Fill, h: .Fixed(16.0), align: .Center }) { mut v =>
-                        v.on_click(StudioMsg.SetGainTenths(ch_idx, target_db))
-                        v.rect("${key}_sb_${i}", ui.Box { w: .Fill, h: .Fixed(4.0), style: if is_fill { st_fill } else { st_rest } })
+        v.row("${key}_ctl", ui.Box { gap: 5.0, align: .Center }) { mut v =>
+            v.button_styled("${key}_dn", "−", st_ico, StudioMsg.AdjustGain(ch_idx, -10))
+            v.stack("${key}_fader", ui.Box { w: .Fill, h: .Fixed(18.0) }) { mut v =>
+                v.row("${key}_trk_row", ui.Box { w: .Fill, h: .Fixed(18.0), align: .Center, gap: 0.0 }) { mut v =>
+                    for i in 0..48 {
+                        let is_fill = i < active_seg
+                        v.rect("${key}_tr_${i}", ui.Box { w: .Fill, h: .Fixed(4.0), style: if is_fill && !ch.muted { st_fill } else { st_rest } })
                     }
-                    if (active_seg > 0 && i + 1 == active_seg) || (active_seg == 0 && i == 0) {
-                        v.rect("${key}_th", ui.Box { w: .Fixed(12.0), h: .Fixed(12.0), style: st_thumb })
+                }
+                v.row("${key}_th_row", ui.Box { w: .Fill, h: .Fixed(18.0), align: .Center, gap: 0.0 }) { mut v =>
+                    for i in 0..48 {
+                        let target_db = -600 + ((i + 1).to_i32() * 15)
+                        let is_th = (active_seg > 0 && i + 1 == active_seg) || (active_seg == 0 && i == 0)
+                        v.row("${key}_ht_${i}", ui.Box { w: .Fill, h: .Fixed(18.0), align: .Center, justify: .Center, style: st_hit }) { mut v =>
+                            v.on_click(StudioMsg.SetGainTenths(ch_idx, target_db))
+                            if is_th {
+                                v.rect("${key}_th", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), style: st_thumb })
+                            }
+                        }
                     }
                 }
             }
-            v.button_styled("${key}_mute", if ch.muted { "M" } else { "🔊" }, if ch.muted { st_live } else { st_ico }, StudioMsg.ToggleMute(ch_idx))
+            v.button_styled("${key}_up", "＋", st_ico, StudioMsg.AdjustGain(ch_idx, 10))
+            v.button_styled("${key}_mute", if ch.muted { "🔇" } else { "🔊" }, if ch.muted { st_live } else { st_ico }, StudioMsg.ToggleMute(ch_idx))
             v.button_styled("${key}_flt", "⚙", st_ico, StudioMsg.OpenModal(StudioModal.AudioFilters(ch_idx)))
         }
     }

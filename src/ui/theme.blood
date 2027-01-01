@@ -250,37 +250,81 @@ pub fn style_badge_green() -> ui.Style {
 
 pub fn style_meter_track() -> ui.Style {
     ui.Style.plain()
-        .with_bg(rgb(HEX_VOID))
+        .with_bg(rgb(0x09090B))
+        .with_border(1.0, rgb(0x24242C))
         .with_radius(2.0)
         .with_pad_all(1.0)
 }
 
 pub fn style_meter_green() -> ui.Style {
-    ui.Style.plain().with_bg(rgb(HEX_METER_GREEN)).with_radius(1.0)
+    ui.Style.plain().with_bg(rgb(HEX_METER_GREEN))
 }
 
 pub fn style_meter_amber() -> ui.Style {
-    ui.Style.plain().with_bg(rgb(HEX_CAUTION_AMBER)).with_radius(1.0)
+    ui.Style.plain().with_bg(rgb(HEX_CAUTION_AMBER))
 }
 
 pub fn style_meter_red() -> ui.Style {
-    ui.Style.plain().with_bg(rgb(HEX_TALLY_RED)).with_radius(1.0)
+    ui.Style.plain().with_bg(rgb(HEX_TALLY_RED))
 }
 
 pub fn style_meter_off() -> ui.Style {
-    ui.Style.plain().with_bg(rgb(HEX_METER_OFF)).with_radius(1.0)
+    ui.Style.plain().with_bg(rgb(0x18181E))
+}
+
+pub fn style_meter_green_dim() -> ui.Style {
+    ui.Style.plain().with_bg(rgb(0x162C20))
+}
+
+pub fn style_meter_amber_dim() -> ui.Style {
+    ui.Style.plain().with_bg(rgb(0x302612))
+}
+
+pub fn style_meter_red_dim() -> ui.Style {
+    ui.Style.plain().with_bg(rgb(0x311418))
 }
 
 pub fn style_slider_fill() -> ui.Style {
-    ui.Style.plain().with_bg(rgb(HEX_PRIMARY)).with_hover_bg(rgb(HEX_PRIMARY_HOVER)).with_radius(2.0)
+    ui.Style.plain().with_bg(rgb(HEX_PRIMARY)).with_radius(2.0)
 }
 
 pub fn style_slider_rest() -> ui.Style {
-    ui.Style.plain().with_bg(rgb(HEX_OVERLAY)).with_hover_bg(rgb(HEX_HAIRLINE_STRONG)).with_radius(2.0)
+    ui.Style.plain().with_bg(rgb(0x2A2A34)).with_radius(2.0)
+}
+
+pub fn style_slider_hit() -> ui.Style {
+    ui.Style.plain().with_bg(ui.Color.from_rgb(0x000000, 0.0))
 }
 
 pub fn style_slider_thumb() -> ui.Style {
-    ui.Style.plain().with_bg(rgb(HEX_TEXT)).with_radius(5.0)
+    ui.Style.plain()
+        .with_bg(rgb(0xF8F8FA))
+        .with_border(2.0, rgb(HEX_ACCENT_RED))
+        .with_radius(7.0)
+}
+
+pub fn style_slider_thumb_muted() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(0x8B8D98))
+        .with_border(1.0, rgb(0x4B4D58))
+        .with_radius(7.0)
+}
+
+pub fn style_setting_card() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(0x131318))
+        .with_border(1.0, rgb(0x26262F))
+        .with_radius(5.0)
+        .with_pad_xy(12.0, 10.0)
+}
+
+pub fn style_kbd() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(0x1F1F26))
+        .with_border(1.0, rgb(0x34343F))
+        .with_color(rgb(HEX_TEXT))
+        .with_radius(4.0)
+        .with_pad_xy(8.0, 3.0)
 }
 
 pub fn style_scrim() -> ui.Style {
