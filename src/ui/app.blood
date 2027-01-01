@@ -524,6 +524,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
 
         if state.tick_count % 30 == 0 {
             let _ = bc_ffi.BcNative.query_telemetry(mut state.telemetry)
+            r.invalidate(ui.app.MAIN)
         }
         if state.active_handle != 0 {
             let prev_sys = state.meters.sys_peak_l_db

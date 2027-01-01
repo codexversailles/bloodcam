@@ -12,8 +12,9 @@ static HANDLE g_instance_mutex = NULL;
 
 static SRWLOCK g_cpu_lock = SRWLOCK_INIT;
 static bool g_cpu_has_prev = false;
-static uint64_t g_prev_idle = 0;
-static uint64_t g_prev_total = 0;
+static uint64_t g_prev_proc = 0;
+static uint64_t g_prev_wall = 0;
+static uint32_t g_last_cpu_tenths = 0;
 
 void bc_set_last_error(const char *msg) {
     AcquireSRWLockExclusive(&g_err_lock);
@@ -141,21 +142,32 @@ int32_t bc_query_telemetry(BcTelemetry *out) {
     out->disk_free_mb = free_avail.QuadPart / (1024ULL * 1024ULL);
 
     uint32_t cpu_tenths = 0;
-    FILETIME idle_ft, kern_ft, user_ft;
-    if (GetSystemTimes(&idle_ft, &kern_ft, &user_ft)) {
-        uint64_t idle_u = ft_to_u64(idle_ft);
-        uint64_t total_u = ft_to_u64(kern_ft) + ft_to_u64(user_ft);
+    FILETIME create_ft, exit_ft, kern_ft, user_ft, now_ft;
+    if (GetProcessTimes(GetCurrentProcess(), &create_ft, &exit_ft, &kern_ft, &user_ft)) {
+        GetSystemTimeAsFileTime(&now_ft);
+        uint64_t proc_u = ft_to_u64(kern_ft) + ft_to_u64(user_ft);
+        uint64_t wall_u = ft_to_u64(now_ft);
+        SYSTEM_INFO si;
+        GetSystemInfo(&si);
+        uint64_t cpus = si.dwNumberOfProcessors > 0 ? (uint64_t)si.dwNumberOfProcessors : 1ULL;
         AcquireSRWLockExclusive(&g_cpu_lock);
-        if (g_cpu_has_prev && total_u > g_prev_total) {
-            uint64_t d_idle = idle_u >= g_prev_idle ? (idle_u - g_prev_idle) : 0;
-            uint64_t d_total = total_u - g_prev_total;
-            uint64_t busy = d_total >= d_idle ? (d_total - d_idle) : 0;
-            uint64_t pct = (busy * 1000ULL) / d_total;
-            cpu_tenths = (uint32_t)(pct > 1000ULL ? 1000ULL : pct);
+        if (g_cpu_has_prev && wall_u > g_prev_wall) {
+            uint64_t d_wall = wall_u - g_prev_wall;
+            if (d_wall >= 2000000ULL) {
+                uint64_t d_proc = proc_u >= g_prev_proc ? (proc_u - g_prev_proc) : 0;
+                uint64_t denom = d_wall * cpus;
+                uint64_t pct = denom > 0 ? (d_proc * 1000ULL) / denom : 0;
+                g_last_cpu_tenths = (uint32_t)(pct > 1000ULL ? 1000ULL : pct);
+                g_prev_proc = proc_u;
+                g_prev_wall = wall_u;
+            }
+            cpu_tenths = g_last_cpu_tenths;
+        } else {
+            g_prev_proc = proc_u;
+            g_prev_wall = wall_u;
+            g_cpu_has_prev = true;
+            cpu_tenths = g_last_cpu_tenths;
         }
-        g_prev_idle = idle_u;
-        g_prev_total = total_u;
-        g_cpu_has_prev = true;
         ReleaseSRWLockExclusive(&g_cpu_lock);
     }
     out->cpu_tenths_pct = cpu_tenths;
