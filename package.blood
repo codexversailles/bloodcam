@@ -1,8 +1,8 @@
 Package {
-    name: "bloodcam"
+    name: "veinstudio"
     version: "0.1.0"
     src: "src"
-    entry: "bloodcam.main"
+    entry: "veinstudio.main"
     caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler]
     test_caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler]
     deps: [
@@ -14,9 +14,9 @@ Package {
         Dep { name: "image", source: .Blood },
     ]
     windows: Windows {
-        product: "BloodCam"
+        product: "VeinStudio"
         description: "Lightweight native Blood and Rust screen recorder and livestream studio"
-        company: "BloodCam Project"
+        company: "VeinStudio Project"
         copyright: "MIT License"
     }
 }

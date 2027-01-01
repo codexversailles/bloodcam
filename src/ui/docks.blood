@@ -1,4 +1,4 @@
-namespace bloodcam.ui;
+namespace veinstudio.ui;
 
 pub const PREVIEW_SLOT: u32 = 1;
 

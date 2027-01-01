@@ -506,7 +506,7 @@ pub fn build_connect_command(endpoint: RtmpEndpoint) -> Vec<u8> {
     let props: Vec<Amf0Prop> = []
     props.push(Amf0Prop { key: "app", value: Amf0Value.String(endpoint.app.clone()) })
     props.push(Amf0Prop { key: "type", value: Amf0Value.String("nonprivate") })
-    props.push(Amf0Prop { key: "flashVer", value: Amf0Value.String("FMLE/3.0 (compatible; BloodCam/0.1)") })
+    props.push(Amf0Prop { key: "flashVer", value: Amf0Value.String("FMLE/3.0 (compatible; VeinStudio/0.1)") })
     props.push(Amf0Prop { key: "tcUrl", value: Amf0Value.String(endpoint.tc_url.clone()) })
     props.push(Amf0Prop { key: "fpad", value: Amf0Value.Boolean(false) })
     props.push(Amf0Prop { key: "audioCodecs", value: Amf0Value.Number(1024.0) })

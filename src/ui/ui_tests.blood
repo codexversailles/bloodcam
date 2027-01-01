@@ -1,4 +1,4 @@
-namespace bloodcam.ui;
+namespace veinstudio.ui;
 
 test "studio state reducer handles recording streaming scenes sources mixer and tiktok" {
     let s = studio_state_new(true, ["Display 1 (1920x1080, Primary)"], 5)

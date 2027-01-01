@@ -1,7 +1,7 @@
 {
   "folders": [
     {
-      "name": "bloodcam (root)",
+      "name": "veinstudio (root)",
       "path": "."
     },
     {
@@ -31,9 +31,9 @@
         "group": "test"
       },
       {
-        "label": "3. Build BloodCam Release (LTO)",
+        "label": "3. Build VeinStudio Release (LTO)",
         "type": "shell",
-        "command": "New-Item -ItemType Directory -Force -Path dist | Out-Null; blood build bloodcam.main --release --lto=thin -o dist/bloodcam.exe",
+        "command": "New-Item -ItemType Directory -Force -Path dist | Out-Null; blood build veinstudio.main --release --lto=thin -o dist/veinstudio.exe",
         "group": {
           "kind": "build",
           "isDefault": true

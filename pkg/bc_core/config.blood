@@ -276,7 +276,7 @@ pub fn resolve_settings_path(exe_dir: str, portable_exists: bool, appdata_dir: s
     if portable_exists {
         return "${exe_dir}\\settings.json"
     }
-    "${appdata_dir}\\bloodcam\\settings.json"
+    "${appdata_dir}\\veinstudio\\settings.json"
 }
 
 pub fn default_config() -> Config {
