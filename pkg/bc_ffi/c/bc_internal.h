@@ -190,6 +190,7 @@ void bc_audio_engine_set_channel(BcAudioEngine *eng, uint32_t ch, const BcAudioC
 void bc_audio_engine_meters(BcAudioEngine *eng, BcAudioMeters *out);
 size_t bc_audio_engine_available(BcAudioEngine *eng, uint32_t track_index);
 void bc_audio_engine_pop_track_1024(BcAudioEngine *eng, uint32_t track_index, int16_t *dst_i16_2048);
+bool bc_audio_engine_try_pop_track_1024(BcAudioEngine *eng, uint32_t track_index, int16_t *dst_i16_2048);
 
 bool bc_mf_probe_hw_h264(void);
 BcVideoEncoder *bc_mf_video_open(uint32_t width, uint32_t height, uint32_t fps, uint32_t bitrate_bps, uint32_t codec, void *d3d_device);

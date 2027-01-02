@@ -154,12 +154,9 @@ static DWORD WINAPI encode_worker(LPVOID param) {
             maybe_update_vcfg(s, s->enc_v);
         }
 
-        while (bc_audio_engine_available(s->audio, 0) >= 2048u) {
-            for (uint32_t ti = 0; ti < s->tracks; ti++) {
-                if (s->enc_a[ti]) {
-                    bc_audio_engine_pop_track_1024(s->audio, ti, pcm_i16);
-                    bc_mf_aac_encode_i16(s->enc_a[ti], 2u + ti, pcm_i16, emit_pkt_cb, s);
-                }
+        for (uint32_t ti = 0; ti < s->tracks; ti++) {
+            while (s->enc_a[ti] && bc_audio_engine_try_pop_track_1024(s->audio, ti, pcm_i16)) {
+                bc_mf_aac_encode_i16(s->enc_a[ti], 2u + ti, pcm_i16, emit_pkt_cb, s);
             }
         }
     }
@@ -391,12 +388,9 @@ static DWORD WINAPI session_worker(LPVOID param) {
         }
         if (!use_async_enc) {
             if (encoded_gpu || have_nv12) maybe_update_vcfg(s, venc);
-            while (bc_audio_engine_available(s->audio, 0) >= 2048u) {
-                for (uint32_t ti = 0; ti < s->tracks; ti++) {
-                    if (aencs[ti]) {
-                        bc_audio_engine_pop_track_1024(s->audio, ti, pcm_i16);
-                        bc_mf_aac_encode_i16(aencs[ti], 2u + ti, pcm_i16, emit_pkt_cb, s);
-                    }
+            for (uint32_t ti = 0; ti < s->tracks; ti++) {
+                while (aencs[ti] && bc_audio_engine_try_pop_track_1024(s->audio, ti, pcm_i16)) {
+                    bc_mf_aac_encode_i16(aencs[ti], 2u + ti, pcm_i16, emit_pkt_cb, s);
                 }
             }
         }
