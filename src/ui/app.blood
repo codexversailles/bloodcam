@@ -169,6 +169,28 @@ fn sync_scene_layers(s: StudioState) needs { bc_ffi.BcNative } {
         let ny = (it.transform.y / ch_u.to_f32()) * 1080.0
         let nw = (it.transform.width / cw_u.to_f32()) * 1920.0
         let nh = (it.transform.height / ch_u.to_f32()) * 1080.0
+        if it.visible && it.blur_fill && kind_u32 <= 3 {
+            layers.push(bc_ffi.BcSceneLayer {
+                kind: kind_u32,
+                source_index: src_ix,
+                x: 0.0,
+                y: 0.0,
+                w: 1920.0,
+                h: 1080.0,
+                crop_l: 0.0,
+                crop_t: 0.0,
+                crop_r: 0.0,
+                crop_b: 0.0,
+                opacity: 0.88,
+                font_size: fsz,
+                color_rgba: col,
+                visible: true,
+                cursor: false,
+                flip_h: it.flip_h,
+                blur_strength: 6.0,
+                text: fill_text_160(txt),
+            })
+        }
         layers.push(bc_ffi.BcSceneLayer {
             kind: kind_u32,
             source_index: src_ix,

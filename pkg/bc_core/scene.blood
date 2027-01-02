@@ -102,6 +102,7 @@ pub struct SceneItem {
     pub visible: bool = true,
     pub locked: bool = false,
     pub flip_h: bool = false,
+    pub blur_fill: bool = false,
     pub fit: Fit = Fit.Contain,
     pub transform: Transform = Transform {},
     pub crop: Crop = Crop {},
@@ -363,7 +364,12 @@ pub fn apply_handle_drag(r: RectF, h: ResizeHandle, dx: f32, dy: f32, keep_aspec
         return RectF { x: n_left, y: n_top, w: nw, h: nh }
     }
 
-    let adj_h = std.f32.max(nw / aspect, ms)
+    let use_w = std.f32.abs(dx / r.w) >= std.f32.abs(dy / r.h)
+    let adj_h = if use_w {
+        std.f32.max(nw / aspect, ms)
+    } else {
+        std.f32.max(nh, ms)
+    }
     let adj_w = adj_h * aspect
     let fx = match h {
         ResizeHandle.Nw | ResizeHandle.Sw => right - adj_w,

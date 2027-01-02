@@ -78,6 +78,7 @@ pub enum StudioMsg {
     CycleSourceColor(u64),
     CycleSourceBlur(u64),
     ToggleSourceFlip(u64),
+    ToggleSourceBlurFill(u64),
     CycleEncoder(i32),
     PickSourceImage(u64),
     PreviewDrag(ui.DragEvent),
@@ -450,6 +451,42 @@ pub fn canvas_dims(r: bc_core.Resolution) -> (u32, u32) {
         bc_core.Resolution.P480 => (854, 480),
         bc_core.Resolution.Custom { width, height } => (bc_core.even_floor(width), bc_core.even_floor(height)),
         bc_core.Resolution.Native => (1920, 1080),
+    }
+}
+
+fn fit_rect_centered(src_w: f32, src_h: f32, cw: f32, ch: f32, cover: bool) -> (f32, f32, f32, f32) {
+    let sw = if src_w > 1.0 { src_w } else { cw }
+    let sh = if src_h > 1.0 { src_h } else { ch }
+    let rx = cw / sw
+    let ry = ch / sh
+    let scale = if cover { std.f32.max(rx, ry) } else { std.f32.min(rx, ry) }
+    let nw = sw * scale
+    let nh = sh * scale
+    ((cw - nw) * 0.5, (ch - nh) * 0.5, nw, nh)
+}
+
+fn fit_items_to_canvas(mut s: StudioState, new_w: u32, new_h: u32) {
+    let cw = new_w.to_f32()
+    let ch = new_h.to_f32()
+    for si in 0..s.scenes.len() {
+        for ii in 0..s.scenes[si].items.len() {
+            let it = s.scenes[si].items[ii]
+            let tw = it.transform.width
+            let th = it.transform.height
+            let out_of_bounds = it.transform.x < 0.0 || it.transform.y < 0.0 || it.transform.x + tw > cw + 0.5 || it.transform.y + th > ch + 0.5
+            if it.fit == bc_core.Fit.Stretch {
+                s.scenes[si].items[ii].transform.x = 0.0
+                s.scenes[si].items[ii].transform.y = 0.0
+                s.scenes[si].items[ii].transform.width = cw
+                s.scenes[si].items[ii].transform.height = ch
+            } else if it.fit == bc_core.Fit.Contain || it.fit == bc_core.Fit.Cover || out_of_bounds {
+                let (nx, ny, nw, nh) = fit_rect_centered(tw, th, cw, ch, it.fit == bc_core.Fit.Cover)
+                s.scenes[si].items[ii].transform.x = nx
+                s.scenes[si].items[ii].transform.y = ny
+                s.scenes[si].items[ii].transform.width = nw
+                s.scenes[si].items[ii].transform.height = nh
+            }
+        }
     }
 }
 
@@ -841,12 +878,20 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                     bc_core.Fit.Manual => bc_core.Fit.Contain,
                 }
                 s.scenes[s.active_scene].items[idx].fit = nf
-                if nf == bc_core.Fit.Stretch || nf == bc_core.Fit.Contain {
+                if nf == bc_core.Fit.Stretch {
                     let (cw, ch) = canvas_dims(s.config.output.resolution)
                     s.scenes[s.active_scene].items[idx].transform.x = 0.0
                     s.scenes[s.active_scene].items[idx].transform.y = 0.0
                     s.scenes[s.active_scene].items[idx].transform.width = cw.to_f32()
                     s.scenes[s.active_scene].items[idx].transform.height = ch.to_f32()
+                } else if nf == bc_core.Fit.Contain || nf == bc_core.Fit.Cover {
+                    let (cw, ch) = canvas_dims(s.config.output.resolution)
+                    let cur = s.scenes[s.active_scene].items[idx]
+                    let (nx, ny, nw, nh) = fit_rect_centered(cur.transform.width, cur.transform.height, cw.to_f32(), ch.to_f32(), nf == bc_core.Fit.Cover)
+                    s.scenes[s.active_scene].items[idx].transform.x = nx
+                    s.scenes[s.active_scene].items[idx].transform.y = ny
+                    s.scenes[s.active_scene].items[idx].transform.width = nw
+                    s.scenes[s.active_scene].items[idx].transform.height = nh
                 }
                 s.scene_dirty = true
             }
@@ -1365,6 +1410,9 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 _ => bc_core.Resolution.P480,
             }
             let (new_w, new_h) = canvas_dims(s.config.output.resolution)
+            if new_w != old_w || new_h != old_h {
+                fit_items_to_canvas(mut s, new_w, new_h)
+            }
             if (old_h > old_w) != (new_h > new_w) {
                 s.preview_dirty = true
             }
@@ -1635,6 +1683,23 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         StudioMsg.ToggleSourceFlip(idx) => {
             if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
                 s.scenes[s.active_scene].items[idx].flip_h = !s.scenes[s.active_scene].items[idx].flip_h
+                s.scene_dirty = true
+            }
+        }
+        StudioMsg.ToggleSourceBlurFill(idx) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                let next_val = !s.scenes[s.active_scene].items[idx].blur_fill
+                s.scenes[s.active_scene].items[idx].blur_fill = next_val
+                if next_val {
+                    let (cw_u, ch_u) = canvas_dims(s.config.output.resolution)
+                    let it = s.scenes[s.active_scene].items[idx]
+                    let (nx, ny, nw, nh) = fit_rect_centered(it.transform.width, it.transform.height, cw_u.to_f32(), ch_u.to_f32(), false)
+                    s.scenes[s.active_scene].items[idx].fit = bc_core.Fit.Contain
+                    s.scenes[s.active_scene].items[idx].transform.x = nx
+                    s.scenes[s.active_scene].items[idx].transform.y = ny
+                    s.scenes[s.active_scene].items[idx].transform.width = nw
+                    s.scenes[s.active_scene].items[idx].transform.height = nh
+                }
                 s.scene_dirty = true
             }
         }

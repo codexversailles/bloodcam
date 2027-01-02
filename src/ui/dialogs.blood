@@ -942,6 +942,8 @@ fn draw_source_properties_modal(s: StudioState, idx: u64, mut v: ui.View<StudioM
                 v.button_styled("sp_fit_b", fit_label(it.fit), st_btn, StudioMsg.CycleSourceFit(idx))
             }
 
+            v.button_styled("sp_bf_b", if it.blur_fill { "☑ Fit + Blur Background" } else { "☐ Fit + Blur Background" }, st_btn, StudioMsg.ToggleSourceBlurFill(idx))
+
             v.row("sp_flip_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
                 v.text("sp_flip_l", "Flip Horizontal", st_sec)
                 v.button_styled("sp_flip_b", if it.flip_h { "On" } else { "Off" }, if it.flip_h { st_pri } else { st_btn }, StudioMsg.ToggleSourceFlip(idx))
