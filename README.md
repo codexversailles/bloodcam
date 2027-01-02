@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/vein.png" alt="vein logo" width="160"></p>
 
-<h1 align="center">vein</h1>
+<h1 align="center"><img src="assets/vein-wordmark.svg" alt="vein" height="64"></h1>
 
 <p align="center">A fast, lightweight (~2.3 MB) Windows screen recorder and livestream studio written in <a href="https://github.com/anomalyco/blood">Blood</a> and C — no FFmpeg, Qt, Electron, or external plugins required.</p>
 
