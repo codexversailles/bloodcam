@@ -310,7 +310,7 @@ static bool init_vp(BcDxgiCap *c, uint32_t sw, uint32_t sh) {
     pcd.InputHeight = sh;
     pcd.OutputWidth = c->prev_w;
     pcd.OutputHeight = c->prev_h;
-    pcd.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
+    pcd.Usage = D3D11_VIDEO_USAGE_OPTIMAL_QUALITY;
     if (FAILED(ID3D11VideoDevice_CreateVideoProcessorEnumerator(c->vdev, &pcd, &c->prev_enum))) { release_vp(c); return false; }
     if (FAILED(ID3D11VideoDevice_CreateVideoProcessor(c->vdev, c->prev_enum, 0, &c->prev_proc))) { release_vp(c); return false; }
     c->prev_tex = make_tex(c->dev, c->prev_w, c->prev_h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET, 0);

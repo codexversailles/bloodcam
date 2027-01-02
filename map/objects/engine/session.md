@@ -21,6 +21,7 @@ Decoupling capture/VideoProcessorBlt from hardware encoding pushed `1440p60` fro
 - Lazy `bc_bgra_to_rgba` inside `bc_session_copy_snapshot` (reads `prev_buf` directly).
 - `bc_session_start`, `bc_session_stop`, `bc_session_destroy`, `bc_session_attach_rtmp`, `bc_session_set_scene`, `bc_session_pop_packet`, `bc_session_copy_preview`, `bc_session_audio_meters`.
 - Preserves the zero-copy DXGI -> NV12 GPU fast path when the scene is a single full-canvas uncropped `DisplayCapture`; composites visible `Display`, `Window`, `Webcam`, and `Text` layers in z-order otherwise.
+- Standby preview runs at native display resolution (capped at `1920x1080`); recording/streaming preview runs at `1280x720`.
 
 Citations: `pkg/bc_ffi/c/bc_session.c:5`, `pkg/bc_ffi/c/bc_session.c:132`, `pkg/bc_ffi/c/bc_session.c:175`
 

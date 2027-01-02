@@ -189,6 +189,51 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
                                 let y0 = it.transform.y * sy
                                 let x1 = (it.transform.x + it.transform.width) * sx
                                 let y1 = (it.transform.y + it.transform.height) * sy
+                                let is_oob = x0 < -0.5 || y0 < -0.5 || x1 > pv_w + 0.5 || y1 > pv_h + 0.5
+                                if is_oob {
+                                    let dim = ui.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.62 }
+                                    ctx.set_overlay(true)
+                                    if x0 < 0.0 {
+                                        let a = ui.canvas.Pt.new(x0, y0)
+                                        let b = ui.canvas.Pt.new(0.0, y0)
+                                        let c = ui.canvas.Pt.new(0.0, y1)
+                                        let d = ui.canvas.Pt.new(x0, y1)
+                                        ctx.tri_solid(a, b, c, dim, 0)
+                                        ctx.tri_solid(a, c, d, dim, 0)
+                                    }
+                                    if x1 > pv_w {
+                                        let a = ui.canvas.Pt.new(pv_w, y0)
+                                        let b = ui.canvas.Pt.new(x1, y0)
+                                        let c = ui.canvas.Pt.new(x1, y1)
+                                        let d = ui.canvas.Pt.new(pv_w, y1)
+                                        ctx.tri_solid(a, b, c, dim, 0)
+                                        ctx.tri_solid(a, c, d, dim, 0)
+                                    }
+                                    if y0 < 0.0 {
+                                        let lx = if x0 < 0.0 { 0.0 } else { x0 }
+                                        let rx = if x1 > pv_w { pv_w } else { x1 }
+                                        if rx > lx {
+                                            let a = ui.canvas.Pt.new(lx, y0)
+                                            let b = ui.canvas.Pt.new(rx, y0)
+                                            let c = ui.canvas.Pt.new(rx, 0.0)
+                                            let d = ui.canvas.Pt.new(lx, 0.0)
+                                            ctx.tri_solid(a, b, c, dim, 0)
+                                            ctx.tri_solid(a, c, d, dim, 0)
+                                        }
+                                    }
+                                    if y1 > pv_h {
+                                        let lx = if x0 < 0.0 { 0.0 } else { x0 }
+                                        let rx = if x1 > pv_w { pv_w } else { x1 }
+                                        if rx > lx {
+                                            let a = ui.canvas.Pt.new(lx, pv_h)
+                                            let b = ui.canvas.Pt.new(rx, pv_h)
+                                            let c = ui.canvas.Pt.new(rx, y1)
+                                            let d = ui.canvas.Pt.new(lx, y1)
+                                            ctx.tri_solid(a, b, c, dim, 0)
+                                            ctx.tri_solid(a, c, d, dim, 0)
+                                        }
+                                    }
+                                }
                                 let is_cropped = it.crop.left > 0.005 || it.crop.top > 0.005 || it.crop.right > 0.005 || it.crop.bottom > 0.005
                                 let border_col = if is_cropped {
                                     ui.Color { r: 1.0, g: 0.40, b: 0.45, a: 0.90 }

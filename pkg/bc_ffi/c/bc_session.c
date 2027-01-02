@@ -315,8 +315,8 @@ static DWORD WINAPI session_worker(LPVOID param) {
     (void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     (void)CoInitializeEx(NULL, COINIT_MULTITHREADED);
 
-    uint32_t prev_w = 768u;
-    uint32_t prev_h = 432u;
+    uint32_t prev_w = 1280u;
+    uint32_t prev_h = 720u;
     double frame_ms = 1000.0 / (double)s->fps;
 
     if (s->cfg.preview_only) {
