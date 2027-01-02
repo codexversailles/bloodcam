@@ -1004,11 +1004,6 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             state.audio_dirty = false
         }
 
-        if state.scene_dirty && state.active_handle != 0 {
-            sync_scene_layers(state)
-            state.scene_dirty = false
-        }
-
         if state.transition_dirty && state.active_handle != 0 {
             let tk: u32 = match state.transition {
                 bc_core.TransitionKind.Cut => 0,
@@ -1017,6 +1012,11 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             }
             let _ = bc_ffi.BcNative.session_set_transition(state.active_handle, tk, 300)
             state.transition_dirty = false
+        }
+
+        if state.scene_dirty && state.active_handle != 0 {
+            sync_scene_layers(state)
+            state.scene_dirty = false
         }
 
         if state.pending_sources_refresh {

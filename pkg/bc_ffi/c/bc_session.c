@@ -50,6 +50,7 @@ typedef struct BcSession {
     bool scene_explicit;
     uint32_t transition_kind;
     uint32_t transition_ms;
+    uint32_t transition_ver;
     uint64_t transition_start_ms;
     volatile LONG force_keyframe_req;
 
@@ -407,6 +408,7 @@ static DWORD WINAPI session_worker(LPVOID param) {
         bool has_prev_slot = false;
         uint32_t fails = 0;
         uint32_t last_scene_ver = 0;
+        uint32_t last_tr_ver = 0;
 
         LARGE_INTEGER pqpf = {0}, pqpc_start = {0}, pqpc_now = {0};
         QueryPerformanceFrequency(&pqpf);
@@ -443,7 +445,7 @@ static DWORD WINAPI session_worker(LPVOID param) {
             bool cur_explicit = false;
             BcSceneLayer local_l[16];
             uint32_t local_c = 0;
-            uint32_t tr_kind = 0, tr_ms = 0;
+            uint32_t tr_kind = 0, tr_ms = 0, cur_tr_ver = 0;
             uint64_t tr_start = 0;
             AcquireSRWLockShared(&s->scene_lock);
             local_c = s->scene_count > 16 ? 16 : s->scene_count;
@@ -451,21 +453,24 @@ static DWORD WINAPI session_worker(LPVOID param) {
             cur_explicit = s->scene_explicit;
             tr_kind = s->transition_kind;
             tr_ms = s->transition_ms;
+            cur_tr_ver = s->transition_ver;
             tr_start = s->transition_start_ms;
             if (local_c > 0) memcpy(local_l, s->scene_layers, (size_t)local_c * sizeof(BcSceneLayer));
             ReleaseSRWLockShared(&s->scene_lock);
             bool scene_changed = (cur_ver != last_scene_ver);
+            bool tr_changed = (cur_tr_ver != last_tr_ver);
+            if (tr_changed && tr_ms > 0) {
+                prev_slot = cur_slot;
+                cur_slot = (cur_slot + 1u) % 2u;
+                has_prev_slot = true;
+                last_tr_ver = cur_tr_ver;
+            }
             uint64_t now_ms = GetTickCount64();
             bool in_trans = (tr_ms > 0 && has_prev_slot && now_ms >= tr_start && (now_ms - tr_start) < tr_ms);
             ensure_scene_camera(local_l, local_c, &cam, &cam_idx);
             if ((updated || scene_changed || in_trans || cam != NULL) && pbuf) {
                 last_scene_ver = cur_ver;
                 if (comp && !scene_is_default_display(local_l, local_c, cur_explicit)) {
-                    if (scene_changed && tr_ms > 0) {
-                        prev_slot = cur_slot;
-                        cur_slot = (cur_slot + 1u) % 2u;
-                        has_prev_slot = true;
-                    }
                     bc_comp_begin(comp, cur_slot);
                     for (uint32_t li = 0; li < local_c; li++) {
                         const BcSceneLayer *l = &local_l[li];
@@ -978,7 +983,7 @@ int32_t bc_session_set_transition(uint64_t handle, uint32_t kind, uint32_t durat
     s->transition_kind = kind;
     s->transition_ms = duration_ms > 3000u ? 3000u : duration_ms;
     s->transition_start_ms = GetTickCount64();
-    s->scene_ver++;
+    s->transition_ver++;
     ReleaseSRWLockExclusive(&s->scene_lock);
     ReleaseSRWLockShared(&g_sess_lock);
     return 0;
