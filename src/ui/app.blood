@@ -271,7 +271,7 @@ fn start_encode_session(mut s: StudioState) -> bool needs { bc_ffi.BcNative } {
         codec: codec_to_u32(s.config.output.codec),
         bitrate_bps: br,
         audio_tracks: s.config.output.audio_tracks.to_u32(),
-        preview_fps: 30,
+        preview_fps: 20,
         webcam_overlay: false,
         preview_only: false,
     }
@@ -291,22 +291,11 @@ fn start_encode_session(mut s: StudioState) -> bool needs { bc_ffi.BcNative } {
 
 fn start_preview_session(mut s: StudioState) needs { bc_ffi.BcNative } {
     stop_native_session(mut s)
-    let nw: u32 = 0
-    let nh: u32 = 0
-    let (pw, ph) = if bc_ffi.BcNative.source_display_size(0, mut nw, mut nh) && nw >= 2 && nh >= 2 {
-        if nw > 1920 || nh > 1080 {
-            (1920u32, 1080u32)
-        } else {
-            (bc_core.even_floor(nw), bc_core.even_floor(nh))
-        }
-    } else {
-        (1920u32, 1080u32)
-    }
     let cfg = bc_ffi.BcSessionConfig {
         display_index: 0,
-        fps: 60,
-        out_width: pw,
-        out_height: ph,
+        fps: 30,
+        out_width: 1280,
+        out_height: 720,
         crop_x: 0,
         crop_y: 0,
         crop_w: 0,
@@ -314,7 +303,7 @@ fn start_preview_session(mut s: StudioState) needs { bc_ffi.BcNative } {
         codec: 0,
         bitrate_bps: 4_000_000,
         audio_tracks: 1,
-        preview_fps: 60,
+        preview_fps: 30,
         webcam_overlay: false,
         preview_only: true,
     }
@@ -589,8 +578,8 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
         stop_native_session(mut state)
     }
 
-    let preview_buf = Vec.with_capacity<u8>(8_350_000)
-    for _ in 0..8_350_000 {
+    let preview_buf = Vec.with_capacity<u8>(3_750_000)
+    for _ in 0..3_750_000 {
         preview_buf.push(0)
     }
     let pkt_buf = Vec.with_capacity<u8>(1_048_576)
@@ -992,6 +981,14 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
         if state.scene_dirty && state.active_handle != 0 {
             sync_scene_layers(state)
             state.scene_dirty = false
+        }
+
+        if state.pending_sources_refresh {
+            state.pending_sources_refresh = false
+            state.cameras = query_cameras()
+            let wc = bc_ffi.BcNative.source_window_count()
+            state.windows_count = wc
+            state.window_titles = query_window_titles(wc)
         }
 
         state.drag_crop_mode = bc_ffi.BcNative.os_alt_down()

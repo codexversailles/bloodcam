@@ -47,6 +47,7 @@ typedef struct BcSession {
     BcSceneLayer scene_layers[16];
     uint32_t scene_count;
     uint32_t scene_ver;
+    bool scene_explicit;
 
     SRWLOCK enc_lock;
     CONDITION_VARIABLE enc_cv;
@@ -170,8 +171,8 @@ static DWORD WINAPI encode_worker(LPVOID param) {
     return 0;
 }
 
-static bool scene_is_default_display(const BcSceneLayer *layers, uint32_t count) {
-    if (count == 0) return true;
+static bool scene_is_default_display(const BcSceneLayer *layers, uint32_t count, bool explicit_scene) {
+    if (!explicit_scene && count == 0) return true;
     if (count != 1) return false;
     const BcSceneLayer *l = &layers[0];
     if (l->kind != 0 || !l->visible || l->source_index != 0) return false;
@@ -210,32 +211,47 @@ static void blit_layer_bgra(
     if (src_w < 1) src_w = 1;
     if (src_h < 1) src_h = 1;
     float op = l->opacity < 0.0f ? 0.0f : (l->opacity > 1.0f ? 1.0f : l->opacity);
+    uint32_t op_u8 = (uint32_t)(op * 255.0f + 0.5f);
+    if (op_u8 == 0) return;
     int32_t iy0 = dy0 < 0 ? 0 : dy0;
     int32_t iy1 = (dy0 + dlh) > (int32_t)dh ? (int32_t)dh : (dy0 + dlh);
     int32_t ix0 = dx0 < 0 ? 0 : dx0;
     int32_t ix1 = (dx0 + dlw) > (int32_t)dw ? (int32_t)dw : (dx0 + dlw);
+    if (ix0 >= ix1 || iy0 >= iy1) return;
+    uint32_t x_step = (uint32_t)(((uint64_t)src_w << 16) / (uint64_t)dlw);
+    uint32_t y_step = (uint32_t)(((uint64_t)src_h << 16) / (uint64_t)dlh);
+    uint32_t x_start_fp = ((uint32_t)(ix0 - dx0) * x_step) + (src_x0 << 16);
+    bool opaque_layer = (op_u8 >= 254u) && (l->kind != 4);
     for (int32_t dy = iy0; dy < iy1; dy++) {
-        uint32_t sy = src_y0 + (uint32_t)(((int64_t)(dy - dy0) * (int64_t)src_h) / dlh);
+        uint32_t sy = src_y0 + (((uint32_t)(dy - dy0) * y_step) >> 16);
         if (sy >= sh) sy = sh - 1;
-        const uint8_t *srow = src + (size_t)sy * (size_t)sw * 4;
-        uint8_t *drow = dst + (size_t)dy * (size_t)dw * 4;
-        for (int32_t dx = ix0; dx < ix1; dx++) {
-            uint32_t sx = src_x0 + (uint32_t)(((int64_t)(dx - dx0) * (int64_t)src_w) / dlw);
-            if (sx >= sw) sx = sw - 1;
-            const uint8_t *sp = srow + (size_t)sx * 4;
-            uint8_t *dp = drow + (size_t)dx * 4;
-            float sa = ((float)sp[3] / 255.0f) * op;
-            if (sa >= 0.995f) {
-                dp[0] = sp[0];
-                dp[1] = sp[1];
-                dp[2] = sp[2];
-                dp[3] = 255u;
-            } else if (sa > 0.004f) {
-                float inv = 1.0f - sa;
-                dp[0] = (uint8_t)(sp[0] * sa + dp[0] * inv);
-                dp[1] = (uint8_t)(sp[1] * sa + dp[1] * inv);
-                dp[2] = (uint8_t)(sp[2] * sa + dp[2] * inv);
-                dp[3] = 255u;
+        const uint32_t *srow32 = (const uint32_t *)(src + (size_t)sy * (size_t)sw * 4);
+        uint32_t *drow32 = (uint32_t *)(dst + (size_t)dy * (size_t)dw * 4);
+        uint32_t sx_fp = x_start_fp;
+        if (opaque_layer) {
+            for (int32_t dx = ix0; dx < ix1; dx++) {
+                uint32_t sx = sx_fp >> 16;
+                sx_fp += x_step;
+                if (sx >= sw) sx = sw - 1;
+                drow32[dx] = srow32[sx] | 0xFF000000u;
+            }
+        } else {
+            for (int32_t dx = ix0; dx < ix1; dx++) {
+                uint32_t sx = sx_fp >> 16;
+                sx_fp += x_step;
+                if (sx >= sw) sx = sw - 1;
+                const uint8_t *sp = (const uint8_t *)&srow32[sx];
+                uint8_t *dp = (uint8_t *)&drow32[dx];
+                uint32_t sa = (sp[3] * op_u8 + 127u) / 255u;
+                if (sa >= 254u) {
+                    drow32[dx] = srow32[sx] | 0xFF000000u;
+                } else if (sa > 0u) {
+                    uint32_t inv = 255u - sa;
+                    dp[0] = (uint8_t)((sp[0] * sa + dp[0] * inv) >> 8);
+                    dp[1] = (uint8_t)((sp[1] * sa + dp[1] * inv) >> 8);
+                    dp[2] = (uint8_t)((sp[2] * sa + dp[2] * inv) >> 8);
+                    dp[3] = 255u;
+                }
             }
         }
     }
@@ -256,12 +272,14 @@ static bool composite_scene_to_bgra(
 ) {
     BcSceneLayer local[16];
     uint32_t cnt = 0;
+    bool explicit_sc = false;
     AcquireSRWLockShared(&s->scene_lock);
     cnt = s->scene_count;
+    explicit_sc = s->scene_explicit;
     if (cnt > 16) cnt = 16;
     if (cnt > 0) memcpy(local, s->scene_layers, (size_t)cnt * sizeof(BcSceneLayer));
     ReleaseSRWLockShared(&s->scene_lock);
-    if (cnt == 0) return false;
+    if (!explicit_sc && cnt == 0) return false;
 
     bool need_cam = false;
     uint32_t want_cam_idx = 0;
@@ -332,6 +350,7 @@ static DWORD WINAPI session_worker(LPVOID param) {
         BcCamera *cam = NULL;
         uint32_t cam_idx = 0;
         uint32_t fails = 0;
+        uint32_t last_scene_ver = 0;
 
         LARGE_INTEGER pqpf = {0}, pqpc_start = {0}, pqpc_now = {0};
         QueryPerformanceFrequency(&pqpf);
@@ -364,14 +383,20 @@ static DWORD WINAPI session_worker(LPVOID param) {
                     }
                 }
             }
-            if (updated && pbuf) {
-                BcSceneLayer local_l[16];
-                uint32_t local_c = 0;
-                AcquireSRWLockShared(&s->scene_lock);
-                local_c = s->scene_count > 16 ? 16 : s->scene_count;
-                if (local_c > 0) memcpy(local_l, s->scene_layers, (size_t)local_c * sizeof(BcSceneLayer));
-                ReleaseSRWLockShared(&s->scene_lock);
-                if (!scene_is_default_display(local_l, local_c)) {
+            uint32_t cur_ver = 0;
+            bool cur_explicit = false;
+            BcSceneLayer local_l[16];
+            uint32_t local_c = 0;
+            AcquireSRWLockShared(&s->scene_lock);
+            local_c = s->scene_count > 16 ? 16 : s->scene_count;
+            cur_ver = s->scene_ver;
+            cur_explicit = s->scene_explicit;
+            if (local_c > 0) memcpy(local_l, s->scene_layers, (size_t)local_c * sizeof(BcSceneLayer));
+            ReleaseSRWLockShared(&s->scene_lock);
+            bool scene_changed = (cur_ver != last_scene_ver);
+            if ((updated || scene_changed) && pbuf) {
+                last_scene_ver = cur_ver;
+                if (!scene_is_default_display(local_l, local_c, cur_explicit)) {
                     size_t need = (size_t)pw * (size_t)ph * 4;
                     if (ccap < need) {
                         uint8_t *nb = (uint8_t *)realloc(cbuf, need);
@@ -834,6 +859,7 @@ int32_t bc_session_set_scene(uint64_t handle, const BcSceneLayer *layers, size_t
         memcpy(s->scene_layers, layers, (size_t)n * sizeof(BcSceneLayer));
     }
     s->scene_count = n;
+    s->scene_explicit = true;
     s->scene_ver++;
     ReleaseSRWLockExclusive(&s->scene_lock);
     ReleaseSRWLockShared(&g_sess_lock);

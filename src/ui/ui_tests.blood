@@ -32,12 +32,21 @@ test "studio state reducer handles recording streaming scenes sources mixer and 
     studio_reduce(mut s, StudioMsg.AddSource(SourceAddKind.Window))
     assert s.scenes[s.active_scene].items.len() == 1
     assert s.scene_dirty
+    assert s.modal == StudioModal.SourceProperties(0)
+    studio_reduce(mut s, StudioMsg.CloseModal)
     studio_reduce(mut s, StudioMsg.AddSource(SourceAddKind.Webcam))
     studio_reduce(mut s, StudioMsg.AddSource(SourceAddKind.Image))
     studio_reduce(mut s, StudioMsg.AddSource(SourceAddKind.Text))
     assert s.scenes[s.active_scene].items.len() == 4
-    studio_reduce(mut s, StudioMsg.SetSourceOpacityTenths(3, 50))
-    assert s.scenes[s.active_scene].items[3].transform.opacity > 0.49
+    studio_reduce(mut s, StudioMsg.RemoveSource)
+    studio_reduce(mut s, StudioMsg.RemoveSource)
+    studio_reduce(mut s, StudioMsg.RemoveSource)
+    studio_reduce(mut s, StudioMsg.RemoveSource)
+    assert s.scenes[s.active_scene].items.len() == 0
+    studio_reduce(mut s, StudioMsg.AddSource(SourceAddKind.Text))
+    studio_reduce(mut s, StudioMsg.CloseModal)
+    studio_reduce(mut s, StudioMsg.SetSourceOpacityTenths(0, 50))
+    assert s.scenes[s.active_scene].items[0].transform.opacity > 0.49
     studio_reduce(mut s, StudioMsg.AdjustSourceCrop(0, 0, 10))
     assert s.scenes[s.active_scene].items[0].crop.left > 0.09
     studio_reduce(mut s, StudioMsg.ResetSourceCrop(0))

@@ -165,11 +165,17 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
         _ => resolution_label(s.config.output.resolution),
     }
 
+    let has_sources = s.active_scene < s.scenes.len() && s.scenes[s.active_scene].items.len() > 0
+
     v.col("preview_area", ui.Box { h: .Fill, gap: 4.0, style: st_stage }) { mut v =>
         v.col("preview_center", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
             if !s.preview_enabled {
                 v.col("preview_off", ui.Box { w: .Fixed(pv_w), h: .Fixed(pv_h), align: .Center, justify: .Center, style: st_frame }) { mut v =>
                     v.text("pv_off_t", "Preview disabled — Enable in View menu", st_sec)
+                }
+            } else if !has_sources {
+                v.col("preview_empty", ui.Box { w: .Fixed(pv_w), h: .Fixed(pv_h), align: .Center, justify: .Center, style: st_frame }) { mut v =>
+                    v.text("pv_no_src", "No source", st_sec)
                 }
             } else if s.preview_ready {
                 let img = ui.ImageId.external(ui.ExternalSlot { raw: PREVIEW_SLOT })
@@ -246,7 +252,7 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
                                 ctx.line(ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x0, y1), bst)
                                 ctx.line(ui.canvas.Pt.new(x0, y1), ui.canvas.Pt.new(x0, y0), bst)
                                 if !it.locked {
-                                    let hr: f32 = 4.5
+                                    let hr: f32 = 5.5
                                     let hcol = ui.Color { r: 1.0, g: 0.20, b: 0.27, a: 1.0 }
                                     let cxm = (x0 + x1) * 0.5
                                     let cym = (y0 + y1) * 0.5
@@ -399,6 +405,11 @@ fn draw_sources_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
             v.col("sources_list", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
                 if s.active_scene < s.scenes.len() {
                     let items = s.scenes[s.active_scene].items
+                    if items.len() == 0 {
+                        v.row("src_empty_row", ui.Box { w: .Fill, h: .Fixed(26.0), align: .Center, justify: .Center }) { mut v =>
+                            v.text("src_empty_t", "No source", st_sec)
+                        }
+                    }
                     for i in 0..items.len() {
                         let it = items[i]
                         let sel = i == s.selected_source

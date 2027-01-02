@@ -17,7 +17,7 @@ Pure red-and-black studio layout (`theme.blood`) with zero white/green/amber tok
 
 ## Shape
 
-- `draw_menu_bar`, `draw_preview_stage` (with `ui.View.on_drag` + `ui.canvas` 8-handle gizmo, crop border highlight, black-transparent out-of-frame dim mask via `set_overlay(true)`, and snap guides), `draw_meter_channel`, `draw_mixer_strip`, `draw_scenes_dock`, `draw_sources_dock` (`＋` → `AddSource`, `⚙` → `SourceProperties`), `draw_mixer_dock`, `draw_controls_dock`, `draw_status_bar`.
+- `draw_menu_bar`, `draw_preview_stage` (shows `"No source"` when active scene has 0 items; `ui.View.on_drag` + `ui.canvas` 8-handle gizmo, crop border highlight, black-transparent out-of-frame dim mask via `set_overlay(true)`, and snap guides), `draw_meter_channel`, `draw_mixer_strip`, `draw_scenes_dock`, `draw_sources_dock` (`"No source"` when empty, `＋` → `AddSource`, `⚙` → `SourceProperties`), `draw_mixer_dock`, `draw_controls_dock`, `draw_status_bar`.
 - Requires `ui.tokens` dep in `package.blood` for `ui.tokens.Theme.Dark` passed to `ui.kit.slider`.
 
 Citations: `src/ui/docks.blood:44`, `src/ui/docks.blood:193`, `src/ui/docks.blood:315`, `src/ui/docks.blood:500`

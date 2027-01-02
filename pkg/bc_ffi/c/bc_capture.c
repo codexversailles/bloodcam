@@ -479,8 +479,12 @@ static bool vp_blt_to_bgra(BcDxgiCap *c, RECT crop, uint8_t **buf, size_t *cap_b
         *cap_bytes = need;
     }
     const uint8_t *src = (const uint8_t *)map.pData;
-    for (uint32_t r = 0; r < c->prev_h; r++) {
-        memcpy(*buf + (size_t)r * row_bytes, src + (size_t)r * map.RowPitch, row_bytes);
+    if (map.RowPitch == row_bytes) {
+        memcpy(*buf, src, need);
+    } else {
+        for (uint32_t r = 0; r < c->prev_h; r++) {
+            memcpy(*buf + (size_t)r * row_bytes, src + (size_t)r * map.RowPitch, row_bytes);
+        }
     }
     ID3D11DeviceContext_Unmap(c->ctx, (ID3D11Resource *)c->prev_staging[read_idx], 0);
     return true;

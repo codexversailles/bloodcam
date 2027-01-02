@@ -18,8 +18,8 @@ Separating pure state reduction from side effects (`app.blood`) lets headless `u
 ## Shape
 
 - `StudioModal`: `None`, `Settings(SettingsTab)`, `AudioFilters(u32)`, `Stats`, `Profiles`, `TikTok`, `ConfirmStream`, `AddSource`, `SourceProperties(u64)`.
-- Dirty flags & pending commands: `settings_dirty`, `audio_dirty`, `scene_dirty`, `pending_pick_image`, `pending_rec_toggle`, `pending_pause_toggle`, `pending_stream_toggle`, `pending_replay_toggle`, `pending_replay_save`, `pending_screenshot`, `pending_loopback_refresh`.
-- Interactive preview drag state: `drag_active`, `drag_crop_mode`, `drag_handle`, `drag_start_rect`, `drag_start_crop`, `snap_guide_x`, `snap_guide_y`.
+- Dirty flags & pending commands: `settings_dirty`, `audio_dirty`, `scene_dirty`, `pending_sources_refresh`, `pending_pick_image`, `pending_rec_toggle`, `pending_pause_toggle`, `pending_stream_toggle`, `pending_replay_toggle`, `pending_replay_save`, `pending_screenshot`, `pending_loopback_refresh`.
+- Interactive preview drag state: `drag_active`, `drag_crop_mode`, `drag_handle` (`56.0` canvas-px handle hit radius), `drag_start_rect`, `drag_start_crop`, `snap_guide_x`, `snap_guide_y`. `AddSource` auto-opens `StudioModal.SourceProperties(selected_source)`.
 - Stereo L/R peak-hold fields: `sys_peak_hold_{l,r}_db`, `mic_peak_hold_{l,r}_db`.
 
 Citations: `src/ui/state.blood:21`, `src/ui/state.blood:40`, `src/ui/state.blood:97`, `src/ui/state.blood:353`

@@ -178,6 +178,7 @@ pub struct StudioState {
     pub win_h: f32,
     pub tick_count: u64,
     pub scene_dirty: bool,
+    pub pending_sources_refresh: bool,
     pub pending_pick_image: bool,
     pub pick_image_idx: u64,
     pub cameras: Vec<str>,
@@ -304,6 +305,7 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         win_h: 760.0,
         tick_count: 0,
         scene_dirty: true,
+        pending_sources_refresh: false,
         pending_pick_image: false,
         pick_image_idx: 0,
         cameras: [],
@@ -547,6 +549,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             s.scenes.push(bc_core.Scene { name: "Scene ${n}", items: [] })
             s.active_scene = s.scenes.len() - 1
             s.selected_source = 0
+            s.scene_dirty = true
         }
         StudioMsg.RemoveScene => {
             if s.scenes.len() > 1 && s.active_scene < s.scenes.len() {
@@ -561,6 +564,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                     s.active_scene = s.scenes.len() - 1
                 }
                 s.selected_source = 0
+                s.scene_dirty = true
             }
         }
         StudioMsg.SelectSource(idx) => {
@@ -613,7 +617,8 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 s.scenes[s.active_scene].items.push(move item)
                 s.selected_source = s.scenes[s.active_scene].items.len() - 1
                 s.scene_dirty = true
-                s.modal = StudioModal.None
+                s.pending_sources_refresh = true
+                s.modal = StudioModal.SourceProperties(s.selected_source)
             }
         }
         StudioMsg.RemoveSource => {
@@ -840,7 +845,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                         let sel = s.scenes[s.active_scene].items[s.selected_source]
                         if sel.visible && !sel.locked {
                             let sr = bc_core.RectF { x: sel.transform.x, y: sel.transform.y, w: sel.transform.width, h: sel.transform.height }
-                            match bc_core.hit_test_handle(sr, cx, cy, 26.0) {
+                            match bc_core.hit_test_handle(sr, cx, cy, 56.0) {
                                 .Some(h) => {
                                     s.drag_active = true
                                     s.drag_handle = handle_to_i32(h)
@@ -1038,6 +1043,9 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         }
         StudioMsg.OpenModal(m) => {
             s.open_menu = TopMenu.None
+            if m == StudioModal.AddSource {
+                s.pending_sources_refresh = true
+            }
             s.modal = m
         }
         StudioMsg.CloseModal => {
