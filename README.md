@@ -129,6 +129,7 @@ Active development — **38/38** automated tests passing.
 
 **vein** builds on the design and engineering foundation of these open-source MIT-licensed projects:
 
+- **[Blood](https://github.com/anomalyco/blood)** — the systems programming language, native UI toolkit (`pkg/ui`), and compiler toolchain powering **vein**.
 - **[Tinycorder](https://github.com/25Dark25/Tinycorder)** by **Darkk** ([@25Dark25](https://github.com/25Dark25)) — lightweight screen recorder foundation (hardware H.264 to MP4, desktop audio and mic, replay buffer, and global hotkeys).
 - **[RustKam](https://github.com/IbnkbarProject/RustKam)** by **ibnkbar_** ([@IbnkbarProject](https://github.com/IbnkbarProject)) — lightweight native screen recorder and livestream studio foundation (multi-scene studio workflow, GPU capture pipeline, 3-pass tent blur fill, hardware encoding, audio mixer, and live streaming).
 
