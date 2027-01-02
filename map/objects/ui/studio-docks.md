@@ -17,7 +17,7 @@ Pure red-and-black studio layout (`theme.blood`) with zero white/green/amber tok
 
 ## Shape
 
-- `draw_menu_bar`, `draw_preview_stage` (shows `"No source"` when active scene has 0 items; `ui.View.on_drag` + `ui.canvas` with `ctx.clear_clip()` for unclipped outline + 8-handle gizmo extending past the black frame border, crop border highlight, and snap guides), `draw_meter_channel` (32 zero-gap rects per channel), `draw_mixer_strip`, `draw_scenes_dock`, `draw_sources_dock` (`"No source"` when empty, `＋` → `AddSource`, `⚙` → `SourceProperties`), `draw_mixer_dock`, `draw_controls_dock`, `draw_status_bar`.
+- `draw_menu_bar` + floating `draw_menu_popup` (rendered in `studio_stack` overlay so opening File/View/Profile never shifts the preview), `draw_preview_stage` (shows `"No source"` when active scene has 0 items; `ui.View.on_drag` + `ui.canvas` with `ctx.clear_clip()` for unclipped outline + 8-handle gizmo extending past the black frame border, crop border highlight, and snap guides), `draw_meter_channel` (32 zero-gap rects per channel), `draw_mixer_strip`, `draw_scenes_dock`, `draw_sources_dock` (`"No source"` when empty, `＋` → `AddSource`, `⚙` → `SourceProperties`), `draw_mixer_dock`, `draw_controls_dock`, `draw_status_bar`.
 - Requires `ui.tokens` dep in `package.blood` for `ui.tokens.Theme.Dark` passed to `ui.kit.slider`.
 
 Citations: `src/ui/docks.blood:44`, `src/ui/docks.blood:193`, `src/ui/docks.blood:315`, `src/ui/docks.blood:500`

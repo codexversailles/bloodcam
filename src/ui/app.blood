@@ -11,6 +11,9 @@ pub fn draw_studio(s: StudioState, mut v: ui.View<StudioMsg>) {
             draw_bottom_docks(s, mut v)
             draw_status_bar(s, mut v)
         }
+        if s.open_menu != TopMenu.None {
+            draw_menu_popup(s, mut v)
+        }
         if s.modal != StudioModal.None {
             v.col("modal_backdrop", ui.Box { h: .Fill, align: .Center, justify: .Center, style: st_scrim }) { mut v =>
                 draw_active_modal(s, mut v)
@@ -293,7 +296,7 @@ fn start_preview_session(mut s: StudioState) needs { bc_ffi.BcNative } {
     stop_native_session(mut s)
     let cfg = bc_ffi.BcSessionConfig {
         display_index: 0,
-        fps: 30,
+        fps: 60,
         out_width: 1280,
         out_height: 720,
         crop_x: 0,
@@ -303,7 +306,7 @@ fn start_preview_session(mut s: StudioState) needs { bc_ffi.BcNative } {
         codec: 0,
         bitrate_bps: 4_000_000,
         audio_tracks: 1,
-        preview_fps: 30,
+        preview_fps: 60,
         webcam_overlay: false,
         preview_only: true,
     }

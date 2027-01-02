@@ -44,71 +44,78 @@ fn transition_label(t: bc_core.TransitionKind) -> str {
 pub fn draw_menu_bar(s: StudioState, mut v: ui.View<StudioMsg>) {
     let st_bar = v.style(style_bar())
     let st_menu = v.style(style_menu_btn())
+
+    v.row("menubar", ui.Box { gap: 4.0, align: .Center, style: st_bar }) { mut v =>
+        v.button_styled("m_file", bc_core.tr(s.lang, bc_core.UiKey.MenuFile), st_menu, StudioMsg.ToggleTopMenu(TopMenu.File))
+        v.button_styled("m_view", "View", st_menu, StudioMsg.ToggleTopMenu(TopMenu.View))
+        v.button_styled("m_prof", "Profile", st_menu, StudioMsg.ToggleTopMenu(TopMenu.Profile))
+    }
+}
+
+pub fn draw_menu_popup(s: StudioState, mut v: ui.View<StudioMsg>) {
     let st_pop = v.style(style_menu_popup())
     let st_row = v.style(style_row())
     let st_txt = v.style(style_text_primary())
     let st_line = v.style(style_hairline())
+    let left_pad: f32 = match s.open_menu {
+        TopMenu.File => 6.0,
+        TopMenu.View => 46.0,
+        TopMenu.Profile => 94.0,
+        TopMenu.None => 6.0,
+    }
 
-    v.col("menu_wrap", ui.Box { gap: 0.0 }) { mut v =>
-        v.row("menubar", ui.Box { gap: 4.0, align: .Center, style: st_bar }) { mut v =>
-            v.button_styled("m_file", bc_core.tr(s.lang, bc_core.UiKey.MenuFile), st_menu, StudioMsg.ToggleTopMenu(TopMenu.File))
-            v.button_styled("m_view", "View", st_menu, StudioMsg.ToggleTopMenu(TopMenu.View))
-            v.button_styled("m_prof", "Profile", st_menu, StudioMsg.ToggleTopMenu(TopMenu.Profile))
-        }
-
-        if s.open_menu != TopMenu.None {
-            v.col("menu_popup", ui.Box { w: .Fixed(200.0), gap: 2.0, style: st_pop }) { mut v =>
-                match s.open_menu {
-                    TopMenu.File => {
-                        v.row("mf_shot", ui.Box { w: .Fill, style: st_row }) { mut v =>
-                            v.on_click(StudioMsg.TakeScreenshot)
-                            v.text("mf_shot_t", "Take Screenshot", st_txt)
-                        }
-                        v.row("mf_dir", ui.Box { w: .Fill, style: st_row }) { mut v =>
-                            v.on_click(StudioMsg.OpenRecordingsFolder)
-                            v.text("mf_dir_t", "Show Recordings", st_txt)
-                        }
-                        v.row("mf_set", ui.Box { w: .Fill, style: st_row }) { mut v =>
-                            v.on_click(StudioMsg.OpenModal(StudioModal.Settings(SettingsTab.General)))
-                            v.text("mf_set_t", bc_core.tr(s.lang, bc_core.UiKey.BtnSettings), st_txt)
-                        }
-                        v.rect("mf_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-                        v.row("mf_exit", ui.Box { w: .Fill, style: st_row }) { mut v =>
-                            v.on_click(StudioMsg.QuitApp)
-                            v.text("mf_exit_t", bc_core.tr(s.lang, bc_core.UiKey.BtnExit), st_txt)
-                        }
+    v.col("menu_overlay_wrap", ui.Box { w: .Fill, h: .Fill }.with_pad_xy(left_pad, 30.0)) { mut v =>
+        v.col("menu_popup", ui.Box { w: .Fixed(200.0), gap: 2.0, style: st_pop }) { mut v =>
+            match s.open_menu {
+                TopMenu.File => {
+                    v.row("mf_shot", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                        v.on_click(StudioMsg.TakeScreenshot)
+                        v.text("mf_shot_t", "Take Screenshot", st_txt)
                     }
-                    TopMenu.View => {
-                        v.row("mv_prev", ui.Box { w: .Fill, style: st_row }) { mut v =>
-                            v.on_click(StudioMsg.TogglePreviewEnabled)
-                            v.text("mv_prev_t", if s.preview_enabled { "✓ Enable Preview" } else { "Enable Preview" }, st_txt)
-                        }
-                        v.row("mv_stats", ui.Box { w: .Fill, style: st_row }) { mut v =>
-                            v.on_click(StudioMsg.OpenModal(StudioModal.Stats))
-                            v.text("mv_stats_t", bc_core.tr(s.lang, bc_core.UiKey.BtnStats), st_txt)
-                        }
-                        v.row("mv_tt", ui.Box { w: .Fill, style: st_row }) { mut v =>
-                            v.on_click(StudioMsg.OpenModal(StudioModal.TikTok))
-                            v.text("mv_tt_t", "TikTok LIVE...", st_txt)
-                        }
+                    v.row("mf_dir", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                        v.on_click(StudioMsg.OpenRecordingsFolder)
+                        v.text("mf_dir_t", "Show Recordings", st_txt)
                     }
-                    TopMenu.Profile => {
-                        for i in 0..s.profiles.profiles.len() {
-                            let p = s.profiles.profiles[i]
-                            let mark = if p.name == s.config.active_profile { "✓ " } else { "  " }
-                            v.row("mp_${i}", ui.Box { w: .Fill, style: st_row }) { mut v =>
-                                v.on_click(StudioMsg.SelectProfile(i))
-                                v.text("mp_t_${i}", "${mark}${p.name}", st_txt)
-                            }
-                        }
-                        v.rect("mp_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-                        v.row("mp_mgr", ui.Box { w: .Fill, style: st_row }) { mut v =>
-                            v.on_click(StudioMsg.OpenModal(StudioModal.Profiles))
-                            v.text("mp_mgr_t", "Manage Profiles...", st_txt)
-                        }
+                    v.row("mf_set", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                        v.on_click(StudioMsg.OpenModal(StudioModal.Settings(SettingsTab.General)))
+                        v.text("mf_set_t", bc_core.tr(s.lang, bc_core.UiKey.BtnSettings), st_txt)
                     }
-                    TopMenu.None => {}
+                    v.rect("mf_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+                    v.row("mf_exit", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                        v.on_click(StudioMsg.QuitApp)
+                        v.text("mf_exit_t", bc_core.tr(s.lang, bc_core.UiKey.BtnExit), st_txt)
+                    }
                 }
+                TopMenu.View => {
+                    v.row("mv_prev", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                        v.on_click(StudioMsg.TogglePreviewEnabled)
+                        v.text("mv_prev_t", if s.preview_enabled { "✓ Enable Preview" } else { "Enable Preview" }, st_txt)
+                    }
+                    v.row("mv_stats", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                        v.on_click(StudioMsg.OpenModal(StudioModal.Stats))
+                        v.text("mv_stats_t", bc_core.tr(s.lang, bc_core.UiKey.BtnStats), st_txt)
+                    }
+                    v.row("mv_tt", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                        v.on_click(StudioMsg.OpenModal(StudioModal.TikTok))
+                        v.text("mv_tt_t", "TikTok LIVE...", st_txt)
+                    }
+                }
+                TopMenu.Profile => {
+                    for i in 0..s.profiles.profiles.len() {
+                        let p = s.profiles.profiles[i]
+                        let mark = if p.name == s.config.active_profile { "✓ " } else { "  " }
+                        v.row("mp_${i}", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                            v.on_click(StudioMsg.SelectProfile(i))
+                            v.text("mp_t_${i}", "${mark}${p.name}", st_txt)
+                        }
+                    }
+                    v.rect("mp_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+                    v.row("mp_mgr", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                        v.on_click(StudioMsg.OpenModal(StudioModal.Profiles))
+                        v.text("mp_mgr_t", "Manage Profiles...", st_txt)
+                    }
+                }
+                TopMenu.None => {}
             }
         }
     }

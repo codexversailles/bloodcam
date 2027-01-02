@@ -364,7 +364,7 @@ static DWORD WINAPI session_worker(LPVOID param) {
             bool updated = false;
             uint32_t pw = s->out_w, ph = s->out_h;
             if (dx) {
-                int r = bc_dxgi_capture_preview_bgra(dx, 33, &pbuf, &pcap, &pw, &ph);
+                int r = bc_dxgi_capture_preview_bgra(dx, 0, &pbuf, &pcap, &pw, &ph);
                 if (r > 0) { updated = true; fails = 0; }
                 else if (r < 0) {
                     fails++;
