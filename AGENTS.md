@@ -26,3 +26,4 @@ Lightweight native Windows screen recorder and livestream studio built with **Bl
 - `dist/vein.exe` uses PE GUI subsystem `2` (patch bytes after `blood build` so no terminal opens).
 - Blood `extern service` slices (`[T]`) automatically pass `(ptr, size_t)` to C — never duplicate length args.
 - Do not write comments in `.blood`, `.c`, or `.h` files.
+- After every addition or change to the project, update `map/` (relevant object/process/effect cards and `_index.md`) alongside `HANDOFF.md`.

@@ -31,6 +31,18 @@ test "studio state reducer handles recording streaming scenes sources mixer and 
     assert s.scenes.len() == 2
     studio_reduce(mut s, StudioMsg.AddSource(SourceAddKind.Window))
     assert s.scenes[s.active_scene].items.len() == 1
+    assert s.scene_dirty
+    studio_reduce(mut s, StudioMsg.AddSource(SourceAddKind.Webcam))
+    studio_reduce(mut s, StudioMsg.AddSource(SourceAddKind.Image))
+    studio_reduce(mut s, StudioMsg.AddSource(SourceAddKind.Text))
+    assert s.scenes[s.active_scene].items.len() == 4
+    studio_reduce(mut s, StudioMsg.SetSourceOpacityTenths(3, 50))
+    assert s.scenes[s.active_scene].items[3].transform.opacity > 0.49
+    studio_reduce(mut s, StudioMsg.AdjustSourceCrop(0, 0, 10))
+    assert s.scenes[s.active_scene].items[0].crop.left > 0.09
+    studio_reduce(mut s, StudioMsg.ResetSourceCrop(0))
+    assert s.scenes[s.active_scene].items[0].crop.left == 0.0
+    studio_reduce(mut s, StudioMsg.CycleSourceFit(0))
     studio_reduce(mut s, StudioMsg.ToggleMute(1))
     assert s.config.mic_audio.muted
     studio_reduce(mut s, StudioMsg.ToggleRnnoise(1))
@@ -54,7 +66,8 @@ test "headless studio ui renders all 12 languages at 900x620 and all modals clea
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_studio)
     }
 
-    let modals: [StudioModal; 11] = [
+    s.preview_ready = true
+    let modals: [StudioModal; 13] = [
         StudioModal.Settings(SettingsTab.General),
         StudioModal.Settings(SettingsTab.Output),
         StudioModal.Settings(SettingsTab.Video),
@@ -66,6 +79,8 @@ test "headless studio ui renders all 12 languages at 900x620 and all modals clea
         StudioModal.Profiles,
         StudioModal.TikTok,
         StudioModal.ConfirmStream,
+        StudioModal.AddSource,
+        StudioModal.SourceProperties(0),
     ]
     for j in 0..modals.len() {
         s.modal = modals[j]

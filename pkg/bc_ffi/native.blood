@@ -115,6 +115,27 @@ pub struct BcRtmpStatus {
     pub bytes_sent: u64,
 }
 
+@repr(C)
+@derive(Copy)
+pub struct BcSceneLayer {
+    pub kind: u32,
+    pub source_index: u32,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub crop_l: f32,
+    pub crop_t: f32,
+    pub crop_r: f32,
+    pub crop_b: f32,
+    pub opacity: f32,
+    pub font_size: u32,
+    pub color_rgba: u32,
+    pub visible: bool,
+    pub cursor: bool,
+    pub text: [u8; 160],
+}
+
 pub shareable extern service BcNative {
     fn abi_version() -> u32 = "bc_abi_version";
     fn query_version(mut out: BcVersion) -> i32 = "bc_query_version";
@@ -138,6 +159,11 @@ pub shareable extern service BcNative {
     fn session_set_audio_channel(handle: u64, channel: u32, cfg: BcAudioChannelConfig) -> i32 = "bc_session_set_audio_channel";
     fn session_audio_meters(handle: u64, mut out: BcAudioMeters) -> i32 = "bc_session_audio_meters";
     fn session_attach_rtmp(handle: u64, rtmp_handle: u64) -> i32 = "bc_session_attach_rtmp";
+    fn session_set_scene(handle: u64, layers: [BcSceneLayer]) -> i32 = "bc_session_set_scene";
+    fn camera_count() -> u32 = "bc_camera_count";
+    fn camera_name(index: u32, mut out: [u8]) -> u32 = "bc_camera_name";
+    fn os_alt_down() -> bool = "bc_os_alt_down";
+    fn os_pick_image_file(mut out: [u8]) -> u32 = "bc_os_pick_image_file";
     fn dpapi_protect(input: [u8], mut out: [u8]) -> i32 = "bc_dpapi_protect";
     fn dpapi_unprotect(input: [u8], mut out: [u8]) -> i32 = "bc_dpapi_unprotect";
     fn shell_single_instance(name: [u8]) -> bool = "bc_shell_single_instance";

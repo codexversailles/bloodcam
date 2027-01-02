@@ -9,6 +9,7 @@ Package {
             c_sources: [
                 "c/bc_os.c",
                 "c/bc_capture.c",
+                "c/bc_camera.c",
                 "c/bc_audio.c",
                 "c/bc_mf.c",
                 "c/bc_rtmp.c",
@@ -31,6 +32,8 @@ Package {
                 "mfplat",
                 "mfuuid",
                 "mf",
+                "mfreadwrite",
+                "comdlg32",
                 "mmdevapi",
                 "user32",
                 "gdi32",

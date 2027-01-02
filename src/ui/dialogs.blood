@@ -448,6 +448,202 @@ fn draw_confirm_stream_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
     }
 }
 
+fn fit_label(f: bc_core.Fit) -> str {
+    match f {
+        bc_core.Fit.Contain => "Contain",
+        bc_core.Fit.Cover => "Cover",
+        bc_core.Fit.Stretch => "Stretch",
+        bc_core.Fit.Manual => "Manual",
+    }
+}
+
+fn color_label(rgba: u32) -> str {
+    match rgba {
+        0xF2C8CCFF => "Soft Rose",
+        0xFF3344FF => "Bright Crimson",
+        0xCC2130FF => "Blood Red",
+        0xE6B3B8FF => "Blush",
+        0x080607FF => "Obsidian",
+        _ => "Custom",
+    }
+}
+
+fn pct_of(v: f32) -> i32 {
+    (v * 100.0).to_i32()
+}
+
+fn draw_add_source_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
+    let st_card = v.style(style_modal_card())
+    let st_hdr = v.style(style_dock_header())
+    let st_line = v.style(style_hairline())
+    let st_txt = v.style(style_text_primary())
+    let st_sec = v.style(style_text_secondary())
+    let st_btn = v.style(style_button_secondary())
+
+    v.col("modal_add_source", ui.Box { w: .Fixed(380.0), gap: 0.0, style: st_card }) { mut v =>
+        v.row("as_hdr", ui.Box { w: .Fill, h: .Fixed(32.0), justify: .SpaceBetween, align: .Center, style: st_hdr }) { mut v =>
+            v.text("as_t", "Add Source", st_txt)
+            v.button_styled("as_close", "✕", st_btn, StudioMsg.CloseModal)
+        }
+        v.rect("as_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+        v.col("as_body", ui.Box { gap: 6.0 }.with_pad_all(12.0)) { mut v =>
+            v.text("as_hint", "Choose a capture source to add to this scene:", st_sec)
+            v.button_styled("as_disp", "Display Capture (${s.displays.len()} monitors)", st_btn, StudioMsg.AddSource(SourceAddKind.Display))
+            v.button_styled("as_win", "Window Capture (${s.window_titles.len()} windows)", st_btn, StudioMsg.AddSource(SourceAddKind.Window))
+            v.button_styled("as_cam", "Webcam (${s.cameras.len()} cameras)", st_btn, StudioMsg.AddSource(SourceAddKind.Webcam))
+            v.button_styled("as_img", "Image Overlay", st_btn, StudioMsg.AddSource(SourceAddKind.Image))
+            v.button_styled("as_txt", "Text Overlay", st_btn, StudioMsg.AddSource(SourceAddKind.Text))
+        }
+    }
+}
+
+fn draw_source_properties_modal(s: StudioState, idx: u64, mut v: ui.View<StudioMsg>) {
+    let st_card = v.style(style_modal_card())
+    let st_hdr = v.style(style_dock_header())
+    let st_line = v.style(style_hairline())
+    let st_txt = v.style(style_text_primary())
+    let st_sec = v.style(style_text_secondary())
+    let st_btn = v.style(style_button_secondary())
+    let st_pri = v.style(style_button_primary())
+
+    if s.active_scene >= s.scenes.len() || idx >= s.scenes[s.active_scene].items.len() {
+        v.col("modal_src_empty", ui.Box { w: .Fixed(360.0), gap: 8.0, style: st_card }.with_pad_all(14.0)) { mut v =>
+            v.text("sp_none", "No source selected.", st_txt)
+            v.button_styled("sp_none_ok", "Close", st_btn, StudioMsg.CloseModal)
+        }
+        return
+    }
+    let it = s.scenes[s.active_scene].items[idx]
+    let op_pct = pct_of(it.transform.opacity)
+
+    v.col("modal_src_props", ui.Box { w: .Fixed(460.0), gap: 0.0, style: st_card }) { mut v =>
+        v.row("sp_hdr", ui.Box { w: .Fill, h: .Fixed(32.0), justify: .SpaceBetween, align: .Center, style: st_hdr }) { mut v =>
+            v.text("sp_t", "Properties · ${it.name}", st_txt)
+            v.button_styled("sp_close", "✕", st_btn, StudioMsg.CloseModal)
+        }
+        v.rect("sp_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+        v.col("sp_body", ui.Box { gap: 8.0 }.with_pad_all(14.0)) { mut v =>
+            match it.kind {
+                bc_core.LayerKind.DisplayCapture { display_ix, cursor } => {
+                    let dlbl = if display_ix.to_u64() < s.displays.len() { s.displays[display_ix.to_u64()].clone() } else { "Display ${display_ix + 1}".clone() }
+                    v.row("sp_dev_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                        v.text("sp_dev_l", "Monitor", st_sec)
+                        v.row("sp_dev_c", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                            v.button_styled("sp_dev_p", "◀", st_btn, StudioMsg.CycleSourceDevice(idx, -1))
+                            v.text("sp_dev_v", dlbl, st_txt)
+                            v.button_styled("sp_dev_n", "▶", st_btn, StudioMsg.CycleSourceDevice(idx, 1))
+                        }
+                    }
+                    v.button_styled("sp_cur", if cursor { "☑ Capture Cursor" } else { "☐ Capture Cursor" }, st_btn, StudioMsg.ToggleSourceCursor(idx))
+                },
+                bc_core.LayerKind.WindowCapture { title_hint, cursor } => {
+                    let wix = parse_u32_simple(title_hint)
+                    let wlbl = if wix.to_u64() < s.window_titles.len() { s.window_titles[wix.to_u64()].clone() } else { title_hint.clone() }
+                    v.row("sp_win_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                        v.text("sp_win_l", "Window", st_sec)
+                        v.row("sp_win_c", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                            v.button_styled("sp_win_p", "◀", st_btn, StudioMsg.CycleSourceDevice(idx, -1))
+                            v.text("sp_win_v", wlbl, st_txt)
+                            v.button_styled("sp_win_n", "▶", st_btn, StudioMsg.CycleSourceDevice(idx, 1))
+                        }
+                    }
+                    v.button_styled("sp_wcur", if cursor { "☑ Capture Cursor" } else { "☐ Capture Cursor" }, st_btn, StudioMsg.ToggleSourceCursor(idx))
+                },
+                bc_core.LayerKind.Webcam { device_id } => {
+                    let cix = parse_u32_simple(device_id)
+                    let clbl = if cix.to_u64() < s.cameras.len() { s.cameras[cix.to_u64()].clone() } else { "No camera detected".clone() }
+                    v.row("sp_cam_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                        v.text("sp_cam_l", "Camera", st_sec)
+                        v.row("sp_cam_c", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                            v.button_styled("sp_cam_p", "◀", st_btn, StudioMsg.CycleSourceDevice(idx, -1))
+                            v.text("sp_cam_v", clbl, st_txt)
+                            v.button_styled("sp_cam_n", "▶", st_btn, StudioMsg.CycleSourceDevice(idx, 1))
+                        }
+                    }
+                },
+                bc_core.LayerKind.Image { path } => {
+                    let st_in = v.style(style_input_box())
+                    v.text("sp_img_l", "Image Path", st_sec)
+                    v.field("sp_img_f", "Image Path", path, ui.FieldSpec { h: .Fixed(28.0), style: st_in }, { move nv => StudioMsg.SetSourceText(idx, move nv) })
+                    v.button_styled("sp_img_b", "Browse Image...", st_btn, StudioMsg.PickSourceImage(idx))
+                },
+                bc_core.LayerKind.Text { content, font_size_px, color_rgba, .. } => {
+                    let st_in = v.style(style_input_box())
+                    v.text("sp_txt_l", "Text Content", st_sec)
+                    v.field("sp_txt_f", "Text Content", content, ui.FieldSpec { h: .Fixed(28.0), style: st_in }, { move nv => StudioMsg.SetSourceText(idx, move nv) })
+                    v.row("sp_fs_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                        v.text("sp_fs_l", "Font Size", st_sec)
+                        v.row("sp_fs_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                            v.button_styled("sp_fs_m", "−", st_btn, StudioMsg.AdjustSourceFontSize(idx, -4))
+                            v.text("sp_fs_v", "${font_size_px} px", st_txt)
+                            v.button_styled("sp_fs_p", "＋", st_btn, StudioMsg.AdjustSourceFontSize(idx, 4))
+                        }
+                    }
+                    v.row("sp_col_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                        v.text("sp_col_l", "Color", st_sec)
+                        v.button_styled("sp_col_b", color_label(color_rgba), st_btn, StudioMsg.CycleSourceColor(idx))
+                    }
+                },
+                _ => {}
+            }
+
+            v.rect("sp_div1", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+
+            v.row("sp_fit_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("sp_fit_l", "Fit Mode", st_sec)
+                v.button_styled("sp_fit_b", fit_label(it.fit), st_btn, StudioMsg.CycleSourceFit(idx))
+            }
+
+            v.row("sp_op_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("sp_op_l", "Opacity (${op_pct}%)", st_sec)
+                let spec = ui.kit.SliderSpec { min: 0.0, max: 100.0, step: 1.0, width: 220.0, disabled: false }
+                ui.kit.slider(
+                    mut v,
+                    "sp_op_sl",
+                    "Opacity",
+                    op_pct.to_f32(),
+                    spec,
+                    ui.tokens.Theme.Dark,
+                    { val => StudioMsg.SetSourceOpacityTenths(idx, val.to_i32()) },
+                )
+            }
+
+            v.row("sp_crop_hdr", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("sp_crop_t", "Crop (hold Alt while dragging handle)", st_sec)
+                v.button_styled("sp_crop_rst", "Reset", st_btn, StudioMsg.ResetSourceCrop(idx))
+            }
+            v.row("sp_crop_lr", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.row("sp_cl", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                    v.text("sp_cl_t", "L ${pct_of(it.crop.left)}%", st_sec)
+                    v.button_styled("sp_cl_m", "−", st_btn, StudioMsg.AdjustSourceCrop(idx, 0, -5))
+                    v.button_styled("sp_cl_p", "＋", st_btn, StudioMsg.AdjustSourceCrop(idx, 0, 5))
+                }
+                v.row("sp_cr", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                    v.text("sp_cr_t", "R ${pct_of(it.crop.right)}%", st_sec)
+                    v.button_styled("sp_cr_m", "−", st_btn, StudioMsg.AdjustSourceCrop(idx, 2, -5))
+                    v.button_styled("sp_cr_p", "＋", st_btn, StudioMsg.AdjustSourceCrop(idx, 2, 5))
+                }
+            }
+            v.row("sp_crop_tb", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.row("sp_ct", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                    v.text("sp_ct_t", "T ${pct_of(it.crop.top)}%", st_sec)
+                    v.button_styled("sp_ct_m", "−", st_btn, StudioMsg.AdjustSourceCrop(idx, 1, -5))
+                    v.button_styled("sp_ct_p", "＋", st_btn, StudioMsg.AdjustSourceCrop(idx, 1, 5))
+                }
+                v.row("sp_cb", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                    v.text("sp_cb_t", "B ${pct_of(it.crop.bottom)}%", st_sec)
+                    v.button_styled("sp_cb_m", "−", st_btn, StudioMsg.AdjustSourceCrop(idx, 3, -5))
+                    v.button_styled("sp_cb_p", "＋", st_btn, StudioMsg.AdjustSourceCrop(idx, 3, 5))
+                }
+            }
+
+            v.row("sp_done_r", ui.Box { w: .Fill, justify: .End }) { mut v =>
+                v.button_styled("sp_done", "Done", st_pri, StudioMsg.CloseModal)
+            }
+        }
+    }
+}
+
 pub fn draw_active_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
     match s.modal {
         StudioModal.None => {}
@@ -457,5 +653,7 @@ pub fn draw_active_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
         StudioModal.Profiles => draw_profiles_modal(s, mut v),
         StudioModal.TikTok => draw_tiktok_modal(s, mut v),
         StudioModal.ConfirmStream => draw_confirm_stream_modal(s, mut v),
+        StudioModal.AddSource => draw_add_source_modal(s, mut v),
+        StudioModal.SourceProperties(idx) => draw_source_properties_modal(s, idx, mut v),
     }
 }

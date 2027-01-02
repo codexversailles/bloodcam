@@ -346,6 +346,28 @@ void bc_file_close(uint64_t handle) {
     if (handle != 0) CloseHandle((HANDLE)(uintptr_t)handle);
 }
 
+bool bc_os_alt_down(void) {
+    return (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+}
+
+#include <commdlg.h>
+
+uint32_t bc_os_pick_image_file(uint8_t *out_ptr, size_t out_cap) {
+    if (!out_ptr || out_cap == 0) return 0;
+    wchar_t path[512] = {0};
+    OPENFILENAMEW ofn = {0};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = GetForegroundWindow();
+    ofn.lpstrFilter = L"Images (*.png;*.jpg;*.jpeg;*.bmp;*.webp)\0*.png;*.jpg;*.jpeg;*.bmp;*.webp\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFile = path;
+    ofn.nMaxFile = 511;
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&ofn)) return 0;
+    int n = WideCharToMultiByte(CP_UTF8, 0, path, -1, (char *)out_ptr, (int)out_cap, NULL, NULL);
+    if (n <= 1) return 0;
+    return (uint32_t)(n - 1);
+}
+
 static uint64_t ft_to_u64(FILETIME ft) {
     return ((uint64_t)ft.dwHighDateTime << 32) | (uint64_t)ft.dwLowDateTime;
 }

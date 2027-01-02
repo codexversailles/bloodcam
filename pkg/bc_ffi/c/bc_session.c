@@ -43,6 +43,11 @@ typedef struct BcSession {
     volatile LONGLONG rtmp_handle;
     HANDLE worker;
 
+    SRWLOCK scene_lock;
+    BcSceneLayer scene_layers[16];
+    uint32_t scene_count;
+    uint32_t scene_ver;
+
     SRWLOCK enc_lock;
     CONDITION_VARIABLE enc_cv;
     void *enc_pending_tex;
@@ -165,6 +170,146 @@ static DWORD WINAPI encode_worker(LPVOID param) {
     return 0;
 }
 
+static bool scene_is_default_display(const BcSceneLayer *layers, uint32_t count) {
+    if (count == 0) return true;
+    if (count != 1) return false;
+    const BcSceneLayer *l = &layers[0];
+    if (l->kind != 0 || !l->visible || l->source_index != 0) return false;
+    if (l->opacity < 0.995f) return false;
+    if (l->crop_l > 0.001f || l->crop_t > 0.001f || l->crop_r > 0.001f || l->crop_b > 0.001f) return false;
+    if (fabsf(l->x) > 1.0f || fabsf(l->y) > 1.0f) return false;
+    if (fabsf(l->w - 1920.0f) > 2.0f || fabsf(l->h - 1080.0f) > 2.0f) return false;
+    return true;
+}
+
+static void blit_layer_bgra(
+    uint8_t *dst,
+    uint32_t dw,
+    uint32_t dh,
+    const uint8_t *src,
+    uint32_t sw,
+    uint32_t sh,
+    const BcSceneLayer *l
+) {
+    if (!dst || !src || sw == 0 || sh == 0 || dw == 0 || dh == 0) return;
+    float sx_scale = (float)dw / 1920.0f;
+    float sy_scale = (float)dh / 1080.0f;
+    int32_t dx0 = (int32_t)(l->x * sx_scale);
+    int32_t dy0 = (int32_t)(l->y * sy_scale);
+    int32_t dlw = (int32_t)(l->w * sx_scale);
+    int32_t dlh = (int32_t)(l->h * sy_scale);
+    if (dlw < 2 || dlh < 2) return;
+    float cl = l->crop_l < 0.0f ? 0.0f : (l->crop_l > 0.90f ? 0.90f : l->crop_l);
+    float cr = l->crop_r < 0.0f ? 0.0f : (l->crop_r > 0.90f - cl ? 0.90f - cl : l->crop_r);
+    float ct = l->crop_t < 0.0f ? 0.0f : (l->crop_t > 0.90f ? 0.90f : l->crop_t);
+    float cb = l->crop_b < 0.0f ? 0.0f : (l->crop_b > 0.90f - ct ? 0.90f - ct : l->crop_b);
+    uint32_t src_x0 = (uint32_t)(cl * (float)sw);
+    uint32_t src_y0 = (uint32_t)(ct * (float)sh);
+    uint32_t src_w = (uint32_t)((1.0f - cl - cr) * (float)sw);
+    uint32_t src_h = (uint32_t)((1.0f - ct - cb) * (float)sh);
+    if (src_w < 1) src_w = 1;
+    if (src_h < 1) src_h = 1;
+    float op = l->opacity < 0.0f ? 0.0f : (l->opacity > 1.0f ? 1.0f : l->opacity);
+    int32_t iy0 = dy0 < 0 ? 0 : dy0;
+    int32_t iy1 = (dy0 + dlh) > (int32_t)dh ? (int32_t)dh : (dy0 + dlh);
+    int32_t ix0 = dx0 < 0 ? 0 : dx0;
+    int32_t ix1 = (dx0 + dlw) > (int32_t)dw ? (int32_t)dw : (dx0 + dlw);
+    for (int32_t dy = iy0; dy < iy1; dy++) {
+        uint32_t sy = src_y0 + (uint32_t)(((int64_t)(dy - dy0) * (int64_t)src_h) / dlh);
+        if (sy >= sh) sy = sh - 1;
+        const uint8_t *srow = src + (size_t)sy * (size_t)sw * 4;
+        uint8_t *drow = dst + (size_t)dy * (size_t)dw * 4;
+        for (int32_t dx = ix0; dx < ix1; dx++) {
+            uint32_t sx = src_x0 + (uint32_t)(((int64_t)(dx - dx0) * (int64_t)src_w) / dlw);
+            if (sx >= sw) sx = sw - 1;
+            const uint8_t *sp = srow + (size_t)sx * 4;
+            uint8_t *dp = drow + (size_t)dx * 4;
+            float sa = ((float)sp[3] / 255.0f) * op;
+            if (sa >= 0.995f) {
+                dp[0] = sp[0];
+                dp[1] = sp[1];
+                dp[2] = sp[2];
+                dp[3] = 255u;
+            } else if (sa > 0.004f) {
+                float inv = 1.0f - sa;
+                dp[0] = (uint8_t)(sp[0] * sa + dp[0] * inv);
+                dp[1] = (uint8_t)(sp[1] * sa + dp[1] * inv);
+                dp[2] = (uint8_t)(sp[2] * sa + dp[2] * inv);
+                dp[3] = 255u;
+            }
+        }
+    }
+}
+
+static bool composite_scene_to_bgra(
+    BcSession *s,
+    const uint8_t *disp_bgra,
+    uint32_t disp_w,
+    uint32_t disp_h,
+    BcCamera **cam_ptr,
+    uint32_t *cam_idx_ptr,
+    uint8_t **tmp_buf,
+    size_t *tmp_cap,
+    uint8_t *canvas,
+    uint32_t cw,
+    uint32_t ch
+) {
+    BcSceneLayer local[16];
+    uint32_t cnt = 0;
+    AcquireSRWLockShared(&s->scene_lock);
+    cnt = s->scene_count;
+    if (cnt > 16) cnt = 16;
+    if (cnt > 0) memcpy(local, s->scene_layers, (size_t)cnt * sizeof(BcSceneLayer));
+    ReleaseSRWLockShared(&s->scene_lock);
+    if (cnt == 0) return false;
+
+    bool need_cam = false;
+    uint32_t want_cam_idx = 0;
+    for (uint32_t i = 0; i < cnt; i++) {
+        if (local[i].visible && local[i].kind == 2) {
+            need_cam = true;
+            want_cam_idx = local[i].source_index;
+            break;
+        }
+    }
+    if (need_cam) {
+        if (!*cam_ptr || *cam_idx_ptr != want_cam_idx) {
+            if (*cam_ptr) { bc_camera_close(*cam_ptr); *cam_ptr = NULL; }
+            *cam_ptr = bc_camera_open(want_cam_idx);
+            *cam_idx_ptr = want_cam_idx;
+        }
+    } else if (*cam_ptr) {
+        bc_camera_close(*cam_ptr);
+        *cam_ptr = NULL;
+    }
+
+    memset(canvas, 0, (size_t)cw * (size_t)ch * 4);
+    for (uint32_t i = 0; i < cnt; i++) {
+        const BcSceneLayer *l = &local[i];
+        if (!l->visible) continue;
+        if (l->kind == 0 && disp_bgra && disp_w > 0 && disp_h > 0) {
+            blit_layer_bgra(canvas, cw, ch, disp_bgra, disp_w, disp_h, l);
+        } else if (l->kind == 1) {
+            uint64_t hwnd = bc_source_window_hwnd(l->source_index);
+            uint32_t ww = 0, wh = 0;
+            if (hwnd && bc_win_capture_bgra(hwnd, tmp_buf, tmp_cap, &ww, &wh)) {
+                blit_layer_bgra(canvas, cw, ch, *tmp_buf, ww, wh, l);
+            }
+        } else if (l->kind == 2 && *cam_ptr) {
+            uint32_t kw = 0, kh = 0;
+            if (bc_camera_read_latest(*cam_ptr, tmp_buf, tmp_cap, &kw, &kh)) {
+                blit_layer_bgra(canvas, cw, ch, *tmp_buf, kw, kh, l);
+            }
+        } else if (l->kind == 4) {
+            uint32_t tw = 0, th = 0;
+            if (bc_render_text_bgra((const char *)l->text, l->font_size, l->color_rgba, tmp_buf, tmp_cap, &tw, &th)) {
+                blit_layer_bgra(canvas, cw, ch, *tmp_buf, tw, th, l);
+            }
+        }
+    }
+    return true;
+}
+
 static DWORD WINAPI session_worker(LPVOID param) {
     BcSession *s = (BcSession *)param;
     (void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
@@ -180,6 +325,12 @@ static DWORD WINAPI session_worker(LPVOID param) {
         size_t pcap = 0;
         uint8_t *gbuf = NULL;
         size_t gcap = 0;
+        uint8_t *cbuf = NULL;
+        size_t ccap = 0;
+        uint8_t *tbuf = NULL;
+        size_t tcap = 0;
+        BcCamera *cam = NULL;
+        uint32_t cam_idx = 0;
         uint32_t fails = 0;
 
         LARGE_INTEGER pqpf = {0}, pqpc_start = {0}, pqpc_now = {0};
@@ -214,7 +365,26 @@ static DWORD WINAPI session_worker(LPVOID param) {
                 }
             }
             if (updated && pbuf) {
-                store_preview(s, pbuf, pw, ph, false);
+                BcSceneLayer local_l[16];
+                uint32_t local_c = 0;
+                AcquireSRWLockShared(&s->scene_lock);
+                local_c = s->scene_count > 16 ? 16 : s->scene_count;
+                if (local_c > 0) memcpy(local_l, s->scene_layers, (size_t)local_c * sizeof(BcSceneLayer));
+                ReleaseSRWLockShared(&s->scene_lock);
+                if (!scene_is_default_display(local_l, local_c)) {
+                    size_t need = (size_t)pw * (size_t)ph * 4;
+                    if (ccap < need) {
+                        uint8_t *nb = (uint8_t *)realloc(cbuf, need);
+                        if (nb) { cbuf = nb; ccap = need; }
+                    }
+                    if (cbuf && ccap >= need && composite_scene_to_bgra(s, pbuf, pw, ph, &cam, &cam_idx, &tbuf, &tcap, cbuf, pw, ph)) {
+                        store_preview(s, cbuf, pw, ph, false);
+                    } else {
+                        store_preview(s, pbuf, pw, ph, false);
+                    }
+                } else {
+                    store_preview(s, pbuf, pw, ph, false);
+                }
             }
             pframe_no++;
             QueryPerformanceCounter(&pqpc_now);
@@ -234,9 +404,12 @@ static DWORD WINAPI session_worker(LPVOID param) {
             }
         }
         if (ptimer) CloseHandle(ptimer);
+        if (cam) bc_camera_close(cam);
         if (dx) bc_dxgi_close(dx);
         free(pbuf);
         free(gbuf);
+        free(cbuf);
+        free(tbuf);
         CoUninitialize();
         return 0;
     }
@@ -477,6 +650,7 @@ int32_t bc_session_start(const BcSessionConfig *cfg, uint64_t *out_handle) {
     s->fps = cfg->fps < 1 ? 30 : (cfg->fps > 60 ? 60 : cfg->fps);
     s->tracks = cfg->audio_tracks < 1 ? 1 : (cfg->audio_tracks > 4 ? 4 : cfg->audio_tracks);
     InitializeSRWLock(&s->lock);
+    InitializeSRWLock(&s->scene_lock);
     InitializeSRWLock(&s->enc_lock);
     InitializeConditionVariable(&s->enc_cv);
     s->audio = bc_audio_engine_start(!cfg->preview_only);
@@ -646,6 +820,22 @@ int32_t bc_session_audio_meters(uint64_t handle, BcAudioMeters *out) {
     BcSession *s = find_session_locked(handle);
     if (!s) { ReleaseSRWLockShared(&g_sess_lock); return BC_ERR_BAD_HANDLE; }
     bc_audio_engine_meters(s->audio, out);
+    ReleaseSRWLockShared(&g_sess_lock);
+    return 0;
+}
+
+int32_t bc_session_set_scene(uint64_t handle, const BcSceneLayer *layers, size_t count) {
+    AcquireSRWLockShared(&g_sess_lock);
+    BcSession *s = find_session_locked(handle);
+    if (!s) { ReleaseSRWLockShared(&g_sess_lock); return BC_ERR_BAD_HANDLE; }
+    AcquireSRWLockExclusive(&s->scene_lock);
+    uint32_t n = (uint32_t)(count > 16 ? 16 : count);
+    if (layers && n > 0) {
+        memcpy(s->scene_layers, layers, (size_t)n * sizeof(BcSceneLayer));
+    }
+    s->scene_count = n;
+    s->scene_ver++;
+    ReleaseSRWLockExclusive(&s->scene_lock);
     ReleaseSRWLockShared(&g_sess_lock);
     return 0;
 }

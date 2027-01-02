@@ -27,6 +27,8 @@ pub enum StudioModal {
     Profiles,
     TikTok,
     ConfirmStream,
+    AddSource,
+    SourceProperties(u64),
 }
 
 @derive(Copy, Eq)
@@ -34,6 +36,7 @@ pub enum SourceAddKind {
     Display,
     Window,
     Webcam,
+    Image,
     Text,
 }
 
@@ -58,6 +61,17 @@ pub enum StudioMsg {
     ToggleSourceLock(u64),
     MoveSourceUp,
     MoveSourceDown,
+    CycleSourceDevice(u64, i32),
+    CycleSourceFit(u64),
+    ToggleSourceCursor(u64),
+    SetSourceOpacityTenths(u64, i32),
+    AdjustSourceCrop(u64, u8, i32),
+    ResetSourceCrop(u64),
+    SetSourceText(u64, str),
+    AdjustSourceFontSize(u64, i32),
+    CycleSourceColor(u64),
+    PickSourceImage(u64),
+    PreviewDrag(ui.DragEvent),
     SetTransition(bc_core.TransitionKind),
     CycleTransition,
     PreviewTick,
@@ -163,6 +177,18 @@ pub struct StudioState {
     pub win_w: f32,
     pub win_h: f32,
     pub tick_count: u64,
+    pub scene_dirty: bool,
+    pub pending_pick_image: bool,
+    pub pick_image_idx: u64,
+    pub cameras: Vec<str>,
+    pub window_titles: Vec<str>,
+    pub drag_active: bool,
+    pub drag_crop_mode: bool,
+    pub drag_handle: i32,
+    pub drag_start_rect: bc_core.RectF,
+    pub drag_start_crop: bc_core.Crop,
+    pub snap_guide_x: bool,
+    pub snap_guide_y: bool,
 }
 
 pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count: u32) -> StudioState {
@@ -277,6 +303,18 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         win_w: 1180.0,
         win_h: 760.0,
         tick_count: 0,
+        scene_dirty: true,
+        pending_pick_image: false,
+        pick_image_idx: 0,
+        cameras: [],
+        window_titles: [],
+        drag_active: false,
+        drag_crop_mode: false,
+        drag_handle: -1,
+        drag_start_rect: bc_core.RectF { x: 0.0, y: 0.0, w: 1920.0, h: 1080.0 },
+        drag_start_crop: bc_core.Crop {},
+        snap_guide_x: false,
+        snap_guide_y: false,
     }
 }
 
@@ -377,6 +415,46 @@ fn clamp_gain_tenths(v: i32) -> i32 {
     if v < -600 { -600 } else if v > 120 { 120 } else { v }
 }
 
+pub fn parse_u32_simple(s: str) -> u32 {
+    let raw = std.bytes.of_str(s)
+    let acc: u32 = 0
+    for i in 0..raw.len() {
+        let b = raw[i]
+        if b >= 48 && b <= 57 {
+            acc = acc * 10 + (b - 48).to_u32()
+        } else {
+            break
+        }
+    }
+    acc
+}
+
+fn handle_to_i32(h: bc_core.ResizeHandle) -> i32 {
+    match h {
+        bc_core.ResizeHandle.Nw => 0,
+        bc_core.ResizeHandle.N => 1,
+        bc_core.ResizeHandle.Ne => 2,
+        bc_core.ResizeHandle.W => 3,
+        bc_core.ResizeHandle.E => 4,
+        bc_core.ResizeHandle.Sw => 5,
+        bc_core.ResizeHandle.S => 6,
+        bc_core.ResizeHandle.Se => 7,
+    }
+}
+
+fn i32_to_handle(v: i32) -> bc_core.ResizeHandle {
+    match v {
+        0 => bc_core.ResizeHandle.Nw,
+        1 => bc_core.ResizeHandle.N,
+        2 => bc_core.ResizeHandle.Ne,
+        3 => bc_core.ResizeHandle.W,
+        4 => bc_core.ResizeHandle.E,
+        5 => bc_core.ResizeHandle.Sw,
+        6 => bc_core.ResizeHandle.S,
+        _ => bc_core.ResizeHandle.Se,
+    }
+}
+
 pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
     match move msg {
         StudioMsg.ToggleRecord => {
@@ -460,6 +538,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             if idx < s.scenes.len() {
                 s.active_scene = idx
                 s.selected_source = 0
+                s.scene_dirty = true
                 s.config.active_scene = s.scenes[idx].name.clone()
             }
         }
@@ -504,10 +583,20 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                         name: "Window Capture ${id}",
                         kind: bc_core.LayerKind.WindowCapture { title_hint: "Active Window", cursor: true },
                     },
-                    SourceAddKind.Webcam => bc_core.SceneItem {
+                    SourceAddKind.Webcam => {
+                        let dname = if s.cameras.len() > 0 { s.cameras[0].clone() } else { "Default Camera".clone() }
+                        bc_core.SceneItem {
+                            id,
+                            name: "Webcam · ${dname}",
+                            kind: bc_core.LayerKind.Webcam { device_id: "0" },
+                            transform: bc_core.Transform { x: 1380.0, y: 680.0, width: 480.0, height: 340.0, rotation_deg: 0.0, opacity: 1.0 },
+                        }
+                    },
+                    SourceAddKind.Image => bc_core.SceneItem {
                         id,
-                        name: "Webcam ${id}",
-                        kind: bc_core.LayerKind.Webcam { device_id: "default" },
+                        name: "Image ${id}",
+                        kind: bc_core.LayerKind.Image { path: "" },
+                        transform: bc_core.Transform { x: 200.0, y: 200.0, width: 640.0, height: 360.0, rotation_deg: 0.0, opacity: 1.0 },
                     },
                     SourceAddKind.Text => bc_core.SceneItem {
                         id,
@@ -515,13 +604,16 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                         kind: bc_core.LayerKind.Text {
                             content: "vein",
                             font_family: "Segoe UI",
-                            font_size_px: 36,
-                            color_rgba: 0xF4F4F6FF,
+                            font_size_px: 48,
+                            color_rgba: 0xF2C8CCFF,
                         },
+                        transform: bc_core.Transform { x: 64.0, y: 64.0, width: 420.0, height: 110.0, rotation_deg: 0.0, opacity: 1.0 },
                     },
                 }
                 s.scenes[s.active_scene].items.push(move item)
                 s.selected_source = s.scenes[s.active_scene].items.len() - 1
+                s.scene_dirty = true
+                s.modal = StudioModal.None
             }
         }
         StudioMsg.RemoveSource => {
@@ -538,12 +630,14 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                     if s.selected_source > 0 && s.selected_source >= s.scenes[s.active_scene].items.len() {
                         s.selected_source = s.scenes[s.active_scene].items.len() - 1
                     }
+                    s.scene_dirty = true
                 }
             }
         }
         StudioMsg.ToggleSourceVisible(idx) => {
             if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
                 s.scenes[s.active_scene].items[idx].visible = !s.scenes[s.active_scene].items[idx].visible
+                s.scene_dirty = true
             }
         }
         StudioMsg.ToggleSourceLock(idx) => {
@@ -558,6 +652,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 s.scenes[s.active_scene].items[s.selected_source - 1] = move b
                 s.scenes[s.active_scene].items[s.selected_source] = move a
                 s.selected_source -= 1
+                s.scene_dirty = true
             }
         }
         StudioMsg.MoveSourceDown => {
@@ -567,6 +662,252 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 s.scenes[s.active_scene].items[s.selected_source] = move b
                 s.scenes[s.active_scene].items[s.selected_source + 1] = move a
                 s.selected_source += 1
+                s.scene_dirty = true
+            }
+        }
+        StudioMsg.CycleSourceDevice(idx, delta) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                let cur = s.scenes[s.active_scene].items[idx].clone()
+                match cur.kind {
+                    bc_core.LayerKind.DisplayCapture { display_ix, cursor } => {
+                        let cnt = if s.displays.len() > 0 { s.displays.len().to_i32() } else { 1 }
+                        let nx = (display_ix.to_i32() + delta + cnt) % cnt
+                        s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.DisplayCapture { display_ix: nx.to_u32(), cursor }
+                        let lbl = if nx.to_u64() < s.displays.len() { s.displays[nx.to_u64()].clone() } else { "Display ${nx + 1}".clone() }
+                        s.scenes[s.active_scene].items[idx].name = "Display Capture · ${lbl}"
+                    },
+                    bc_core.LayerKind.WindowCapture { title_hint, cursor } => {
+                        let cnt = if s.window_titles.len() > 0 { s.window_titles.len().to_i32() } else { 1 }
+                        let cur_ix = parse_u32_simple(title_hint)
+                        let nx = (cur_ix.to_i32() + delta + cnt) % cnt
+                        s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.WindowCapture { title_hint: "${nx}", cursor }
+                        let lbl = if nx.to_u64() < s.window_titles.len() { s.window_titles[nx.to_u64()].clone() } else { "Window ${nx + 1}".clone() }
+                        s.scenes[s.active_scene].items[idx].name = "Window · ${lbl}"
+                    },
+                    bc_core.LayerKind.Webcam { device_id } => {
+                        let cnt = if s.cameras.len() > 0 { s.cameras.len().to_i32() } else { 1 }
+                        let cur_ix = parse_u32_simple(device_id)
+                        let nx = (cur_ix.to_i32() + delta + cnt) % cnt
+                        s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.Webcam { device_id: "${nx}" }
+                        let lbl = if nx.to_u64() < s.cameras.len() { s.cameras[nx.to_u64()].clone() } else { "Camera ${nx + 1}".clone() }
+                        s.scenes[s.active_scene].items[idx].name = "Webcam · ${lbl}"
+                    },
+                    _ => {}
+                }
+                s.scene_dirty = true
+            }
+        }
+        StudioMsg.CycleSourceFit(idx) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                let nf = match s.scenes[s.active_scene].items[idx].fit {
+                    bc_core.Fit.Contain => bc_core.Fit.Cover,
+                    bc_core.Fit.Cover => bc_core.Fit.Stretch,
+                    bc_core.Fit.Stretch => bc_core.Fit.Manual,
+                    bc_core.Fit.Manual => bc_core.Fit.Contain,
+                }
+                s.scenes[s.active_scene].items[idx].fit = nf
+                if nf == bc_core.Fit.Stretch || nf == bc_core.Fit.Contain {
+                    s.scenes[s.active_scene].items[idx].transform.x = 0.0
+                    s.scenes[s.active_scene].items[idx].transform.y = 0.0
+                    s.scenes[s.active_scene].items[idx].transform.width = 1920.0
+                    s.scenes[s.active_scene].items[idx].transform.height = 1080.0
+                }
+                s.scene_dirty = true
+            }
+        }
+        StudioMsg.ToggleSourceCursor(idx) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                match s.scenes[s.active_scene].items[idx].kind {
+                    bc_core.LayerKind.DisplayCapture { display_ix, cursor } => {
+                        s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.DisplayCapture { display_ix, cursor: !cursor }
+                    },
+                    bc_core.LayerKind.WindowCapture { title_hint, cursor } => {
+                        s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.WindowCapture { title_hint: title_hint.clone(), cursor: !cursor }
+                    },
+                    _ => {}
+                }
+                s.scene_dirty = true
+            }
+        }
+        StudioMsg.SetSourceOpacityTenths(idx, tenths) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                let c = if tenths < 0 { 0 } else if tenths > 100 { 100 } else { tenths }
+                s.scenes[s.active_scene].items[idx].transform.opacity = c.to_f32() / 100.0
+                s.scene_dirty = true
+            }
+        }
+        StudioMsg.AdjustSourceCrop(idx, edge, delta_pct) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                let d = delta_pct.to_f32() / 100.0
+                let cr = s.scenes[s.active_scene].items[idx].crop
+                let next = match edge {
+                    0 => bc_core.Crop { left: cr.left + d, top: cr.top, right: cr.right, bottom: cr.bottom },
+                    1 => bc_core.Crop { left: cr.left, top: cr.top + d, right: cr.right, bottom: cr.bottom },
+                    2 => bc_core.Crop { left: cr.left, top: cr.top, right: cr.right + d, bottom: cr.bottom },
+                    _ => bc_core.Crop { left: cr.left, top: cr.top, right: cr.right, bottom: cr.bottom + d },
+                }
+                s.scenes[s.active_scene].items[idx].crop = bc_core.clamp_crop(next)
+                s.scene_dirty = true
+            }
+        }
+        StudioMsg.ResetSourceCrop(idx) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                s.scenes[s.active_scene].items[idx].crop = bc_core.Crop {}
+                s.scene_dirty = true
+            }
+        }
+        StudioMsg.SetSourceText(idx, text) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                match s.scenes[s.active_scene].items[idx].kind {
+                    bc_core.LayerKind.Text { font_family, font_size_px, color_rgba, .. } => {
+                        s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.Text {
+                            content: move text,
+                            font_family: font_family.clone(),
+                            font_size_px,
+                            color_rgba,
+                        }
+                        s.scene_dirty = true
+                    },
+                    bc_core.LayerKind.Image { .. } => {
+                        s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.Image { path: move text }
+                        s.scene_dirty = true
+                    },
+                    _ => {}
+                }
+            }
+        }
+        StudioMsg.AdjustSourceFontSize(idx, delta) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                match s.scenes[s.active_scene].items[idx].kind {
+                    bc_core.LayerKind.Text { content, font_family, font_size_px, color_rgba } => {
+                        let nv = font_size_px.to_i32() + delta
+                        let cl = if nv < 12 { 12 } else if nv > 160 { 160 } else { nv }
+                        s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.Text {
+                            content: content.clone(),
+                            font_family: font_family.clone(),
+                            font_size_px: cl.to_u32(),
+                            color_rgba,
+                        }
+                        s.scene_dirty = true
+                    },
+                    _ => {}
+                }
+            }
+        }
+        StudioMsg.CycleSourceColor(idx) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                match s.scenes[s.active_scene].items[idx].kind {
+                    bc_core.LayerKind.Text { content, font_family, font_size_px, color_rgba } => {
+                        let next_c: u32 = match color_rgba {
+                            0xF2C8CCFF => 0xFF3344FF,
+                            0xFF3344FF => 0xCC2130FF,
+                            0xCC2130FF => 0xE6B3B8FF,
+                            0xE6B3B8FF => 0x080607FF,
+                            _ => 0xF2C8CCFF,
+                        }
+                        s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.Text {
+                            content: content.clone(),
+                            font_family: font_family.clone(),
+                            font_size_px,
+                            color_rgba: next_c,
+                        }
+                        s.scene_dirty = true
+                    },
+                    _ => {}
+                }
+            }
+        }
+        StudioMsg.PickSourceImage(idx) => {
+            s.pending_pick_image = true
+            s.pick_image_idx = idx
+        }
+        StudioMsg.PreviewDrag(ev) => {
+            if s.active_scene >= s.scenes.len() || ev.rect.w <= 1.0 || ev.rect.h <= 1.0 {
+                return
+            }
+            let sx = 1920.0 / ev.rect.w
+            let sy = 1080.0 / ev.rect.h
+            let cx = (ev.x - ev.rect.x) * sx
+            let cy = (ev.y - ev.rect.y) * sy
+            match ev.kind {
+                ui.DragKind.Start => {
+                    s.drag_active = false
+                    s.drag_handle = -1
+                    s.snap_guide_x = false
+                    s.snap_guide_y = false
+                    let n = s.scenes[s.active_scene].items.len()
+                    if s.selected_source < n {
+                        let sel = s.scenes[s.active_scene].items[s.selected_source]
+                        if sel.visible && !sel.locked {
+                            let sr = bc_core.RectF { x: sel.transform.x, y: sel.transform.y, w: sel.transform.width, h: sel.transform.height }
+                            match bc_core.hit_test_handle(sr, cx, cy, 26.0) {
+                                .Some(h) => {
+                                    s.drag_active = true
+                                    s.drag_handle = handle_to_i32(h)
+                                    s.drag_start_rect = sr
+                                    s.drag_start_crop = sel.crop
+                                },
+                                .None => {}
+                            }
+                        }
+                    }
+                    if !s.drag_active && n > 0 {
+                        for k in 0..n {
+                            let i = n - 1 - k
+                            let it = s.scenes[s.active_scene].items[i]
+                            if !it.visible || it.locked { continue }
+                            if cx >= it.transform.x && cx <= it.transform.x + it.transform.width && cy >= it.transform.y && cy <= it.transform.y + it.transform.height {
+                                s.selected_source = i
+                                s.drag_active = true
+                                s.drag_handle = 8
+                                s.drag_start_rect = bc_core.RectF { x: it.transform.x, y: it.transform.y, w: it.transform.width, h: it.transform.height }
+                                s.drag_start_crop = it.crop
+                                break
+                            }
+                        }
+                    }
+                },
+                ui.DragKind.Move => {
+                    if s.drag_active && s.selected_source < s.scenes[s.active_scene].items.len() {
+                        let dx = (ev.x - ev.start_x) * sx
+                        let dy = (ev.y - ev.start_y) * sy
+                        let canvas = bc_core.CanvasSize { width: 1920, height: 1080 }
+                        if s.drag_handle == 8 {
+                            let raw = bc_core.RectF {
+                                x: s.drag_start_rect.x + dx,
+                                y: s.drag_start_rect.y + dy,
+                                w: s.drag_start_rect.w,
+                                h: s.drag_start_rect.h,
+                            }
+                            let snapped = bc_core.snap_rect_to_canvas(raw, canvas, 18.0)
+                            s.snap_guide_x = std.f32.abs(snapped.x - raw.x) > 0.5
+                            s.snap_guide_y = std.f32.abs(snapped.y - raw.y) > 0.5
+                            s.scenes[s.active_scene].items[s.selected_source].transform.x = snapped.x
+                            s.scenes[s.active_scene].items[s.selected_source].transform.y = snapped.y
+                            s.scene_dirty = true
+                        } else if s.drag_handle >= 0 && s.drag_handle < 8 {
+                            let h = i32_to_handle(s.drag_handle)
+                            if s.drag_crop_mode {
+                                s.scenes[s.active_scene].items[s.selected_source].crop = bc_core.apply_alt_crop(
+                                    s.drag_start_crop, h, dx, dy, s.drag_start_rect.w, s.drag_start_rect.h,
+                                )
+                            } else {
+                                let nr = bc_core.apply_handle_drag(s.drag_start_rect, h, dx, dy, true, 48.0)
+                                s.scenes[s.active_scene].items[s.selected_source].transform.x = nr.x
+                                s.scenes[s.active_scene].items[s.selected_source].transform.y = nr.y
+                                s.scenes[s.active_scene].items[s.selected_source].transform.width = nr.w
+                                s.scenes[s.active_scene].items[s.selected_source].transform.height = nr.h
+                            }
+                            s.scene_dirty = true
+                        }
+                    }
+                },
+                ui.DragKind.End | ui.DragKind.Cancel => {
+                    s.drag_active = false
+                    s.drag_handle = -1
+                    s.snap_guide_x = false
+                    s.snap_guide_y = false
+                },
             }
         }
         StudioMsg.SetTransition(t) => {

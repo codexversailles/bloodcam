@@ -122,7 +122,27 @@ typedef struct BcDisplayInfo {
     char label[128];
 } BcDisplayInfo;
 
+typedef struct BcSceneLayer {
+    uint32_t kind;
+    uint32_t source_index;
+    float x;
+    float y;
+    float w;
+    float h;
+    float crop_l;
+    float crop_t;
+    float crop_r;
+    float crop_b;
+    float opacity;
+    uint32_t font_size;
+    uint32_t color_rgba;
+    bool visible;
+    bool cursor;
+    uint8_t text[160];
+} BcSceneLayer;
+
 typedef struct BcDxgiCap BcDxgiCap;
+typedef struct BcCamera BcCamera;
 typedef struct BcAudioEngine BcAudioEngine;
 typedef struct BcVideoEncoder BcVideoEncoder;
 typedef struct BcAacEncoder BcAacEncoder;
@@ -178,6 +198,14 @@ int bc_dxgi_capture_nv12_and_preview(
     bool *preview_updated
 );
 bool bc_gdi_capture_bgra(int32_t x, int32_t y, uint32_t w, uint32_t h, uint8_t **buf, size_t *cap_bytes);
+uint64_t bc_source_window_hwnd(uint32_t index);
+bool bc_win_capture_bgra(uint64_t hwnd_u64, uint8_t **buf, size_t *cap_bytes, uint32_t *out_w, uint32_t *out_h);
+bool bc_render_text_bgra(const char *utf8, uint32_t font_px, uint32_t color_rgba, uint8_t **buf, size_t *cap_bytes, uint32_t *out_w, uint32_t *out_h);
+uint32_t bc_camera_count(void);
+uint32_t bc_camera_name(uint32_t index, uint8_t *out_ptr, size_t out_cap);
+BcCamera *bc_camera_open(uint32_t index);
+bool bc_camera_read_latest(BcCamera *cam, uint8_t **buf, size_t *cap_bytes, uint32_t *out_w, uint32_t *out_h);
+void bc_camera_close(BcCamera *cam);
 void bc_scale_pitched_bgra_box(const uint8_t *src, uint32_t sw, uint32_t sh, size_t pitch, uint32_t dw, uint32_t dh, uint8_t *dst);
 void bc_bgra_to_rgba(const uint8_t *bgra, size_t byte_len, uint8_t *rgba);
 void bc_bgra_to_nv12(const uint8_t *bgra, uint32_t w, uint32_t h, uint8_t *nv12);

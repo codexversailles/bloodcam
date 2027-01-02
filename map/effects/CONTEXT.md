@@ -4,7 +4,8 @@ Look up what you are changing to see the exact cards to open before editing.
 
 | If you are changing... | Open these cards | Do NOT assume affected |
 |---|---|---|
-| Screen capture, NV12 ring, or preview staging | [capture.md](../objects/engine/capture.md), [capture-encode.md](../processes/capture-encode.md) | `bc_proto/rtmp.blood` |
+| Screen capture, window capture, text overlay, or NV12 ring | [capture.md](../objects/engine/capture.md), [capture-encode.md](../processes/capture-encode.md) | `bc_proto/rtmp.blood` |
+| Webcam capture (`IMFSourceReader`) | [camera.md](../objects/engine/camera.md), [session.md](../objects/engine/session.md) | `mp4-muxer.md` |
 | H.264/HEVC encoder, bitrate, or GPU MFT fallback | [encoder.md](../objects/engine/encoder.md), [capture-encode.md](../processes/capture-encode.md) | `config.md` unless adding a field |
 | Threading, QPC pacing, or preview snapshot copy | [session.md](../objects/engine/session.md), [capture-encode.md](../processes/capture-encode.md), [stream-rtmp.md](../processes/stream-rtmp.md) | `profiles.md` |
 | Live RTMP/RTMPS streaming or queue drops | [rtmp.md](../objects/engine/rtmp.md), [stream-rtmp.md](../processes/stream-rtmp.md) | [ghost-protocols.md](../objects/proto/ghost-protocols.md) |

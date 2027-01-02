@@ -2,6 +2,7 @@
 # Engine
 
 - [BcAudioEngine](audio.md) (verified)
+- [BcCamera](camera.md) (verified)
 - [BcDxgiCap](capture.md) (verified)
 - [BcVideoEncoder & BcAacEncoder](encoder.md) (verified)
 - [OS Services & TLS (`bc_os.c`)](os.md) (verified)

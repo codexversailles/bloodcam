@@ -173,7 +173,66 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
                 }
             } else if s.preview_ready {
                 let img = ui.ImageId.external(ui.ExternalSlot { raw: PREVIEW_SLOT })
-                v.image_styled("preview_img", ui.Size { w: pv_w, h: pv_h }, img, st_frame)
+                v.stack("preview_interactive", ui.Box { w: .Fixed(pv_w), h: .Fixed(pv_h) }) { mut v =>
+                    v.image_styled("preview_img", ui.Size { w: pv_w, h: pv_h }, img, st_frame)
+                    v.col("preview_gizmo_hit", ui.Box { w: .Fixed(pv_w), h: .Fixed(pv_h) }) { mut v =>
+                        v.on_drag(|ev: ui.DragEvent| -> Option<StudioMsg> { .Some(StudioMsg.PreviewDrag(ev)) })
+                        let (cnode, cfrom) = ui.canvas_begin(mut v, "preview_gizmo", ui.Size { w: pv_w, h: pv_h })
+                        let ctx = ui.canvas.Ctx.new(ui.Rect { x: 0.0, y: 0.0, w: pv_w, h: pv_h }, 0)
+                        ctx.begin()
+                        if s.active_scene < s.scenes.len() && s.selected_source < s.scenes[s.active_scene].items.len() {
+                            let it = s.scenes[s.active_scene].items[s.selected_source]
+                            if it.visible {
+                                let sx = pv_w / 1920.0
+                                let sy = pv_h / 1080.0
+                                let x0 = it.transform.x * sx
+                                let y0 = it.transform.y * sy
+                                let x1 = (it.transform.x + it.transform.width) * sx
+                                let y1 = (it.transform.y + it.transform.height) * sy
+                                let is_cropped = it.crop.left > 0.005 || it.crop.top > 0.005 || it.crop.right > 0.005 || it.crop.bottom > 0.005
+                                let border_col = if is_cropped {
+                                    ui.Color { r: 1.0, g: 0.40, b: 0.45, a: 0.90 }
+                                } else {
+                                    ui.Color { r: 0.90, g: 0.22, b: 0.27, a: 0.86 }
+                                }
+                                let bst = ui.canvas.StrokeStyle.plain(border_col)
+                                ctx.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y0), bst)
+                                ctx.line(ui.canvas.Pt.new(x1, y0), ui.canvas.Pt.new(x1, y1), bst)
+                                ctx.line(ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x0, y1), bst)
+                                ctx.line(ui.canvas.Pt.new(x0, y1), ui.canvas.Pt.new(x0, y0), bst)
+                                if !it.locked {
+                                    let hr: f32 = 4.5
+                                    let hcol = ui.Color { r: 1.0, g: 0.20, b: 0.27, a: 1.0 }
+                                    let cxm = (x0 + x1) * 0.5
+                                    let cym = (y0 + y1) * 0.5
+                                    let pts: [(f32, f32); 8] = [
+                                        (x0, y0), (cxm, y0), (x1, y0),
+                                        (x0, cym), (x1, cym),
+                                        (x0, y1), (cxm, y1), (x1, y1),
+                                    ]
+                                    for hi in 0..8 {
+                                        let (hx, hy) = pts[hi]
+                                        let p0 = ui.canvas.Pt.new(hx - hr, hy - hr)
+                                        let p1 = ui.canvas.Pt.new(hx + hr, hy - hr)
+                                        let p2 = ui.canvas.Pt.new(hx + hr, hy + hr)
+                                        let p3 = ui.canvas.Pt.new(hx - hr, hy + hr)
+                                        ctx.tri_solid(p0, p1, p2, hcol, 0)
+                                        ctx.tri_solid(p0, p2, p3, hcol, 0)
+                                    }
+                                }
+                            }
+                        }
+                        if s.snap_guide_x {
+                            let gst = ui.canvas.StrokeStyle.plain(ui.Color { r: 1.0, g: 0.40, b: 0.45, a: 0.70 })
+                            ctx.line(ui.canvas.Pt.new(pv_w * 0.5, 0.0), ui.canvas.Pt.new(pv_w * 0.5, pv_h), gst)
+                        }
+                        if s.snap_guide_y {
+                            let gst = ui.canvas.StrokeStyle.plain(ui.Color { r: 1.0, g: 0.40, b: 0.45, a: 0.70 })
+                            ctx.line(ui.canvas.Pt.new(0.0, pv_h * 0.5), ui.canvas.Pt.new(pv_w, pv_h * 0.5), gst)
+                        }
+                        ui.canvas_finish(mut v.decl, cnode, cfrom, ctx)
+                    }
+                }
             } else {
                 v.col("preview_placeholder", ui.Box { w: .Fixed(pv_w), h: .Fixed(pv_h), align: .Center, justify: .Center, style: st_frame }) { mut v =>
                     v.text("pv_wait", "Capturing Live Display...", st_faint)
@@ -313,11 +372,11 @@ fn draw_sources_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
                 }
             }
             v.row("sources_act", ui.Box { gap: 4.0 }) { mut v =>
-                v.button_styled("add_disp", "＋", st_ico, StudioMsg.AddSource(SourceAddKind.Window))
+                v.button_styled("add_disp", "＋", st_ico, StudioMsg.OpenModal(StudioModal.AddSource))
                 v.button_styled("src_del", "−", st_ico, StudioMsg.RemoveSource)
                 v.button_styled("src_up", "▲", st_ico, StudioMsg.MoveSourceUp)
                 v.button_styled("src_dn", "▼", st_ico, StudioMsg.MoveSourceDown)
-                v.button_styled("src_cfg", "⚙", st_ico, StudioMsg.OpenModal(StudioModal.Settings(SettingsTab.Video)))
+                v.button_styled("src_cfg", "⚙", st_ico, StudioMsg.OpenModal(StudioModal.SourceProperties(s.selected_source)))
             }
         }
     }

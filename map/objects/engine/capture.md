@@ -20,6 +20,7 @@ DXGI Desktop Duplication + `ID3D11VideoProcessor` GPU capture pipeline outputtin
 ## Shape
 
 - `bc_dxgi_open`, `bc_dxgi_close`, `bc_dxgi_device`, `bc_dxgi_capture_nv12_gpu`, `bc_dxgi_capture_preview_bgra`, `bc_source_display_size`, `bc_gdi_capture_bgra`.
+- Milestone 2 additions: `bc_source_window_hwnd`, `bc_win_capture_bgra` (`PrintWindow` with `BitBlt` fallback), and `bc_render_text_bgra` (`DrawTextW`).
 
 Citations: `pkg/bc_ffi/c/bc_capture.c:147`, `pkg/bc_ffi/c/bc_capture.c:193`, `pkg/bc_ffi/c/bc_capture.c:268`, `pkg/bc_ffi/c/bc_capture.c:386`
 

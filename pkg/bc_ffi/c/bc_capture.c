@@ -707,6 +707,134 @@ void bc_scale_pitched_bgra_box(const uint8_t *src, uint32_t sw, uint32_t sh, siz
     }
 }
 
+uint64_t bc_source_window_hwnd(uint32_t index) {
+    BcWindowItem arr[64];
+    uint32_t count = list_windows(arr, 64);
+    if (index >= count) return 0;
+    return arr[index].hwnd;
+}
+
+bool bc_win_capture_bgra(uint64_t hwnd_u64, uint8_t **buf, size_t *cap_bytes, uint32_t *out_w, uint32_t *out_h) {
+    if (!hwnd_u64 || !buf || !cap_bytes || !out_w || !out_h) return false;
+    HWND hwnd = (HWND)(uintptr_t)hwnd_u64;
+    if (!IsWindow(hwnd) || IsIconic(hwnd)) return false;
+    RECT rc = {0};
+    if (!GetClientRect(hwnd, &rc)) return false;
+    int32_t w = rc.right - rc.left;
+    int32_t h = rc.bottom - rc.top;
+    if (w < 4 || h < 4) return false;
+    uint32_t uw = (uint32_t)(w & ~1);
+    uint32_t uh = (uint32_t)(h & ~1);
+    size_t need = (size_t)uw * (size_t)uh * 4;
+    if (*cap_bytes < need) {
+        uint8_t *nb = (uint8_t *)realloc(*buf, need);
+        if (!nb) return false;
+        *buf = nb;
+        *cap_bytes = need;
+    }
+    HDC hdc_win = GetDC(hwnd);
+    if (!hdc_win) return false;
+    HDC hdc_mem = CreateCompatibleDC(hdc_win);
+    BITMAPINFO bi = {0};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = (LONG)uw;
+    bi.bmiHeader.biHeight = -(LONG)uh;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void *bits = NULL;
+    HBITMAP bmp = CreateDIBSection(hdc_mem, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+    bool ok = false;
+    if (bmp && bits) {
+        HGDIOBJ old = SelectObject(hdc_mem, bmp);
+        if (!PrintWindow(hwnd, hdc_mem, 2u | 1u)) {
+            (void)BitBlt(hdc_mem, 0, 0, (int)uw, (int)uh, hdc_win, 0, 0, SRCCOPY);
+        }
+        memcpy(*buf, bits, need);
+        for (size_t i = 3; i < need; i += 4) (*buf)[i] = 255u;
+        SelectObject(hdc_mem, old);
+        *out_w = uw;
+        *out_h = uh;
+        ok = true;
+    }
+    if (bmp) DeleteObject(bmp);
+    DeleteDC(hdc_mem);
+    ReleaseDC(hwnd, hdc_win);
+    return ok;
+}
+
+bool bc_render_text_bgra(const char *utf8, uint32_t font_px, uint32_t color_rgba, uint8_t **buf, size_t *cap_bytes, uint32_t *out_w, uint32_t *out_h) {
+    if (!utf8 || !utf8[0] || !buf || !cap_bytes || !out_w || !out_h) return false;
+    wchar_t wtext[192];
+    int wn = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wtext, 191);
+    if (wn <= 1) return false;
+    int px = font_px < 12 ? 12 : (font_px > 160 ? 160 : (int)font_px);
+    HDC hdc = CreateCompatibleDC(NULL);
+    if (!hdc) return false;
+    HFONT font = CreateFontW(-px, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+    HGDIOBJ old_font = font ? SelectObject(hdc, font) : NULL;
+    RECT calc = {0, 0, 1920, 1080};
+    DrawTextW(hdc, wtext, -1, &calc, DT_CALCRECT | DT_NOPREFIX | DT_SINGLELINE);
+    uint32_t w = (uint32_t)((calc.right - calc.left) + 20);
+    uint32_t h = (uint32_t)((calc.bottom - calc.top) + 12);
+    if (w < 8) w = 8;
+    if (h < 8) h = 8;
+    if (w > 1920) w = 1920;
+    if (h > 512) h = 512;
+    size_t need = (size_t)w * (size_t)h * 4;
+    if (*cap_bytes < need) {
+        uint8_t *nb = (uint8_t *)realloc(*buf, need);
+        if (!nb) {
+            if (old_font) SelectObject(hdc, old_font);
+            if (font) DeleteObject(font);
+            DeleteDC(hdc);
+            return false;
+        }
+        *buf = nb;
+        *cap_bytes = need;
+    }
+    BITMAPINFO bi = {0};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = (LONG)w;
+    bi.bmiHeader.biHeight = -(LONG)h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void *bits = NULL;
+    HBITMAP bmp = CreateDIBSection(hdc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+    bool ok = false;
+    if (bmp && bits) {
+        HGDIOBJ old_bmp = SelectObject(hdc, bmp);
+        memset(bits, 0, need);
+        SetBkMode(hdc, TRANSPARENT);
+        SetTextColor(hdc, RGB(255, 255, 255));
+        RECT rc = {10, 6, (LONG)w - 10, (LONG)h - 6};
+        DrawTextW(hdc, wtext, -1, &rc, DT_NOPREFIX | DT_SINGLELINE | DT_LEFT | DT_VCENTER);
+        uint8_t tr = (uint8_t)((color_rgba >> 24) & 0xFFu);
+        uint8_t tg = (uint8_t)((color_rgba >> 16) & 0xFFu);
+        uint8_t tb = (uint8_t)((color_rgba >> 8) & 0xFFu);
+        const uint8_t *src = (const uint8_t *)bits;
+        uint8_t *dst = *buf;
+        for (size_t i = 0; i < need; i += 4) {
+            uint8_t mask = src[i + 2];
+            dst[i + 0] = tb;
+            dst[i + 1] = tg;
+            dst[i + 2] = tr;
+            dst[i + 3] = mask;
+        }
+        SelectObject(hdc, old_bmp);
+        *out_w = w;
+        *out_h = h;
+        ok = true;
+    }
+    if (bmp) DeleteObject(bmp);
+    if (old_font) SelectObject(hdc, old_font);
+    if (font) DeleteObject(font);
+    DeleteDC(hdc);
+    return ok;
+}
+
 void bc_bgra_to_rgba(const uint8_t *bgra, size_t byte_len, uint8_t *rgba) {
     size_t n = byte_len & ~3ULL;
     for (size_t i = 0; i < n; i += 4) {

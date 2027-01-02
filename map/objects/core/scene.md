@@ -1,19 +1,19 @@
 ---
 type: object
 cluster: core
-universe: ghost
+universe: live
 status: verified
 entity: pkg/bc_core/scene.blood
-verified_at: bbe19f2
+verified_at: m2
 ---
 
 # Scene
 
-Domain model for scenes, layers, transforms, crops, transitions, and 8-handle preview hit-testing (`bc_core.Scene`).
+Domain model for scenes, layers, transforms, crops, transitions, and 8-handle preview hit-testing (`bc_core.Scene`), now wired live into both the interactive preview gizmo and `bc_session_set_scene`.
 
 ## Why this shape
 
-Pure math in `caps: []` allows property-testing crop/resize/snap invariants with `std.Tape`. Currently **UI list state only**: the C23 engine captures one full display regardless of `Scene` items (planned wiring in Milestone 2 & 3).
+Pure math in `caps: []` allows property-testing crop/resize/snap invariants with `std.Tape` while driving live interactive preview drag, 8-handle resize, Alt-crop, magnetic snapping, and multi-layer scene sync to C23.
 
 ## Shape
 

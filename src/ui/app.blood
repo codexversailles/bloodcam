@@ -100,6 +100,107 @@ fn sync_audio_channels(s: StudioState) needs { bc_ffi.BcNative } {
     let _ = bc_ffi.BcNative.session_set_audio_channel(s.active_handle, 1, mic_cfg)
 }
 
+fn fill_text_160(s: str) -> [u8; 160] {
+    let out: [u8; 160] = [0; 160]
+    let raw = std.bytes.of_str(s)
+    let lim = if raw.len() > 159 { 159 } else { raw.len() }
+    for i in 0..lim {
+        out[i] = raw[i]
+    }
+    out
+}
+
+fn sync_scene_layers(s: StudioState) needs { bc_ffi.BcNative } {
+    if s.active_handle == 0 || s.active_scene >= s.scenes.len() {
+        return
+    }
+    let items = s.scenes[s.active_scene].items
+    let layers: Vec<bc_ffi.BcSceneLayer> = []
+    let max_n = if items.len() > 16 { 16 } else { items.len() }
+    for i in 0..max_n {
+        let it = items[i]
+        let kind_u32: u32 = 0
+        let src_ix: u32 = 0
+        let cur = true
+        let fsz: u32 = 48
+        let col: u32 = 0xF2C8CCFF
+        let txt = ""
+        match it.kind {
+            bc_core.LayerKind.DisplayCapture { display_ix, cursor } => {
+                kind_u32 = 0
+                src_ix = display_ix
+                cur = cursor
+            },
+            bc_core.LayerKind.WindowCapture { title_hint, cursor } => {
+                kind_u32 = 1
+                src_ix = parse_u32_simple(title_hint)
+                cur = cursor
+                txt = title_hint
+            },
+            bc_core.LayerKind.Webcam { device_id } => {
+                kind_u32 = 2
+                src_ix = parse_u32_simple(device_id)
+                txt = device_id
+            },
+            bc_core.LayerKind.Image { path } => {
+                kind_u32 = 3
+                txt = path
+            },
+            bc_core.LayerKind.Text { content, font_size_px, color_rgba, .. } => {
+                kind_u32 = 4
+                fsz = font_size_px
+                col = color_rgba
+                txt = content
+            },
+            _ => {
+                kind_u32 = 99
+            },
+        }
+        layers.push(bc_ffi.BcSceneLayer {
+            kind: kind_u32,
+            source_index: src_ix,
+            x: it.transform.x,
+            y: it.transform.y,
+            w: it.transform.width,
+            h: it.transform.height,
+            crop_l: it.crop.left,
+            crop_t: it.crop.top,
+            crop_r: it.crop.right,
+            crop_b: it.crop.bottom,
+            opacity: it.transform.opacity,
+            font_size: fsz,
+            color_rgba: col,
+            visible: it.visible,
+            cursor: cur,
+            text: fill_text_160(txt),
+        })
+    }
+    let _ = bc_ffi.BcNative.session_set_scene(s.active_handle, layers.view_of())
+}
+
+fn query_cameras() -> Vec<str> needs { bc_ffi.BcNative } {
+    let out: Vec<str> = []
+    let cnt = bc_ffi.BcNative.camera_count()
+    let lim = if cnt > 8 { 8 } else { cnt }
+    for i in 0..lim {
+        let buf: Vec<u8> = []
+        for _ in 0..128 { buf.push(0) }
+        let n = bc_ffi.BcNative.camera_name(i, mut buf.items.slice_mut(0, 128))
+        let name = query_utf8_buf(n, buf)
+        out.push(if name.len() > 0 { move name } else { "Camera ${i + 1}" })
+    }
+    out
+}
+
+fn query_window_titles(cnt: u32) -> Vec<str> needs { bc_ffi.BcNative } {
+    let out: Vec<str> = []
+    let lim = if cnt > 16 { 16 } else { cnt }
+    for i in 0..lim {
+        out.push(query_window_label(i))
+    }
+    out
+}
+
 fn query_audio_device_label(capture: bool) -> str needs { bc_ffi.BcNative } {
     let buf: Vec<u8> = []
     for _ in 0..128 {
@@ -179,7 +280,9 @@ fn start_encode_session(mut s: StudioState) -> bool needs { bc_ffi.BcNative } {
         s.active_handle = h
         s.preview_seq = 0
         sync_audio_channels(s)
+        sync_scene_layers(s)
         s.audio_dirty = false
+        s.scene_dirty = false
         true
     } else {
         false
@@ -209,7 +312,9 @@ fn start_preview_session(mut s: StudioState) needs { bc_ffi.BcNative } {
         s.active_handle = handle
         s.preview_seq = 0
         sync_audio_channels(s)
+        sync_scene_layers(s)
         s.audio_dirty = false
+        s.scene_dirty = false
     }
 }
 
@@ -440,6 +545,8 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
     let _ = bc_ffi.BcNative.query_telemetry(mut state.telemetry)
     state.default_render_name = query_audio_device_label(false)
     state.default_capture_name = query_audio_device_label(true)
+    state.cameras = query_cameras()
+    state.window_titles = query_window_titles(windows_count)
     try {
         std.sys.Fs.make_dir_all(state.recordings_dir)?
     } catch {
@@ -869,6 +976,28 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
         if state.audio_dirty && state.active_handle != 0 {
             sync_audio_channels(state)
             state.audio_dirty = false
+        }
+
+        if state.scene_dirty && state.active_handle != 0 {
+            sync_scene_layers(state)
+            state.scene_dirty = false
+        }
+
+        state.drag_crop_mode = bc_ffi.BcNative.os_alt_down()
+
+        if state.pending_pick_image {
+            state.pending_pick_image = false
+            let ibuf: Vec<u8> = []
+            for _ in 0..512 { ibuf.push(0) }
+            let n = bc_ffi.BcNative.os_pick_image_file(mut ibuf.items.slice_mut(0, 512))
+            if n > 0 {
+                let path = query_utf8_buf(n, ibuf)
+                if path.len() > 0 && state.active_scene < state.scenes.len() && state.pick_image_idx < state.scenes[state.active_scene].items.len() {
+                    state.scenes[state.active_scene].items[state.pick_image_idx].kind = bc_core.LayerKind.Image { path: path.clone() }
+                    state.scene_dirty = true
+                    state.status_notice = "Selected image: ${path}"
+                }
+            }
         }
 
         if state.tick_count % 60 == 0 {
