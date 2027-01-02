@@ -711,12 +711,37 @@ void bc_scale_pitched_bgra_box(const uint8_t *src, uint32_t sw, uint32_t sh, siz
     }
 }
 
+static SRWLOCK g_win_cache_lock = SRWLOCK_INIT;
+static BcWindowItem g_win_cache[64];
+static uint32_t g_win_cache_count = 0;
+static ULONGLONG g_win_cache_ms = 0;
+
 uint64_t bc_source_window_hwnd(uint32_t index) {
+    ULONGLONG now = GetTickCount64();
+    AcquireSRWLockShared(&g_win_cache_lock);
+    bool fresh = g_win_cache_ms > 0 && (now - g_win_cache_ms) < 500;
+    uint64_t cached = (fresh && index < g_win_cache_count) ? g_win_cache[index].hwnd : 0;
+    ReleaseSRWLockShared(&g_win_cache_lock);
+    if (fresh && (cached == 0 || IsWindow((HWND)(uintptr_t)cached))) {
+        return cached;
+    }
     BcWindowItem arr[64];
     uint32_t count = list_windows(arr, 64);
+    AcquireSRWLockExclusive(&g_win_cache_lock);
+    memcpy(g_win_cache, arr, sizeof(BcWindowItem) * count);
+    g_win_cache_count = count;
+    g_win_cache_ms = now;
+    ReleaseSRWLockExclusive(&g_win_cache_lock);
     if (index >= count) return 0;
     return arr[index].hwnd;
 }
+
+static SRWLOCK g_wcap_lock = SRWLOCK_INIT;
+static HDC g_wcap_dc = NULL;
+static HBITMAP g_wcap_bmp = NULL;
+static void *g_wcap_bits = NULL;
+static uint32_t g_wcap_w = 0;
+static uint32_t g_wcap_h = 0;
 
 bool bc_win_capture_bgra(uint64_t hwnd_u64, uint8_t **buf, size_t *cap_bytes, uint32_t *out_w, uint32_t *out_h) {
     if (!hwnd_u64 || !buf || !cap_bytes || !out_w || !out_h) return false;
@@ -738,37 +763,73 @@ bool bc_win_capture_bgra(uint64_t hwnd_u64, uint8_t **buf, size_t *cap_bytes, ui
     }
     HDC hdc_win = GetDC(hwnd);
     if (!hdc_win) return false;
-    HDC hdc_mem = CreateCompatibleDC(hdc_win);
-    BITMAPINFO bi = {0};
-    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bi.bmiHeader.biWidth = (LONG)uw;
-    bi.bmiHeader.biHeight = -(LONG)uh;
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    bi.bmiHeader.biCompression = BI_RGB;
-    void *bits = NULL;
-    HBITMAP bmp = CreateDIBSection(hdc_mem, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
     bool ok = false;
-    if (bmp && bits) {
-        HGDIOBJ old = SelectObject(hdc_mem, bmp);
-        if (!PrintWindow(hwnd, hdc_mem, 2u | 1u)) {
-            (void)BitBlt(hdc_mem, 0, 0, (int)uw, (int)uh, hdc_win, 0, 0, SRCCOPY);
+    AcquireSRWLockExclusive(&g_wcap_lock);
+    if (!g_wcap_dc || !g_wcap_bmp || g_wcap_w != uw || g_wcap_h != uh) {
+        if (g_wcap_bmp) { DeleteObject(g_wcap_bmp); g_wcap_bmp = NULL; }
+        if (g_wcap_dc) { DeleteDC(g_wcap_dc); g_wcap_dc = NULL; }
+        g_wcap_bits = NULL;
+        g_wcap_dc = CreateCompatibleDC(hdc_win);
+        if (g_wcap_dc) {
+            BITMAPINFO bi = {0};
+            bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            bi.bmiHeader.biWidth = (LONG)uw;
+            bi.bmiHeader.biHeight = -(LONG)uh;
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            bi.bmiHeader.biCompression = BI_RGB;
+            g_wcap_bmp = CreateDIBSection(g_wcap_dc, &bi, DIB_RGB_COLORS, &g_wcap_bits, NULL, 0);
+            if (g_wcap_bmp) {
+                SelectObject(g_wcap_dc, g_wcap_bmp);
+                g_wcap_w = uw;
+                g_wcap_h = uh;
+            }
         }
-        memcpy(*buf, bits, need);
+    }
+    if (g_wcap_dc && g_wcap_bmp && g_wcap_bits) {
+        if (!PrintWindow(hwnd, g_wcap_dc, 2u | 1u)) {
+            (void)BitBlt(g_wcap_dc, 0, 0, (int)uw, (int)uh, hdc_win, 0, 0, SRCCOPY);
+        }
+        memcpy(*buf, g_wcap_bits, need);
         for (size_t i = 3; i < need; i += 4) (*buf)[i] = 255u;
-        SelectObject(hdc_mem, old);
         *out_w = uw;
         *out_h = uh;
         ok = true;
     }
-    if (bmp) DeleteObject(bmp);
-    DeleteDC(hdc_mem);
+    ReleaseSRWLockExclusive(&g_wcap_lock);
     ReleaseDC(hwnd, hdc_win);
     return ok;
 }
 
+static SRWLOCK g_txt_cache_lock = SRWLOCK_INIT;
+static char g_txt_cache_utf8[192] = {0};
+static uint32_t g_txt_cache_px = 0;
+static uint32_t g_txt_cache_col = 0;
+static uint8_t *g_txt_cache_bgra = NULL;
+static size_t g_txt_cache_cap = 0;
+static uint32_t g_txt_cache_w = 0;
+static uint32_t g_txt_cache_h = 0;
+
 bool bc_render_text_bgra(const char *utf8, uint32_t font_px, uint32_t color_rgba, uint8_t **buf, size_t *cap_bytes, uint32_t *out_w, uint32_t *out_h) {
     if (!utf8 || !utf8[0] || !buf || !cap_bytes || !out_w || !out_h) return false;
+    AcquireSRWLockShared(&g_txt_cache_lock);
+    if (g_txt_cache_bgra && g_txt_cache_w > 0 && g_txt_cache_h > 0 &&
+        g_txt_cache_px == font_px && g_txt_cache_col == color_rgba &&
+        strncmp(g_txt_cache_utf8, utf8, sizeof(g_txt_cache_utf8) - 1) == 0) {
+        size_t cneed = (size_t)g_txt_cache_w * (size_t)g_txt_cache_h * 4;
+        if (*cap_bytes < cneed) {
+            uint8_t *nb = (uint8_t *)realloc(*buf, cneed);
+            if (!nb) { ReleaseSRWLockShared(&g_txt_cache_lock); return false; }
+            *buf = nb;
+            *cap_bytes = cneed;
+        }
+        memcpy(*buf, g_txt_cache_bgra, cneed);
+        *out_w = g_txt_cache_w;
+        *out_h = g_txt_cache_h;
+        ReleaseSRWLockShared(&g_txt_cache_lock);
+        return true;
+    }
+    ReleaseSRWLockShared(&g_txt_cache_lock);
     wchar_t wtext[192];
     int wn = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wtext, 191);
     if (wn <= 1) return false;
@@ -827,6 +888,20 @@ bool bc_render_text_bgra(const char *utf8, uint32_t font_px, uint32_t color_rgba
             dst[i + 2] = tr;
             dst[i + 3] = mask;
         }
+        AcquireSRWLockExclusive(&g_txt_cache_lock);
+        if (g_txt_cache_cap < need) {
+            uint8_t *cb = (uint8_t *)realloc(g_txt_cache_bgra, need);
+            if (cb) { g_txt_cache_bgra = cb; g_txt_cache_cap = need; }
+        }
+        if (g_txt_cache_bgra && g_txt_cache_cap >= need) {
+            memcpy(g_txt_cache_bgra, dst, need);
+            strncpy_s(g_txt_cache_utf8, sizeof(g_txt_cache_utf8), utf8, _TRUNCATE);
+            g_txt_cache_px = font_px;
+            g_txt_cache_col = color_rgba;
+            g_txt_cache_w = w;
+            g_txt_cache_h = h;
+        }
+        ReleaseSRWLockExclusive(&g_txt_cache_lock);
         SelectObject(hdc, old_bmp);
         *out_w = w;
         *out_h = h;

@@ -721,17 +721,12 @@ static DWORD WINAPI session_worker(LPVOID param) {
         LONGLONG rem_qpc = target_qpc - qpc_now.QuadPart;
         if (rem_qpc > 0) {
             LONGLONG wait_100ns = (rem_qpc * 10000000LL) / qpf.QuadPart;
-            if (htimer && wait_100ns > 10000LL) {
+            if (htimer && wait_100ns > 2000LL) {
                 LARGE_INTEGER due;
-                due.QuadPart = -(wait_100ns - 5000LL);
+                due.QuadPart = -wait_100ns;
                 if (SetWaitableTimer(htimer, &due, 0, NULL, NULL, FALSE)) {
                     WaitForSingleObject(htimer, 100);
                 }
-            }
-            for (;;) {
-                QueryPerformanceCounter(&qpc_now);
-                if (qpc_now.QuadPart >= target_qpc || InterlockedCompareExchange(&s->stop, 0, 0)) break;
-                SwitchToThread();
             }
         } else if (-rem_qpc > (LONGLONG)(qpc_per_frame * 3.0)) {
             qpc_start.QuadPart = qpc_now.QuadPart - (LONGLONG)((double)frame_no * qpc_per_frame);

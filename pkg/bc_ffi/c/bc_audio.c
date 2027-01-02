@@ -158,6 +158,10 @@ static ChanMeter dsp_process(DspState *st, const BcAudioChannelConfig *cfg, floa
     float user_gain = db_to_gain(cfg->gain_db);
     float makeup = cfg->comp_enabled ? db_to_gain(cfg->comp_makeup_db) : 1.0f;
     float ratio = cfg->comp_ratio > 1.0f ? cfg->comp_ratio : 1.0f;
+    float comp_slope = ratio > 1.0f ? (1.0f - 1.0f / ratio) : 0.0f;
+    float gate_open_lin = cfg->gate_enabled ? db_to_gain(cfg->gate_open_db) : 0.0f;
+    float gate_close_lin = cfg->gate_enabled ? db_to_gain(cfg->gate_close_db) : 0.0f;
+    float comp_thresh_lin = cfg->comp_enabled ? db_to_gain(cfg->comp_threshold_db) : 2.0f;
     float peak_l = 0.0f, peak_r = 0.0f;
     float sum_l = 0.0f, sum_r = 0.0f;
     float max_gr = 0.0f;
@@ -167,31 +171,32 @@ static ChanMeter dsp_process(DspState *st, const BcAudioChannelConfig *cfg, floa
         float r = stereo[i * 2 + 1];
 
         if (cfg->rnnoise) {
-            float yl = 0.985f * (st->hp_prev_y_l + l - st->hp_prev_x_l);
-            float yr = 0.985f * (st->hp_prev_y_r + r - st->hp_prev_x_r);
+            float yl = 0.9895f * (st->hp_prev_y_l + l - st->hp_prev_x_l);
+            float yr = 0.9895f * (st->hp_prev_y_r + r - st->hp_prev_x_r);
             st->hp_prev_x_l = l; st->hp_prev_y_l = yl;
             st->hp_prev_x_r = r; st->hp_prev_y_r = yr;
             l = yl; r = yr;
             float mag = fabsf(l) > fabsf(r) ? fabsf(l) : fabsf(r);
             if (mag < st->noise_floor) {
-                st->noise_floor = st->noise_floor * 0.995f + mag * 0.005f;
+                st->noise_floor = st->noise_floor * 0.997f + mag * 0.003f;
             } else {
-                st->noise_floor = st->noise_floor * 0.9998f + mag * 0.0002f;
+                st->noise_floor = st->noise_floor * 0.99992f + mag * 0.00008f;
             }
-            float snr = mag / (st->noise_floor + 0.0005f);
-            float tgt = snr > 2.2f ? 1.0f : (snr < 1.1f ? 0.08f : 0.08f + (snr - 1.1f) * 0.836f);
-            st->ns_gain += (tgt - st->ns_gain) * 0.02f;
+            float nf = st->noise_floor < 0.0003f ? 0.0003f : (st->noise_floor > 0.015f ? 0.015f : st->noise_floor);
+            float snr = mag / nf;
+            float tgt = snr > 2.6f ? 1.0f : (snr < 1.15f ? 0.25f : 0.25f + (snr - 1.15f) * (0.75f / 1.45f));
+            float coeff = tgt > st->ns_gain ? 0.08f : 0.004f;
+            st->ns_gain += (tgt - st->ns_gain) * coeff;
             l *= st->ns_gain;
             r *= st->ns_gain;
         }
 
-        float lvl = fabsf(l) > fabsf(r) ? fabsf(l) : fabsf(r);
-        float lvl_db = gain_to_db(lvl);
+        float lvl = (cfg->gate_enabled || cfg->comp_enabled) ? (fabsf(l) > fabsf(r) ? fabsf(l) : fabsf(r)) : 0.0f;
 
         if (cfg->gate_enabled) {
             if (st->gate_open) {
-                if (lvl_db < cfg->gate_close_db) st->gate_open = false;
-            } else if (lvl_db >= cfg->gate_open_db) {
+                if (lvl < gate_close_lin) st->gate_open = false;
+            } else if (lvl >= gate_open_lin) {
                 st->gate_open = true;
             }
             float tgt = st->gate_open ? 1.0f : 0.0f;
@@ -202,10 +207,9 @@ static ChanMeter dsp_process(DspState *st, const BcAudioChannelConfig *cfg, floa
 
         if (cfg->comp_enabled) {
             st->comp_env = st->comp_env * 0.995f + lvl * 0.005f;
-            float env_db = gain_to_db(st->comp_env);
-            if (env_db > cfg->comp_threshold_db && ratio > 1.0f) {
-                float over = env_db - cfg->comp_threshold_db;
-                float gr = over * (1.0f - 1.0f / ratio);
+            if (st->comp_env > comp_thresh_lin && comp_slope > 0.0f) {
+                float over = gain_to_db(st->comp_env) - cfg->comp_threshold_db;
+                float gr = over * comp_slope;
                 if (gr > max_gr) max_gr = gr;
                 float g = db_to_gain(-gr) * makeup;
                 l *= g; r *= g;
@@ -416,6 +420,7 @@ uint32_t bc_audio_device_name(bool capture, uint32_t index, uint8_t *out_ptr, si
 struct BcAudioEngine {
     volatile LONG stop;
     bool record_enabled;
+    volatile LONG active_tracks;
     SRWLOCK cfg_lock;
     BcAudioChannelConfig sys_cfg;
     BcAudioChannelConfig mic_cfg;
@@ -476,9 +481,6 @@ static void run_wasapi_capture(BcAudioEngine *eng, bool is_sys, uint32_t pid, bo
         }
         if (is_sys) {
             flags |= AUDCLNT_STREAMFLAGS_LOOPBACK;
-        } else {
-            flags |= AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
-            ev = CreateEventW(NULL, FALSE, FALSE, NULL);
         }
     }
 
@@ -544,12 +546,12 @@ static void run_wasapi_capture(BcAudioEngine *eng, bool is_sys, uint32_t pid, bo
             WaitForSingleObject(ev, 20);
         } else if (poll_timer) {
             LARGE_INTEGER due;
-            due.QuadPart = -30000LL;
+            due.QuadPart = is_sys ? -100000LL : -50000LL;
             if (SetWaitableTimer(poll_timer, &due, 0, NULL, NULL, FALSE)) {
-                WaitForSingleObject(poll_timer, 20);
+                WaitForSingleObject(poll_timer, 25);
             }
         } else {
-            Sleep(2);
+            Sleep(is_sys ? 10 : 5);
         }
     }
     if (poll_timer) CloseHandle(poll_timer);
@@ -717,9 +719,11 @@ static DWORD WINAPI mixer_thread(LPVOID param) {
                 mix_blk[i] = v;
             }
             ring_push(&eng->mix_out, mix_blk, BC_BLOCK_SAMPLES);
-            ring_push(&eng->sys_out, sys_blk, BC_BLOCK_SAMPLES);
-            ring_push(&eng->mic_out, mic_blk, BC_BLOCK_SAMPLES);
-            ring_push(&eng->mix2_out, mix_blk, BC_BLOCK_SAMPLES);
+            if (InterlockedCompareExchange(&eng->active_tracks, 0, 0) > 1) {
+                ring_push(&eng->sys_out, sys_blk, BC_BLOCK_SAMPLES);
+                ring_push(&eng->mic_out, mic_blk, BC_BLOCK_SAMPLES);
+                ring_push(&eng->mix2_out, mix_blk, BC_BLOCK_SAMPLES);
+            }
         }
 
         block_no++;
@@ -814,6 +818,7 @@ BcAudioEngine *bc_audio_engine_start(bool record_enabled) {
     BcAudioEngine *eng = (BcAudioEngine *)calloc(1, sizeof(BcAudioEngine));
     if (!eng) return NULL;
     eng->record_enabled = record_enabled;
+    eng->active_tracks = 1;
     InitializeSRWLock(&eng->cfg_lock);
     InitializeSRWLock(&eng->meter_lock);
     default_chan_cfg(&eng->sys_cfg);
@@ -885,6 +890,9 @@ void bc_audio_engine_meters(BcAudioEngine *eng, BcAudioMeters *out) {
 }
 
 static FloatRing *select_out_ring(BcAudioEngine *eng, uint32_t track_index) {
+    if (track_index > 0 && eng && InterlockedCompareExchange(&eng->active_tracks, 0, 0) < (LONG)(track_index + 1)) {
+        InterlockedExchange(&eng->active_tracks, (LONG)(track_index + 1));
+    }
     if (track_index == 1) return &eng->sys_out;
     if (track_index == 2) return &eng->mic_out;
     if (track_index == 3) return &eng->mix2_out;
