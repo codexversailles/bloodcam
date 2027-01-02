@@ -22,17 +22,6 @@
 - **Audio Mixer & Filters:** Desktop loopback, microphone, and per-app audio with stereo peak-hold meters, draggable volume sliders, channel hiding, monitoring cycle, noise gate, compressor, and sidechain ducking.
 - **Studio UI & OS Integration:** Pure red-and-black native UI with floating Settings dropdowns, persistent General/Output/Video/Audio/Stream/Hotkey settings, profiles (`Dup`, `Export`, `Del`), global 2-key hotkeys (`Alt+<Key>`), system tray icon with toast notifications, confirm start/stop stream dialogs, auto-record on stream, replay at launch, and **Hide vein from screen capture** (`WDA_EXCLUDEFROMCAPTURE`).
 
-## Performance
-
-Measured with the built-in 10-second hardware self-test (`--selftest 10 ... preview=30`) on the reference Windows test machine (live capture, GPU encoding, preview, and multi-track audio written straight to MP4):
-
-| Preset | Codec & Bitrate | Audio Tracks | 10s Output | Sustained Speed |
-|---|---|---|---|---|
-| 1080p60 | H.264 @ 12 Mbps | 2 | 12.6 MB | ~54 fps (539 frames) |
-| 1440p60 | H.264 @ 20 Mbps | 2 | 21.0 MB | ~54 fps (535 frames) |
-| 1440p60 | HEVC @ 16 Mbps | 2 | 14.7 MB | ~51 fps (509 frames) |
-| 4K60 | H.264 @ 35 Mbps | 1 | 30.1 MB | ~50 fps (502 frames) |
-
 ## Known Limitations / Still In Progress
 
 To be upfront about what is scaffolded or not finished yet:
