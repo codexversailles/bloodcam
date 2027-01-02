@@ -134,31 +134,31 @@ pub fn mods_from_mask(mask: u32) -> KeyMods {
 @derive(Copy, Eq, std.Json)
 pub struct HotkeySettings {
     pub record: DualBinding = DualBinding {
-        primary: .Some(HotkeyBinding { key_code: 0x52, mods: KeyMods { ctrl: true, shift: true } }),
+        primary: .Some(HotkeyBinding { key_code: 0x52, mods: KeyMods { alt: true } }),
         secondary: .None,
     },
     pub pause: DualBinding = DualBinding {
-        primary: .Some(HotkeyBinding { key_code: 0x50, mods: KeyMods { ctrl: true, shift: true } }),
+        primary: .Some(HotkeyBinding { key_code: 0x50, mods: KeyMods { alt: true } }),
         secondary: .None,
     },
     pub stream: DualBinding = DualBinding {
-        primary: .Some(HotkeyBinding { key_code: 0x53, mods: KeyMods { ctrl: true, shift: true } }),
+        primary: .Some(HotkeyBinding { key_code: 0x4C, mods: KeyMods { alt: true } }),
         secondary: .None,
     },
     pub save_replay: DualBinding = DualBinding {
-        primary: .Some(HotkeyBinding { key_code: 0x42, mods: KeyMods { ctrl: true, shift: true } }),
+        primary: .Some(HotkeyBinding { key_code: 0x42, mods: KeyMods { alt: true } }),
         secondary: .None,
     },
     pub screenshot: DualBinding = DualBinding {
-        primary: .Some(HotkeyBinding { key_code: 0x7B, mods: KeyMods { ctrl: true, shift: true } }),
+        primary: .Some(HotkeyBinding { key_code: 0x53, mods: KeyMods { alt: true } }),
         secondary: .None,
     },
     pub mute_system: DualBinding = DualBinding {
-        primary: .Some(HotkeyBinding { key_code: 0x4D, mods: KeyMods { ctrl: true, shift: true } }),
+        primary: .Some(HotkeyBinding { key_code: 0x4D, mods: KeyMods { alt: true } }),
         secondary: .None,
     },
     pub mute_mic: DualBinding = DualBinding {
-        primary: .Some(HotkeyBinding { key_code: 0x4B, mods: KeyMods { ctrl: true, shift: true } }),
+        primary: .Some(HotkeyBinding { key_code: 0x4B, mods: KeyMods { alt: true } }),
         secondary: .None,
     },
     pub ptt_mic: DualBinding = DualBinding {},

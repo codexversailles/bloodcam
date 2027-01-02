@@ -204,7 +204,9 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
     let has_sources = s.active_scene < s.scenes.len() && s.scenes[s.active_scene].items.len() > 0
 
     v.col("preview_area", ui.Box { h: .Fill, gap: 4.0, style: st_stage }) { mut v =>
+        v.on_click(StudioMsg.DeselectSource)
         v.col("preview_center", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.on_click(StudioMsg.DeselectSource)
             if !s.preview_enabled {
                 v.col("preview_off", ui.Box { w: .Fixed(pv_w), h: .Fixed(pv_h), align: .Center, justify: .Center, style: st_frame }) { mut v =>
                     v.text("pv_off_t", "Preview disabled — Enable in View menu", st_sec)

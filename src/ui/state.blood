@@ -116,6 +116,7 @@ pub enum StudioMsg {
     ToggleMinimizeToTray,
     ToggleNotifications,
     ToggleWindowVisibility,
+    DeselectSource,
     QuitApp,
 }
 
@@ -1268,6 +1269,9 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         }
         StudioMsg.ToggleWindowVisibility => {
             s.window_hidden = !s.window_hidden
+        }
+        StudioMsg.DeselectSource => {
+            s.show_gizmo = false
         }
         StudioMsg.QuitApp => {}
     }
