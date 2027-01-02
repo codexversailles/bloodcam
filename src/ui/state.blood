@@ -854,7 +854,13 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         StudioMsg.CycleEncoder(delta) => {
             let total = (s.encoders.len() + 1).to_i32()
             let cur = s.selected_encoder.to_i32()
-            s.selected_encoder = ((cur + delta + total) % total).to_u32()
+            let next_ix = ((cur + delta + total) % total).to_u32()
+            s.selected_encoder = next_ix
+            s.config.output.encoder = if next_ix == 0 {
+                bc_core.EncoderPreference.Auto
+            } else {
+                bc_core.EncoderPreference.Hardware
+            }
             s.settings_dirty = true
         }
         StudioMsg.PickSourceImage(idx) => {

@@ -573,6 +573,11 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
     state.cameras = query_cameras()
     state.window_titles = query_window_titles(windows_count)
     state.encoders = query_encoders(codec_to_u32(state.config.output.codec))
+    state.selected_encoder = match state.config.output.encoder {
+        bc_core.EncoderPreference.Auto => 0,
+        bc_core.EncoderPreference.Hardware => if state.encoders.len() > 0 { 1 } else { 0 },
+        bc_core.EncoderPreference.Software => if state.encoders.len() > 0 { state.encoders.len().to_u32() } else { 0 },
+    }
     try {
         std.sys.Fs.make_dir_all(state.recordings_dir)?
     } catch {

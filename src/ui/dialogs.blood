@@ -91,7 +91,7 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
     let st_grp = v.style(style_setting_card())
     let st_kbd = v.style(style_kbd())
 
-    v.col("modal_settings", ui.Box { w: .Fixed(720.0), h: .Fixed(500.0), gap: 0.0, style: st_card }) { mut v =>
+    v.col("modal_settings", ui.Box { w: .Fixed(780.0), h: .Fixed(500.0), gap: 0.0, style: st_card }) { mut v =>
         v.row("set_hdr", ui.Box { w: .Fill, h: .Fixed(40.0), align: .Center }.with_pad_xy(16.0, 0.0)) { mut v =>
             v.text("set_title", bc_core.tr(s.lang, bc_core.UiKey.BtnSettings), st_txt)
         }
@@ -150,39 +150,49 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                             }
                             v.button_styled("str_key_vis", if s.show_stream_key { "Hide" } else { "Show" }, st_btn, StudioMsg.ToggleShowStreamKey)
                         }
-                        v.row("str_br_row", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("str_br_l", "Video Bitrate", st_sec)
+                        v.row("str_br_row", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                            v.col("str_br_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
+                                v.text("str_br_l", "Video Bitrate", st_sec)
+                            }
                             v.row("str_br_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
                                 v.button_styled("br_dn", "-500", st_btn, StudioMsg.AdjustStreamBitrate(-500))
                                 v.text("str_br_v", "${s.config.stream.bitrate_kbps} kbps", st_txt)
                                 v.button_styled("br_up", "+500", st_btn, StudioMsg.AdjustStreamBitrate(500))
                             }
                         }
-                        v.row("str_dl_row", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("str_dl_l", "Stream Delay", st_sec)
+                        v.row("str_dl_row", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                            v.col("str_dl_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
+                                v.text("str_dl_l", "Stream Delay", st_sec)
+                            }
                             v.row("str_dl_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
                                 v.button_styled("dl_dn", "-5s", st_btn, StudioMsg.AdjustStreamDelay(-5))
                                 v.text("str_dl_v", "${s.config.stream.delay_secs} s", st_txt)
                                 v.button_styled("dl_up", "+5s", st_btn, StudioMsg.AdjustStreamDelay(5))
                             }
                         }
-                        v.row("str_cfm_row", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("str_cfm_l", "Confirm Before Going Live", st_sec)
+                        v.row("str_cfm_row", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                            v.col("str_cfm_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
+                                v.text("str_cfm_l", "Confirm Go-Live", st_sec)
+                            }
                             v.button_styled("str_cfm_b", if s.config.stream.confirm_stream { "On" } else { "Off" }, if s.config.stream.confirm_stream { st_pri } else { st_btn }, StudioMsg.ToggleConfirmStream)
                         }
                     }
                     SettingsTab.Output => {
                         draw_section_title(mut v, "sec_enc", "Recording Encoder")
-                        v.row("out_codec_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("out_c_l", "Video Codec", st_sec)
+                        v.row("out_codec_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                            v.col("out_c_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
+                                v.text("out_c_l", "Video Codec", st_sec)
+                            }
                             v.row("out_codecs", ui.Box { gap: 6.0 }) { mut v =>
                                 draw_choice_pill(mut v, "c_h264", "H.264", s.config.output.codec == bc_core.VideoCodec.H264, StudioMsg.SetCodec(bc_core.VideoCodec.H264))
                                 draw_choice_pill(mut v, "c_hevc", "HEVC", s.config.output.codec == bc_core.VideoCodec.Hevc, StudioMsg.SetCodec(bc_core.VideoCodec.Hevc))
                                 draw_choice_pill(mut v, "c_av1", "AV1", s.config.output.codec == bc_core.VideoCodec.Av1, StudioMsg.SetCodec(bc_core.VideoCodec.Av1))
                             }
                         }
-                        v.row("out_q_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("out_q_l", "Quality Preset", st_sec)
+                        v.row("out_q_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                            v.col("out_q_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
+                                v.text("out_q_l", "Quality Preset", st_sec)
+                            }
                             v.row("out_q", ui.Box { gap: 6.0 }) { mut v =>
                                 draw_choice_pill(mut v, "q_lo", "Low", s.config.output.quality == bc_core.Quality.Low, StudioMsg.SetQuality(bc_core.Quality.Low))
                                 draw_choice_pill(mut v, "q_med", "Medium", s.config.output.quality == bc_core.Quality.Medium, StudioMsg.SetQuality(bc_core.Quality.Medium))
@@ -196,9 +206,11 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                         } else {
                             "Auto (GPU preferred)".clone()
                         }
-                        v.row("out_enc_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("out_enc_l", "Encoder Device", st_sec)
-                            v.row("out_enc_c", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                        v.row("out_enc_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                            v.col("out_enc_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
+                                v.text("out_enc_l", "Encoder Device", st_sec)
+                            }
+                            v.row("out_enc_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
                                 v.button_styled("out_enc_p", "◀", st_btn, StudioMsg.CycleEncoder(-1))
                                 v.text("out_enc_v", enc_lbl, st_txt)
                                 v.button_styled("out_enc_n", "▶", st_btn, StudioMsg.CycleEncoder(1))
@@ -247,8 +259,10 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                     }
                     SettingsTab.Video => {
                         draw_section_title(mut v, "sec_vid", "Canvas & Output")
-                        v.row("vid_res_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("vid_r_l", "Resolution", st_sec)
+                        v.row("vid_res_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                            v.col("vid_r_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
+                                v.text("vid_r_l", "Resolution", st_sec)
+                            }
                             v.row("vid_res", ui.Box { gap: 6.0 }) { mut v =>
                                 draw_choice_pill(mut v, "r_nat", "Native", s.config.output.resolution == bc_core.Resolution.Native, StudioMsg.SetResolutionPreset(0))
                                 draw_choice_pill(mut v, "r_1440", "1440p", s.config.output.resolution == bc_core.Resolution.P1440, StudioMsg.SetResolutionPreset(1))
@@ -256,8 +270,10 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                                 draw_choice_pill(mut v, "r_720", "720p", s.config.output.resolution == bc_core.Resolution.P720, StudioMsg.SetResolutionPreset(4))
                             }
                         }
-                        v.row("vid_fps_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("vid_f_l", "Framerate", st_sec)
+                        v.row("vid_fps_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                            v.col("vid_f_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
+                                v.text("vid_f_l", "Framerate", st_sec)
+                            }
                             v.row("vid_fps", ui.Box { gap: 6.0 }) { mut v =>
                                 draw_choice_pill(mut v, "fps_30", "30 FPS", s.config.output.fps == 30, StudioMsg.SetFps(30))
                                 draw_choice_pill(mut v, "fps_60", "60 FPS", s.config.output.fps == 60, StudioMsg.SetFps(60))
