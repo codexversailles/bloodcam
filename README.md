@@ -67,8 +67,6 @@ blood build vein.main --release --lto=thin -o dist/vein.exe
 | `pkg/bc_proto/` | MP4 recording & repair, replay buffer, streaming protocols, local ingest, and overlays |
 | `pkg/bc_ffi/` | Native Windows C engine for screen capture, GPU encoding, audio, networking, and OS tools |
 
-| `map/` | System map (`AGENTS.md`, `objects/`, `processes/`, `effects/`) — module roles and change-impact index |
-
 ## Status
 
 In active development (all 34 automated tests passing). Recently completed:
