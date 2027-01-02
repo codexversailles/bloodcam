@@ -37,9 +37,48 @@ fn draw_choice_pill(mut v: ui.View<StudioMsg>, key: str, label: str, active: boo
     }
 }
 
+fn draw_check_row(mut v: ui.View<StudioMsg>, key: str, row_label: str, label: str, checked: bool, move msg: StudioMsg) {
+    let st_sec = v.style(style_text_secondary())
+    let st_txt = v.style(style_text_primary())
+    let st_on = v.style(style_button_primary())
+    let st_off = v.style(style_input_box())
+    let st_of = v.style(style_text_on_fill())
+
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(26.0), gap: 12.0, align: .Center }) { mut v =>
+        v.col("${key}_lbl_c", ui.Box { w: .Fixed(118.0) }) { mut v =>
+            v.text("${key}_lbl", row_label, st_sec)
+        }
+        v.row("${key}_hit", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            v.on_click(move msg)
+            v.row("${key}_box", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), justify: .Center, align: .Center, style: if checked { st_on } else { st_off } }) { mut v =>
+                if checked {
+                    v.text("${key}_chk", "✓", st_of)
+                }
+            }
+            v.text("${key}_txt", label, st_txt)
+        }
+    }
+}
+
+fn draw_dropdown_row(mut v: ui.View<StudioMsg>, key: str, row_label: str, value: str, move msg: StudioMsg) {
+    let st_sec = v.style(style_text_secondary())
+    let st_txt = v.style(style_text_primary())
+    let st_dd = v.style(style_dropdown())
+
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(30.0), gap: 12.0, align: .Center }) { mut v =>
+        v.col("${key}_lbl_c", ui.Box { w: .Fixed(118.0) }) { mut v =>
+            v.text("${key}_lbl", row_label, st_sec)
+        }
+        v.row("${key}_dd", ui.Box { w: .Fixed(248.0), h: .Fixed(28.0), justify: .SpaceBetween, align: .Center, style: st_dd }) { mut v =>
+            v.on_click(move msg)
+            v.text("${key}_val", value, st_txt)
+            v.text("${key}_arr", "▾", st_sec)
+        }
+    }
+}
+
 fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMsg>) {
     let st_card = v.style(style_modal_card())
-    let st_hdr = v.style(style_dock_header())
     let st_side = v.style(style_modal_sidebar())
     let st_foot = v.style(style_modal_footer())
     let st_line = v.style(style_hairline())
@@ -52,15 +91,13 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
     let st_grp = v.style(style_setting_card())
     let st_kbd = v.style(style_kbd())
 
-    v.col("modal_settings", ui.Box { w: .Fixed(720.0), h: .Fixed(490.0), gap: 0.0, style: st_card }) { mut v =>
-        v.row("set_hdr", ui.Box { w: .Fill, h: .Fixed(32.0), justify: .SpaceBetween, align: .Center, style: st_hdr }) { mut v =>
+    v.col("modal_settings", ui.Box { w: .Fixed(720.0), h: .Fixed(500.0), gap: 0.0, style: st_card }) { mut v =>
+        v.row("set_hdr", ui.Box { w: .Fill, h: .Fixed(40.0), align: .Center }.with_pad_xy(16.0, 0.0)) { mut v =>
             v.text("set_title", bc_core.tr(s.lang, bc_core.UiKey.BtnSettings), st_txt)
-            v.button_styled("set_x", "✕", st_btn, StudioMsg.CloseModal)
         }
-        v.rect("set_sep1", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
 
         v.row("set_main", ui.Box { h: .Fill, gap: 0.0 }) { mut v =>
-            v.col("set_sidebar", ui.Box { w: .Fixed(156.0), h: .Fill, gap: 2.0, style: st_side }) { mut v =>
+            v.col("set_sidebar", ui.Box { w: .Fixed(152.0), h: .Fill, gap: 2.0, style: st_side }.with_pad_xy(8.0, 4.0)) { mut v =>
                 draw_sidebar_item(mut v, "t_gen", bc_core.tr(s.lang, bc_core.UiKey.TabGeneral), tab == SettingsTab.General, SettingsTab.General)
                 draw_sidebar_item(mut v, "t_str", bc_core.tr(s.lang, bc_core.UiKey.TabStream), tab == SettingsTab.Stream, SettingsTab.Stream)
                 draw_sidebar_item(mut v, "t_out", bc_core.tr(s.lang, bc_core.UiKey.TabOutput), tab == SettingsTab.Output, SettingsTab.Output)
@@ -70,28 +107,23 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
             }
             v.rect("set_vsep", ui.Box { w: .Fixed(1.0), h: .Fill, style: st_line })
 
-            v.col("set_pane", ui.Box { w: .Fill, h: .Fill, gap: 12.0 }.with_pad_all(16.0)) { mut v =>
+            v.col("set_pane", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }.with_pad_xy(20.0, 6.0)) { mut v =>
                 match tab {
                     SettingsTab.General => {
-                        draw_section_title(mut v, "sec_lang", "Language")
-                        let langs = bc_core.all_languages()
-                        v.row("gen_langs_1", ui.Box { gap: 6.0 }) { mut v =>
-                            for i in 0..6 {
-                                let l = langs[i]
-                                draw_choice_pill(mut v, "lg_${i}", bc_core.language_code(l), s.lang == l, StudioMsg.SetLanguage(l))
+                        v.text("gen_head", bc_core.tr(s.lang, bc_core.UiKey.TabGeneral), st_sec)
+                        draw_dropdown_row(mut v, "gen_lang", "Language", "Automatic (${bc_core.language_code(s.lang)})", StudioMsg.CycleLanguage)
+                        v.row("gen_dir_row", ui.Box { w: .Fill, h: .Fixed(30.0), gap: 12.0, align: .Center }) { mut v =>
+                            v.col("gen_dir_lc", ui.Box { w: .Fixed(118.0) }) { mut v =>
+                                v.text("gen_dir_l", "Recordings", st_sec)
+                            }
+                            v.row("gen_dir_box", ui.Box { w: .Fill, h: .Fixed(28.0), justify: .SpaceBetween, align: .Center, style: st_in }) { mut v =>
+                                v.text("gen_dir_v", s.recordings_dir, st_txt)
+                                v.button_styled("gen_dir_open", "Open", st_btn, StudioMsg.OpenRecordingsFolder)
                             }
                         }
-                        v.row("gen_langs_2", ui.Box { gap: 6.0 }) { mut v =>
-                            for i in 6..12 {
-                                let l = langs[i]
-                                draw_choice_pill(mut v, "lg_${i}", bc_core.language_code(l), s.lang == l, StudioMsg.SetLanguage(l))
-                            }
-                        }
-                        draw_section_title(mut v, "sec_rec_dir", "Recording Folder")
-                        v.row("gen_dir_row", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center, style: st_in }) { mut v =>
-                            v.text("gen_dir_v", s.recordings_dir, st_txt)
-                            v.button_styled("gen_dir_open", "Open", st_btn, StudioMsg.OpenRecordingsFolder)
-                        }
+                        draw_check_row(mut v, "gen_ask_str", "Stream", "Ask before starting the stream", s.config.stream.confirm_stream, StudioMsg.ToggleConfirmStream)
+                        draw_check_row(mut v, "gen_rep_boot", "Output", "Enable replay buffer", s.replay_active, StudioMsg.ToggleReplay)
+                        draw_check_row(mut v, "gen_prev_on", "Preview", "Enable live studio preview", s.preview_enabled, StudioMsg.TogglePreviewEnabled)
                     }
                     SettingsTab.Stream => {
                         draw_section_title(mut v, "sec_svc", "Destination Service")
@@ -268,13 +300,13 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
 
         v.rect("set_sep2", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
         v.row("set_footer", ui.Box { w: .Fill, justify: .End, align: .Center, gap: 8.0, style: st_foot }) { mut v =>
-            v.row("set_cancel", ui.Box { w: .Fixed(84.0), h: .Fixed(28.0), justify: .Center, align: .Center, style: st_btn }) { mut v =>
-                v.on_click(StudioMsg.CloseModal)
-                v.text("set_cancel_t", "Cancel", st_txt)
-            }
             v.row("set_ok", ui.Box { w: .Fixed(84.0), h: .Fixed(28.0), justify: .Center, align: .Center, style: st_pri }) { mut v =>
                 v.on_click(StudioMsg.CloseModal)
                 v.text("set_ok_t", "OK", st_on_fill)
+            }
+            v.row("set_cancel", ui.Box { w: .Fixed(84.0), h: .Fixed(28.0), justify: .Center, align: .Center, style: st_btn }) { mut v =>
+                v.on_click(StudioMsg.CloseModal)
+                v.text("set_cancel_t", "Cancel", st_txt)
             }
         }
     }
