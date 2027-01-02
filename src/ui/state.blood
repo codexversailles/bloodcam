@@ -262,6 +262,7 @@ pub struct StudioState {
     pub check_updates_at_startup: bool,
     pub hide_from_capture: bool,
     pub capture_excl_dirty: bool,
+    pub preview_dirty: bool,
     pub bitrate_history: Vec<u32>,
 }
 
@@ -417,6 +418,7 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         check_updates_at_startup: false,
         hide_from_capture: false,
         capture_excl_dirty: false,
+        preview_dirty: false,
         bitrate_history: [],
     }
 }
@@ -436,6 +438,18 @@ pub fn codec_label(c: bc_core.VideoCodec) -> str {
         bc_core.VideoCodec.H264 => "H.264",
         bc_core.VideoCodec.Hevc => "HEVC",
         bc_core.VideoCodec.Av1 => "AV1",
+    }
+}
+
+pub fn canvas_dims(r: bc_core.Resolution) -> (u32, u32) {
+    match r {
+        bc_core.Resolution.P1440 => (2560, 1440),
+        bc_core.Resolution.P1080 => (1920, 1080),
+        bc_core.Resolution.P936 => (1664, 936),
+        bc_core.Resolution.P720 => (1280, 720),
+        bc_core.Resolution.P480 => (854, 480),
+        bc_core.Resolution.Custom { width, height } => (bc_core.even_floor(width), bc_core.even_floor(height)),
+        bc_core.Resolution.Native => (1920, 1080),
     }
 }
 
@@ -828,10 +842,11 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 }
                 s.scenes[s.active_scene].items[idx].fit = nf
                 if nf == bc_core.Fit.Stretch || nf == bc_core.Fit.Contain {
+                    let (cw, ch) = canvas_dims(s.config.output.resolution)
                     s.scenes[s.active_scene].items[idx].transform.x = 0.0
                     s.scenes[s.active_scene].items[idx].transform.y = 0.0
-                    s.scenes[s.active_scene].items[idx].transform.width = 1920.0
-                    s.scenes[s.active_scene].items[idx].transform.height = 1080.0
+                    s.scenes[s.active_scene].items[idx].transform.width = cw.to_f32()
+                    s.scenes[s.active_scene].items[idx].transform.height = ch.to_f32()
                 }
                 s.scene_dirty = true
             }
@@ -976,8 +991,11 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             if s.active_scene >= s.scenes.len() || ev.rect.w <= 1.0 || ev.rect.h <= 1.0 {
                 return
             }
-            let sx = 1920.0 / ev.rect.w
-            let sy = 1080.0 / ev.rect.h
+            let (cw_u, ch_u) = canvas_dims(s.config.output.resolution)
+            let cw_f = cw_u.to_f32()
+            let ch_f = ch_u.to_f32()
+            let sx = cw_f / ev.rect.w
+            let sy = ch_f / ev.rect.h
             let cx = (ev.x - ev.rect.x) * sx
             let cy = (ev.y - ev.rect.y) * sy
             match ev.kind {
@@ -1026,7 +1044,8 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                     if s.drag_active && s.selected_source < s.scenes[s.active_scene].items.len() {
                         let dx = (ev.x - ev.start_x) * sx
                         let dy = (ev.y - ev.start_y) * sy
-                        let canvas = bc_core.CanvasSize { width: 1920, height: 1080 }
+                        let (cw_u, ch_u) = canvas_dims(s.config.output.resolution)
+                        let canvas = bc_core.CanvasSize { width: cw_u, height: ch_u }
                         if s.drag_handle == 8 {
                             let raw = bc_core.RectF {
                                 x: s.drag_start_rect.x + dx,
@@ -1334,14 +1353,22 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             s.settings_dirty = true
         }
         StudioMsg.SetResolutionPreset(p) => {
+            let (old_w, old_h) = canvas_dims(s.config.output.resolution)
             s.config.output.resolution = match p {
                 0 => bc_core.Resolution.Native,
                 1 => bc_core.Resolution.P1440,
                 2 => bc_core.Resolution.P1080,
                 3 => bc_core.Resolution.P936,
                 4 => bc_core.Resolution.P720,
+                6 => bc_core.Resolution.Custom { width: 1080, height: 1920 },
+                7 => bc_core.Resolution.Custom { width: 720, height: 1280 },
                 _ => bc_core.Resolution.P480,
             }
+            let (new_w, new_h) = canvas_dims(s.config.output.resolution)
+            if (old_h > old_w) != (new_h > new_w) {
+                s.preview_dirty = true
+            }
+            s.scene_dirty = true
             s.settings_dirty = true
         }
         StudioMsg.SetFps(fps) => {

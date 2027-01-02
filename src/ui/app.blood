@@ -164,13 +164,18 @@ fn sync_scene_layers(s: StudioState) needs { bc_ffi.BcNative } {
             bc_core.MotionBlurMode.Temporal => if it.motion_blur.shutter_deg <= 90 { 0.45 } else { 0.85 },
             bc_core.MotionBlurMode.Directional => 1.35,
         }
+        let (cw_u, ch_u) = canvas_dims(s.config.output.resolution)
+        let nx = (it.transform.x / cw_u.to_f32()) * 1920.0
+        let ny = (it.transform.y / ch_u.to_f32()) * 1080.0
+        let nw = (it.transform.width / cw_u.to_f32()) * 1920.0
+        let nh = (it.transform.height / ch_u.to_f32()) * 1080.0
         layers.push(bc_ffi.BcSceneLayer {
             kind: kind_u32,
             source_index: src_ix,
-            x: it.transform.x,
-            y: it.transform.y,
-            w: it.transform.width,
-            h: it.transform.height,
+            x: nx,
+            y: ny,
+            w: nw,
+            h: nh,
             crop_l: it.crop.left,
             crop_t: it.crop.top,
             crop_r: it.crop.right,
@@ -317,11 +322,14 @@ fn start_encode_session(mut s: StudioState) -> bool needs { bc_ffi.BcNative } {
 
 fn start_preview_session(mut s: StudioState) needs { bc_ffi.BcNative } {
     stop_native_session(mut s)
+    let (cw_u, ch_u) = canvas_dims(s.config.output.resolution)
+    let pw: u32 = if ch_u > cw_u { 720 } else { 1280 }
+    let ph: u32 = if ch_u > cw_u { 1280 } else { 720 }
     let cfg = bc_ffi.BcSessionConfig {
         display_index: 0,
         fps: 60,
-        out_width: 1280,
-        out_height: 720,
+        out_width: pw,
+        out_height: ph,
         crop_x: 0,
         crop_y: 0,
         crop_w: 0,
@@ -1313,6 +1321,12 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
         if state.capture_excl_dirty {
             state.capture_excl_dirty = false
             let _ = bc_ffi.BcNative.shell_set_capture_excluded(state.hide_from_capture)
+        }
+
+        if state.preview_dirty && !is_encode_session && !state.is_recording && !state.is_streaming && !state.replay_active {
+            state.preview_dirty = false
+            start_preview_session(mut state)
+            r.invalidate(ui.app.MAIN)
         }
 
         if state.pending_pick_folder {

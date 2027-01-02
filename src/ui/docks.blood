@@ -145,14 +145,16 @@ pub fn draw_menu_popup(s: StudioState, mut v: ui.View<StudioMsg>) {
     }
 }
 
-fn fit_preview_16_9(win_w: f32, win_h: f32) -> (f32, f32) {
+fn fit_preview_aspect(win_w: f32, win_h: f32, cw: u32, ch: u32) -> (f32, f32) {
     let avail_w = if win_w > 240.0 { win_w - 24.0 } else { 240.0 }
     let avail_h = if win_h > 360.0 { win_h - 332.0 } else { 180.0 }
-    let w_from_h = (avail_h * 16.0) / 9.0
+    let cf_w = if cw == 0 { 1920.0 } else { cw.to_f32() }
+    let cf_h = if ch == 0 { 1080.0 } else { ch.to_f32() }
+    let w_from_h = (avail_h * cf_w) / cf_h
     if w_from_h <= avail_w {
         (w_from_h, avail_h)
     } else {
-        (avail_w, (avail_w * 9.0) / 16.0)
+        (avail_w, (avail_w * cf_h) / cf_w)
     }
 }
 
@@ -175,8 +177,9 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
         style_tally_standby()
     })
 
-    let (pv_w, pv_h) = fit_preview_16_9(s.win_w, s.win_h)
-    let zoom_pct = ((pv_w / 1920.0) * 100.0).to_u32()
+    let (cw_u, ch_u) = canvas_dims(s.config.output.resolution)
+    let (pv_w, pv_h) = fit_preview_aspect(s.win_w, s.win_h, cw_u, ch_u)
+    let zoom_pct = ((pv_w / cw_u.to_f32()) * 100.0).to_u32()
 
     let tally_text = if is_truly_live {
         if s.is_recording {
@@ -245,8 +248,8 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
                         if s.show_gizmo && s.active_scene < s.scenes.len() && s.selected_source < s.scenes[s.active_scene].items.len() {
                             let it = s.scenes[s.active_scene].items[s.selected_source]
                             if it.visible {
-                                let sx = pv_w / 1920.0
-                                let sy = pv_h / 1080.0
+                                let sx = pv_w / cw_u.to_f32()
+                                let sy = pv_h / ch_u.to_f32()
                                 let x0 = it.transform.x * sx
                                 let y0 = it.transform.y * sy
                                 let x1 = (it.transform.x + it.transform.width) * sx

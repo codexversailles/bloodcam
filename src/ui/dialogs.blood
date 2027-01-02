@@ -377,6 +377,15 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                                 draw_choice_pill(mut v, "r_720", "720p", s.config.output.resolution == bc_core.Resolution.P720, StudioMsg.SetResolutionPreset(4))
                             }
                         }
+                        v.row("vid_port_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                            v.col("vid_p_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
+                                v.text("vid_p_l", "Vertical (9:16)", st_sec)
+                            }
+                            v.row("vid_port", ui.Box { gap: 6.0 }) { mut v =>
+                                draw_choice_pill(mut v, "r_916_1080", "1080×1920", s.config.output.resolution == bc_core.Resolution.Custom { width: 1080, height: 1920 }, StudioMsg.SetResolutionPreset(6))
+                                draw_choice_pill(mut v, "r_916_720", "720×1280", s.config.output.resolution == bc_core.Resolution.Custom { width: 720, height: 1280 }, StudioMsg.SetResolutionPreset(7))
+                            }
+                        }
                         v.row("vid_fps_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
                             v.col("vid_f_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
                                 v.text("vid_f_l", "Framerate", st_sec)

@@ -31,6 +31,17 @@ test "studio state reducer handles recording streaming scenes sources mixer and 
     assert !s.is_streaming
     assert s.modal == StudioModal.None
 
+    studio_reduce(mut s, StudioMsg.SetResolutionPreset(6))
+    let (vw, vh) = canvas_dims(s.config.output.resolution)
+    assert vw == 1080
+    assert vh == 1920
+    assert s.preview_dirty
+    studio_reduce(mut s, StudioMsg.SetResolutionPreset(7))
+    let (vw2, vh2) = canvas_dims(s.config.output.resolution)
+    assert vw2 == 720
+    assert vh2 == 1280
+    studio_reduce(mut s, StudioMsg.SetResolutionPreset(2))
+
     studio_reduce(mut s, StudioMsg.AddScene)
     assert s.scenes.len() == 2
     studio_reduce(mut s, StudioMsg.AddSource(SourceAddKind.Window))
