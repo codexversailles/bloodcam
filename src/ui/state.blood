@@ -71,6 +71,7 @@ pub enum StudioMsg {
     AdjustSourceFontSize(u64, i32),
     CycleSourceColor(u64),
     CycleSourceBlur(u64),
+    ToggleSourceFlip(u64),
     CycleEncoder(i32),
     PickSourceImage(u64),
     PreviewDrag(ui.DragEvent),
@@ -104,6 +105,12 @@ pub enum StudioMsg {
     SetStreamKey(str),
     ToggleShowStreamKey,
     AdjustStreamDelay(i32),
+    AddExtraTarget,
+    RemoveExtraTarget(u64),
+    ToggleExtraTarget(u64),
+    CycleExtraTargetService(u64),
+    SetExtraTargetUrl(u64, str),
+    SetExtraTargetKey(u64, str),
     SetAudioTracks(u8),
     SelectProfile(u64),
     CreateProfile,
@@ -169,6 +176,8 @@ pub struct StudioState {
     pub settings_path: str,
     pub rtmp_handle: u64,
     pub rtmp_state: u32,
+    pub extra_rtmp_handles: Vec<u64>,
+    pub extra_stream_keys: Vec<str>,
     pub stream_key: str,
     pub show_stream_key: bool,
     pub audio_dirty: bool,
@@ -308,6 +317,8 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         settings_path: "",
         rtmp_handle: 0,
         rtmp_state: 0,
+        extra_rtmp_handles: [],
+        extra_stream_keys: [],
         stream_key: "",
         show_stream_key: false,
         audio_dirty: true,
@@ -1182,8 +1193,74 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         }
         StudioMsg.AdjustStreamDelay(delta) => {
             let cur = s.config.stream.delay_secs.to_i32() + delta
-            let clamped = if cur < 0 { 0 } else if cur > 300 { 300 } else { cur }
+            let clamped = if cur < 0 { 0 } else if cur > 60 { 60 } else { cur }
             s.config.stream.delay_secs = clamped.to_u32()
+            s.settings_dirty = true
+        }
+        StudioMsg.AddExtraTarget => {
+            if s.config.stream.extras.len() < 3 {
+                let n = s.config.stream.extras.len() + 2
+                s.config.stream.extras.push(bc_core.StreamTarget {
+                    id: "extra_${n}",
+                    name: "Target ${n}",
+                    service: bc_core.StreamService.YouTube,
+                    url: "",
+                    key_dpapi_b64: "",
+                    enabled: true,
+                })
+                s.extra_stream_keys.push("")
+                s.settings_dirty = true
+            }
+        }
+        StudioMsg.RemoveExtraTarget(idx) => {
+            if idx < s.config.stream.extras.len() {
+                try {
+                    let _ = s.config.stream.extras.remove(idx)?
+                } catch {
+                    std.NotFound { .. } => {}
+                }
+                if idx < s.extra_stream_keys.len() {
+                    try {
+                        let _ = s.extra_stream_keys.remove(idx)?
+                    } catch {
+                        std.NotFound { .. } => {}
+                    }
+                }
+                s.settings_dirty = true
+            }
+        }
+        StudioMsg.ToggleExtraTarget(idx) => {
+            if idx < s.config.stream.extras.len() {
+                s.config.stream.extras[idx].enabled = !s.config.stream.extras[idx].enabled
+                s.settings_dirty = true
+            }
+        }
+        StudioMsg.CycleExtraTargetService(idx) => {
+            if idx < s.config.stream.extras.len() {
+                let next_svc = match s.config.stream.extras[idx].service {
+                    bc_core.StreamService.Twitch => bc_core.StreamService.YouTube,
+                    bc_core.StreamService.YouTube => bc_core.StreamService.Facebook,
+                    bc_core.StreamService.Facebook => bc_core.StreamService.Kick,
+                    bc_core.StreamService.Kick => bc_core.StreamService.TikTok,
+                    bc_core.StreamService.TikTok => bc_core.StreamService.Custom,
+                    bc_core.StreamService.Custom => bc_core.StreamService.Twitch,
+                }
+                s.config.stream.extras[idx].service = next_svc
+                s.config.stream.extras[idx].url = ""
+                s.settings_dirty = true
+            }
+        }
+        StudioMsg.SetExtraTargetUrl(idx, url) => {
+            if idx < s.config.stream.extras.len() {
+                s.config.stream.extras[idx].url = move url
+                s.settings_dirty = true
+            }
+        }
+        StudioMsg.SetExtraTargetKey(idx, key) => {
+            while s.extra_stream_keys.len() <= idx {
+                s.extra_stream_keys.push("")
+            }
+            s.extra_stream_keys[idx] = move key
             s.settings_dirty = true
         }
         StudioMsg.SetAudioTracks(n) => {
@@ -1269,6 +1346,12 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         }
         StudioMsg.ToggleWindowVisibility => {
             s.window_hidden = !s.window_hidden
+        }
+        StudioMsg.ToggleSourceFlip(idx) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                s.scenes[s.active_scene].items[idx].flip_h = !s.scenes[s.active_scene].items[idx].flip_h
+                s.scene_dirty = true
+            }
         }
         StudioMsg.DeselectSource => {
             s.show_gizmo = false

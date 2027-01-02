@@ -101,6 +101,7 @@ pub struct SceneItem {
     pub kind: LayerKind,
     pub visible: bool = true,
     pub locked: bool = false,
+    pub flip_h: bool = false,
     pub fit: Fit = Fit.Contain,
     pub transform: Transform = Transform {},
     pub crop: Crop = Crop {},

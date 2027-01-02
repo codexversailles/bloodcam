@@ -1,7 +1,7 @@
 #include "bc_internal.h"
 
 #define RTMP_CHUNK_OUT 4096u
-#define RTMP_MAX_QUEUE 512u
+#define RTMP_MAX_QUEUE 2048u
 #define BC_MAX_RTMP 8
 
 typedef struct RtmpUrl {
@@ -262,6 +262,7 @@ static void tr_close(RtmpTransport *t) {
 typedef struct RtmpOutPkt {
     uint32_t track_id;
     uint32_t dts_ms;
+    uint64_t enqueue_ms;
     bool keyframe;
     uint8_t *data;
     size_t len;
@@ -281,6 +282,7 @@ typedef struct RtmpPub {
     uint32_t height;
     uint32_t fps;
     uint32_t bitrate_kbps;
+    volatile LONG delay_ms;
     SRWLOCK lock;
     CONDITION_VARIABLE cv;
     bool need_keyframe;
@@ -439,6 +441,13 @@ static DWORD WINAPI rtmp_worker(LPVOID param) {
             SleepConditionVariableSRW(&p->cv, &p->lock, 15, 0);
         }
         if (p->q_count > 0) {
+            uint32_t dms = (uint32_t)InterlockedCompareExchange(&p->delay_ms, 0, 0);
+            uint64_t now_ms = GetTickCount64();
+            if (dms > 0 && now_ms < p->queue[p->q_head].enqueue_ms + (uint64_t)dms) {
+                SleepConditionVariableSRW(&p->cv, &p->lock, 15, 0);
+                ReleaseSRWLockExclusive(&p->lock);
+                continue;
+            }
             pkt = p->queue[p->q_head];
             p->queue[p->q_head].data = NULL;
             p->q_head = (p->q_head + 1) % RTMP_MAX_QUEUE;
@@ -606,6 +615,16 @@ int32_t bc_rtmp_set_video_config(uint64_t handle, const uint8_t *ptr, size_t len
     return 0;
 }
 
+int32_t bc_rtmp_set_delay(uint64_t handle, uint32_t delay_secs) {
+    if (delay_secs > 60) delay_secs = 60;
+    AcquireSRWLockShared(&g_rtmp_lock);
+    RtmpPub *p = find_rtmp_locked(handle);
+    if (!p) { ReleaseSRWLockShared(&g_rtmp_lock); return BC_ERR_BAD_HANDLE; }
+    InterlockedExchange(&p->delay_ms, (LONG)(delay_secs * 1000u));
+    ReleaseSRWLockShared(&g_rtmp_lock);
+    return 0;
+}
+
 int32_t bc_rtmp_push_packet(uint64_t handle, uint32_t track_id, uint32_t dts_ms, bool keyframe, const uint8_t *ptr, size_t len) {
     if (!ptr || len == 0) return BC_ERR_NULL;
     AcquireSRWLockShared(&g_rtmp_lock);
@@ -633,6 +652,7 @@ int32_t bc_rtmp_push_packet(uint64_t handle, uint32_t track_id, uint32_t dts_ms,
         size_t idx = (p->q_head + p->q_count) % RTMP_MAX_QUEUE;
         p->queue[idx].track_id = track_id;
         p->queue[idx].dts_ms = dts_ms;
+        p->queue[idx].enqueue_ms = GetTickCount64();
         p->queue[idx].keyframe = keyframe;
         p->queue[idx].data = cp;
         p->queue[idx].len = len;

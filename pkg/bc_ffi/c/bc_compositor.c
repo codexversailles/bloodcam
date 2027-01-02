@@ -253,7 +253,8 @@ void bc_comp_draw_bgra(
     float x, float y, float w, float h,
     float cl, float ct, float cr, float cb,
     float opacity,
-    float blur_strength
+    float blur_strength,
+    bool flip_h
 ) {
     if (!c || !c->ready || !bgra || sw < 2 || sh < 2 || w <= 1.0f || h <= 1.0f) return;
     if (!ensure_upload(c, sw, sh)) return;
@@ -277,9 +278,15 @@ void bc_comp_draw_bgra(
         cb_data->dst_rect[1] = y / 1080.0f;
         cb_data->dst_rect[2] = w / 1920.0f;
         cb_data->dst_rect[3] = h / 1080.0f;
-        cb_data->uv_rect[0] = cl;
+        float u_span = (1.0f - cl - cr) > 0.01f ? (1.0f - cl - cr) : 0.01f;
+        if (flip_h) {
+            cb_data->uv_rect[0] = cl + u_span;
+            cb_data->uv_rect[2] = -u_span;
+        } else {
+            cb_data->uv_rect[0] = cl;
+            cb_data->uv_rect[2] = u_span;
+        }
         cb_data->uv_rect[1] = ct;
-        cb_data->uv_rect[2] = (1.0f - cl - cr) > 0.01f ? (1.0f - cl - cr) : 0.01f;
         cb_data->uv_rect[3] = (1.0f - ct - cb) > 0.01f ? (1.0f - ct - cb) : 0.01f;
         cb_data->params[0] = opacity < 0.0f ? 0.0f : (opacity > 1.0f ? 1.0f : opacity);
         cb_data->params[1] = blur_strength;

@@ -140,6 +140,7 @@ typedef struct BcSceneLayer {
     uint32_t color_rgba;
     bool visible;
     bool cursor;
+    bool flip_h;
     float blur_strength;
     uint8_t text[160];
 } BcSceneLayer;
@@ -185,6 +186,7 @@ void bc_tls_poll_drain(uint64_t handle);
 int32_t bc_tls_close(uint64_t handle);
 
 int32_t bc_rtmp_set_video_config(uint64_t handle, const uint8_t *ptr, size_t len);
+int32_t bc_rtmp_set_delay(uint64_t handle, uint32_t delay_secs);
 int32_t bc_rtmp_push_packet(uint64_t handle, uint32_t track_id, uint32_t dts_ms, bool keyframe, const uint8_t *ptr, size_t len);
 
 bool bc_cap_probe_d3d11(void);
@@ -252,7 +254,7 @@ size_t bc_mf_video_copy_config(BcVideoEncoder *enc, uint8_t *out, size_t cap);
 BcCompositor *bc_comp_create(void *d3d_device, uint32_t width, uint32_t height);
 void bc_comp_destroy(BcCompositor *c);
 void bc_comp_begin(BcCompositor *c, uint32_t slot);
-void bc_comp_draw_bgra(BcCompositor *c, const uint8_t *bgra, uint32_t sw, uint32_t sh, float x, float y, float w, float h, float cl, float ct, float cr, float cb, float opacity, float blur_strength);
+void bc_comp_draw_bgra(BcCompositor *c, const uint8_t *bgra, uint32_t sw, uint32_t sh, float x, float y, float w, float h, float cl, float ct, float cr, float cb, float opacity, float blur_strength, bool flip_h);
 bool bc_comp_transition_read_bgra(BcCompositor *c, uint32_t from_slot, uint32_t to_slot, uint32_t out_slot, uint32_t kind, float t, uint8_t **out_buf, size_t *out_cap);
 
 BcAacEncoder *bc_mf_aac_open(uint32_t bitrate_bps);

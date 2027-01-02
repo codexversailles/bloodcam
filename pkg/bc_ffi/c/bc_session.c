@@ -40,7 +40,7 @@ typedef struct BcSession {
     uint64_t snap_seq;
 
     BcAudioEngine *audio;
-    volatile LONGLONG rtmp_handle;
+    volatile LONGLONG rtmp_handles[4];
     HANDLE worker;
 
     SRWLOCK scene_lock;
@@ -70,12 +70,16 @@ static uint64_t g_next_sess_id = 1;
 
 static void emit_pkt_cb(void *ctx, const BcEncodedPacket *pkt) {
     BcSession *s = (BcSession *)ctx;
-    uint64_t rh = (uint64_t)InterlockedCompareExchange64(&s->rtmp_handle, 0, 0);
-    if (rh != 0 && (pkt->track_id == 1 || pkt->track_id == 2)) {
+    if (pkt->track_id == 1 || pkt->track_id == 2) {
         uint32_t dts_ms = (pkt->track_id == 1)
             ? (uint32_t)(pkt->dts / 90ULL)
             : (uint32_t)(pkt->dts / 48ULL);
-        (void)bc_rtmp_push_packet(rh, pkt->track_id, dts_ms, pkt->keyframe, pkt->data, pkt->len);
+        for (int i = 0; i < 4; i++) {
+            uint64_t rh = (uint64_t)InterlockedCompareExchange64(&s->rtmp_handles[i], 0, 0);
+            if (rh != 0) {
+                (void)bc_rtmp_push_packet(rh, pkt->track_id, dts_ms, pkt->keyframe, pkt->data, pkt->len);
+            }
+        }
     }
     uint8_t *cp = (uint8_t *)malloc(pkt->len);
     if (!cp) return;
@@ -135,8 +139,10 @@ static void maybe_update_vcfg(BcSession *s, BcVideoEncoder *venc) {
         memcpy(s->vcfg, tmp, cl);
         s->vcfg_len = cl;
         ReleaseSRWLockExclusive(&s->lock);
-        uint64_t rh = (uint64_t)InterlockedCompareExchange64(&s->rtmp_handle, 0, 0);
-        if (rh != 0) (void)bc_rtmp_set_video_config(rh, tmp, cl);
+        for (int i = 0; i < 4; i++) {
+            uint64_t rh = (uint64_t)InterlockedCompareExchange64(&s->rtmp_handles[i], 0, 0);
+            if (rh != 0) (void)bc_rtmp_set_video_config(rh, tmp, cl);
+        }
     }
 }
 
@@ -286,14 +292,16 @@ static void blit_layer_bgra(
                 uint32_t sx = sx_fp >> 16;
                 sx_fp += x_step;
                 if (sx >= sw) sx = sw - 1;
-                drow32[dx] = srow32[sx] | 0xFF000000u;
+                uint32_t usx = l->flip_h ? (sw - 1 - sx) : sx;
+                drow32[dx] = srow32[usx] | 0xFF000000u;
             }
         } else {
             for (int32_t dx = ix0; dx < ix1; dx++) {
                 uint32_t sx = sx_fp >> 16;
                 sx_fp += x_step;
                 if (sx >= sw) sx = sw - 1;
-                const uint8_t *sp = (const uint8_t *)&srow32[sx];
+                uint32_t usx = l->flip_h ? (sw - 1 - sx) : sx;
+                const uint8_t *sp = (const uint8_t *)&srow32[usx];
                 uint8_t *dp = (uint8_t *)&drow32[dx];
                 uint32_t sa = (sp[3] * op_u8 + 127u) / 255u;
                 if (sa >= 254u) {
@@ -476,26 +484,26 @@ static DWORD WINAPI session_worker(LPVOID param) {
                         const BcSceneLayer *l = &local_l[li];
                         if (!l->visible) continue;
                         if (l->kind == 0 && pbuf) {
-                            bc_comp_draw_bgra(comp, pbuf, pw, ph, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength);
+                            bc_comp_draw_bgra(comp, pbuf, pw, ph, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
                         } else if (l->kind == 1) {
                             uint64_t hwnd = bc_source_window_hwnd(l->source_index);
                             uint32_t ww = 0, wh = 0;
                             if (hwnd && bc_win_capture_bgra(hwnd, &tbuf, &tcap, &ww, &wh)) {
                                 float fx = l->x, fy = l->y, fw = l->w, fh = l->h;
                                 fit_contain_rect(ww, wh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
-                                bc_comp_draw_bgra(comp, tbuf, ww, wh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength);
+                                bc_comp_draw_bgra(comp, tbuf, ww, wh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
                             }
                         } else if (l->kind == 2 && cam) {
                             uint32_t kw = 0, kh = 0;
                             if (bc_camera_read_latest(cam, &tbuf, &tcap, &kw, &kh)) {
                                 float fx = l->x, fy = l->y, fw = l->w, fh = l->h;
                                 fit_contain_rect(kw, kh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
-                                bc_comp_draw_bgra(comp, tbuf, kw, kh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength);
+                                bc_comp_draw_bgra(comp, tbuf, kw, kh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
                             }
                         } else if (l->kind == 4) {
                             uint32_t tw = 0, th = 0;
                             if (bc_render_text_bgra((const char *)l->text, l->font_size, l->color_rgba, &tbuf, &tcap, &tw, &th)) {
-                                bc_comp_draw_bgra(comp, tbuf, tw, th, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength);
+                                bc_comp_draw_bgra(comp, tbuf, tw, th, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
                             }
                         }
                     }
@@ -998,11 +1006,12 @@ int32_t bc_session_force_keyframe(uint64_t handle) {
     return 0;
 }
 
-int32_t bc_session_attach_rtmp(uint64_t handle, uint64_t rtmp_handle) {
+int32_t bc_session_attach_rtmp_slot(uint64_t handle, uint32_t slot, uint64_t rtmp_handle) {
+    if (slot >= 4) return BC_ERR_FAILED;
     AcquireSRWLockShared(&g_sess_lock);
     BcSession *s = find_session_locked(handle);
     if (!s) { ReleaseSRWLockShared(&g_sess_lock); return BC_ERR_BAD_HANDLE; }
-    InterlockedExchange64(&s->rtmp_handle, (LONGLONG)rtmp_handle);
+    InterlockedExchange64(&s->rtmp_handles[slot], (LONGLONG)rtmp_handle);
     if (rtmp_handle != 0) InterlockedExchange(&s->force_keyframe_req, 1);
     uint8_t tmp[256];
     size_t cl = 0;
@@ -1017,4 +1026,8 @@ int32_t bc_session_attach_rtmp(uint64_t handle, uint64_t rtmp_handle) {
         (void)bc_rtmp_set_video_config(rtmp_handle, tmp, cl);
     }
     return 0;
+}
+
+int32_t bc_session_attach_rtmp(uint64_t handle, uint64_t rtmp_handle) {
+    return bc_session_attach_rtmp_slot(handle, 0, rtmp_handle);
 }

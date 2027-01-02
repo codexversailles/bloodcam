@@ -208,6 +208,22 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                             }
                             v.button_styled("str_cfm_b", if s.config.stream.confirm_stream { "On" } else { "Off" }, if s.config.stream.confirm_stream { st_pri } else { st_btn }, StudioMsg.ToggleConfirmStream)
                         }
+                        v.row("str_ms_hdr", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                            v.text("str_ms_t", "Multistream (${s.config.stream.extras.len()}/3 extra)", st_sec)
+                            if s.config.stream.extras.len() < 3 {
+                                v.button_styled("str_ms_add", "+ Add Target", st_btn, StudioMsg.AddExtraTarget)
+                            }
+                        }
+                        for ei in 0..s.config.stream.extras.len() {
+                            let ex = s.config.stream.extras[ei]
+                            let ekey = if ei < s.extra_stream_keys.len() { s.extra_stream_keys[ei] } else { "" }
+                            v.row("ex_${ei}", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                                v.button_styled("ex_en_${ei}", if ex.enabled { "ON" } else { "OFF" }, if ex.enabled { st_pri } else { st_btn }, StudioMsg.ToggleExtraTarget(ei))
+                                v.button_styled("ex_sv_${ei}", service_label(ex.service), st_btn, StudioMsg.CycleExtraTargetService(ei))
+                                v.field("ex_k_${ei}", "Key", ekey, ui.FieldSpec { h: .Fixed(26.0), style: st_in }, { move txt => StudioMsg.SetExtraTargetKey(ei, move txt) })
+                                v.button_styled("ex_rm_${ei}", "×", st_btn, StudioMsg.RemoveExtraTarget(ei))
+                            }
+                        }
                     }
                     SettingsTab.Output => {
                         draw_section_title(mut v, "sec_enc", "Recording Encoder")
@@ -744,6 +760,11 @@ fn draw_source_properties_modal(s: StudioState, idx: u64, mut v: ui.View<StudioM
             v.row("sp_fit_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
                 v.text("sp_fit_l", "Fit Mode", st_sec)
                 v.button_styled("sp_fit_b", fit_label(it.fit), st_btn, StudioMsg.CycleSourceFit(idx))
+            }
+
+            v.row("sp_flip_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("sp_flip_l", "Flip Horizontal", st_sec)
+                v.button_styled("sp_flip_b", if it.flip_h { "On" } else { "Off" }, if it.flip_h { st_pri } else { st_btn }, StudioMsg.ToggleSourceFlip(idx))
             }
 
             let blur_lbl = match it.motion_blur.mode {

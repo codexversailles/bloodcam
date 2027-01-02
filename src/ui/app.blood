@@ -180,6 +180,7 @@ fn sync_scene_layers(s: StudioState) needs { bc_ffi.BcNative } {
             color_rgba: col,
             visible: it.visible,
             cursor: cur,
+            flip_h: it.flip_h,
             blur_strength: blur_s,
             text: fill_text_160(txt),
         })
@@ -661,6 +662,12 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             let _ = bc_ffi.BcNative.rtmp_stop(state.rtmp_handle)
             state.rtmp_handle = 0
         }
+        for ei in 0..state.extra_rtmp_handles.len() {
+            if state.extra_rtmp_handles[ei] != 0 {
+                let _ = bc_ffi.BcNative.rtmp_stop(state.extra_rtmp_handles[ei])
+            }
+        }
+        state.extra_rtmp_handles = []
         stop_native_session(mut state)
     }
 
@@ -928,7 +935,34 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                         state.rtmp_handle = rh_id
                         state.rtmp_state = 1
                         rtmp_vcfg_set = true
-                        let _ = bc_ffi.BcNative.session_attach_rtmp(state.active_handle, rh_id)
+                        let _ = bc_ffi.BcNative.rtmp_set_delay(rh_id, state.config.stream.delay_secs)
+                        let _ = bc_ffi.BcNative.session_attach_rtmp_slot(state.active_handle, 0, rh_id)
+                        state.extra_rtmp_handles = []
+                        let max_ex = if state.config.stream.extras.len() > 3 { 3 } else { state.config.stream.extras.len() }
+                        for ei in 0..max_ex {
+                            let ex = state.config.stream.extras[ei]
+                            let ekey = if ei < state.extra_stream_keys.len() { state.extra_stream_keys[ei] } else { "" }
+                            if ex.enabled && ekey.len() > 0 {
+                                let eurl = if ex.url.len() > 0 { ex.url } else { service_default_url(ex.service) }
+                                let eub = std.bytes.of_str(eurl)
+                                let ekb = std.bytes.of_str(ekey)
+                                let erh: u64 = 0
+                                if bc_ffi.BcNative.rtmp_start(
+                                    eub.view_of(),
+                                    ekb.view_of(),
+                                    codec_to_u32(state.config.output.codec),
+                                    rw,
+                                    rh,
+                                    state.config.output.fps,
+                                    state.config.stream.bitrate_kbps,
+                                    mut erh,
+                                ) == 0 {
+                                    let _ = bc_ffi.BcNative.rtmp_set_delay(erh, state.config.stream.delay_secs)
+                                    let _ = bc_ffi.BcNative.session_attach_rtmp_slot(state.active_handle, (ei + 1).to_u32(), erh)
+                                    state.extra_rtmp_handles.push(erh)
+                                }
+                            }
+                        }
                     } else {
                         state.is_streaming = false
                         state.status_notice = "Stream failed: ${query_last_error()}"
@@ -945,13 +979,22 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             } else {
                 if state.rtmp_handle != 0 {
                     if state.active_handle != 0 {
-                        let _ = bc_ffi.BcNative.session_attach_rtmp(state.active_handle, 0)
+                        let _ = bc_ffi.BcNative.session_attach_rtmp_slot(state.active_handle, 0, 0)
                     }
                     let _ = bc_ffi.BcNative.rtmp_stop(state.rtmp_handle)
                     state.rtmp_handle = 0
                     state.rtmp_state = 0
                     rtmp_vcfg_set = false
                 }
+                for ei in 0..state.extra_rtmp_handles.len() {
+                    if state.active_handle != 0 {
+                        let _ = bc_ffi.BcNative.session_attach_rtmp_slot(state.active_handle, (ei + 1).to_u32(), 0)
+                    }
+                    if state.extra_rtmp_handles[ei] != 0 {
+                        let _ = bc_ffi.BcNative.rtmp_stop(state.extra_rtmp_handles[ei])
+                    }
+                }
+                state.extra_rtmp_handles = []
                 state.status_notice = "Stream ended"
                 if !is_rec_session && !state.replay_active {
                     is_encode_session = false

@@ -135,6 +135,7 @@ pub struct BcSceneLayer {
     pub color_rgba: u32,
     pub visible: bool,
     pub cursor: bool,
+    pub flip_h: bool,
     pub blur_strength: f32,
     pub text: [u8; 160],
 }
@@ -162,6 +163,7 @@ pub shareable extern service BcNative {
     fn session_set_audio_channel(handle: u64, channel: u32, cfg: BcAudioChannelConfig) -> i32 = "bc_session_set_audio_channel";
     fn session_audio_meters(handle: u64, mut out: BcAudioMeters) -> i32 = "bc_session_audio_meters";
     fn session_attach_rtmp(handle: u64, rtmp_handle: u64) -> i32 = "bc_session_attach_rtmp";
+    fn session_attach_rtmp_slot(handle: u64, slot: u32, rtmp_handle: u64) -> i32 = "bc_session_attach_rtmp_slot";
     fn session_set_scene(handle: u64, layers: [BcSceneLayer]) -> i32 = "bc_session_set_scene";
     fn session_set_transition(handle: u64, kind: u32, duration_ms: u32) -> i32 = "bc_session_set_transition";
     fn session_force_keyframe(handle: u64) -> i32 = "bc_session_force_keyframe";
@@ -205,6 +207,7 @@ pub shareable extern service BcNative {
     fn tls_close(handle: u64) -> i32 = "bc_tls_close";
     fn rtmp_start(url: [u8], key: [u8], codec: u32, width: u32, height: u32, fps: u32, bitrate_kbps: u32, mut out_handle: u64) -> i32 = "bc_rtmp_start";
     fn rtmp_set_video_config(handle: u64, cfg: [u8]) -> i32 = "bc_rtmp_set_video_config";
+    fn rtmp_set_delay(handle: u64, delay_secs: u32) -> i32 = "bc_rtmp_set_delay";
     fn rtmp_push_packet(handle: u64, track_id: u32, dts_ms: u32, keyframe: bool, data: [u8]) -> i32 = "bc_rtmp_push_packet";
     fn rtmp_status(handle: u64, mut out: BcRtmpStatus) -> i32 = "bc_rtmp_status";
     fn rtmp_stop(handle: u64) -> i32 = "bc_rtmp_stop";
