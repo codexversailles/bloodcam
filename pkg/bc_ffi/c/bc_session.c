@@ -178,6 +178,51 @@ static DWORD WINAPI encode_worker(LPVOID param) {
     return 0;
 }
 
+static void fit_contain_rect(
+    uint32_t sw, uint32_t sh,
+    float cl, float ct, float cr, float cb,
+    float bx, float by, float bw, float bh,
+    float *ox, float *oy, float *ow, float *oh
+) {
+    float eff_w = (float)sw * ((1.0f - cl - cr) > 0.05f ? (1.0f - cl - cr) : 0.05f);
+    float eff_h = (float)sh * ((1.0f - ct - cb) > 0.05f ? (1.0f - ct - cb) : 0.05f);
+    if (eff_w <= 0.0f || eff_h <= 0.0f || bw <= 0.0f || bh <= 0.0f) {
+        *ox = bx; *oy = by; *ow = bw; *oh = bh;
+        return;
+    }
+    float sx = bw / eff_w;
+    float sy = bh / eff_h;
+    float s = sx < sy ? sx : sy;
+    float rw = eff_w * s;
+    float rh = eff_h * s;
+    *ox = bx + (bw - rw) * 0.5f;
+    *oy = by + (bh - rh) * 0.5f;
+    *ow = rw;
+    *oh = rh;
+}
+
+static void ensure_scene_camera(const BcSceneLayer *local_l, uint32_t local_c, BcCamera **cam_ptr, uint32_t *cam_idx_ptr) {
+    bool need_cam = false;
+    uint32_t want_cam_idx = 0;
+    for (uint32_t i = 0; i < local_c; i++) {
+        if (local_l[i].visible && local_l[i].kind == 2) {
+            need_cam = true;
+            want_cam_idx = local_l[i].source_index;
+            break;
+        }
+    }
+    if (need_cam) {
+        if (!*cam_ptr || *cam_idx_ptr != want_cam_idx) {
+            if (*cam_ptr) { bc_camera_close(*cam_ptr); *cam_ptr = NULL; }
+            *cam_ptr = bc_camera_open(want_cam_idx);
+            *cam_idx_ptr = want_cam_idx;
+        }
+    } else if (*cam_ptr) {
+        bc_camera_close(*cam_ptr);
+        *cam_ptr = NULL;
+    }
+}
+
 static bool scene_is_default_display(const BcSceneLayer *layers, uint32_t count, bool explicit_scene) {
     if (!explicit_scene && count == 0) return true;
     if (count != 1) return false;
@@ -412,7 +457,8 @@ static DWORD WINAPI session_worker(LPVOID param) {
             bool scene_changed = (cur_ver != last_scene_ver);
             uint64_t now_ms = GetTickCount64();
             bool in_trans = (tr_ms > 0 && has_prev_slot && now_ms >= tr_start && (now_ms - tr_start) < tr_ms);
-            if ((updated || scene_changed || in_trans) && pbuf) {
+            ensure_scene_camera(local_l, local_c, &cam, &cam_idx);
+            if ((updated || scene_changed || in_trans || cam != NULL) && pbuf) {
                 last_scene_ver = cur_ver;
                 if (comp && !scene_is_default_display(local_l, local_c, cur_explicit)) {
                     if (scene_changed && tr_ms > 0) {
@@ -430,12 +476,16 @@ static DWORD WINAPI session_worker(LPVOID param) {
                             uint64_t hwnd = bc_source_window_hwnd(l->source_index);
                             uint32_t ww = 0, wh = 0;
                             if (hwnd && bc_win_capture_bgra(hwnd, &tbuf, &tcap, &ww, &wh)) {
-                                bc_comp_draw_bgra(comp, tbuf, ww, wh, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength);
+                                float fx = l->x, fy = l->y, fw = l->w, fh = l->h;
+                                fit_contain_rect(ww, wh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
+                                bc_comp_draw_bgra(comp, tbuf, ww, wh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength);
                             }
                         } else if (l->kind == 2 && cam) {
                             uint32_t kw = 0, kh = 0;
                             if (bc_camera_read_latest(cam, &tbuf, &tcap, &kw, &kh)) {
-                                bc_comp_draw_bgra(comp, tbuf, kw, kh, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength);
+                                float fx = l->x, fy = l->y, fw = l->w, fh = l->h;
+                                fit_contain_rect(kw, kh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
+                                bc_comp_draw_bgra(comp, tbuf, kw, kh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength);
                             }
                         } else if (l->kind == 4) {
                             uint32_t tw = 0, th = 0;

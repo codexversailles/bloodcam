@@ -20,6 +20,8 @@ static const GUID BC_MFMediaType_Video =
     {0x73646976, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
 static const GUID BC_MFVideoFormat_RGB32 =
     {0x00000016, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+static const GUID BC_MFVideoFormat_ARGB32 =
+    {0x00000015, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
 static const GUID BC_MF_SOURCE_READER_ENABLE_VIDEO_PROC =
     {0xfb394f3d, 0xccf1, 0x42ee, {0xbb, 0xb3, 0xf9, 0xb8, 0x45, 0xd5, 0x68, 0x1d}};
 static const GUID BC_IID_IMFMediaSource =
@@ -133,7 +135,10 @@ static DWORD WINAPI camera_worker(LPVOID param) {
     if (SUCCEEDED(MFCreateMediaType(&mt)) && mt) {
         (void)IMFMediaType_SetGUID(mt, &BC_MF_MT_MAJOR_TYPE, &BC_MFMediaType_Video);
         (void)IMFMediaType_SetGUID(mt, &BC_MF_MT_SUBTYPE, &BC_MFVideoFormat_RGB32);
-        (void)IMFSourceReader_SetCurrentMediaType(reader, (DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, NULL, mt);
+        if (FAILED(IMFSourceReader_SetCurrentMediaType(reader, (DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, NULL, mt))) {
+            (void)IMFMediaType_SetGUID(mt, &BC_MF_MT_SUBTYPE, &BC_MFVideoFormat_ARGB32);
+            (void)IMFSourceReader_SetCurrentMediaType(reader, (DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, NULL, mt);
+        }
         IMFMediaType_Release(mt);
     }
 
@@ -157,6 +162,18 @@ static DWORD WINAPI camera_worker(LPVOID param) {
         if (FAILED(hr)) {
             Sleep(16);
             continue;
+        }
+        if (flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) {
+            IMFMediaType *nc = NULL;
+            if (SUCCEEDED(IMFSourceReader_GetCurrentMediaType(reader, (DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, &nc)) && nc) {
+                UINT64 sz = 0;
+                if (SUCCEEDED(IMFMediaType_GetUINT64(nc, &BC_MF_MT_FRAME_SIZE, &sz))) {
+                    uint32_t cw = (uint32_t)(sz >> 32);
+                    uint32_t ch = (uint32_t)(sz & 0xFFFFFFFFu);
+                    if (cw >= 2 && ch >= 2) { w = cw; h = ch; }
+                }
+                IMFMediaType_Release(nc);
+            }
         }
         if (sample) {
             IMFMediaBuffer *buf = NULL;

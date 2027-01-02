@@ -604,7 +604,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                             id,
                             name: "Webcam · ${dname}",
                             kind: bc_core.LayerKind.Webcam { device_id: "0" },
-                            transform: bc_core.Transform { x: 1380.0, y: 680.0, width: 480.0, height: 340.0, rotation_deg: 0.0, opacity: 1.0 },
+                            transform: bc_core.Transform { x: 1240.0, y: 680.0, width: 640.0, height: 360.0, rotation_deg: 0.0, opacity: 1.0 },
                         }
                     },
                     SourceAddKind.Image => bc_core.SceneItem {
