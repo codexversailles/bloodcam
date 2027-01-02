@@ -263,6 +263,8 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         telemetry: bc_ffi.BcTelemetry {
             disk_free_mb: 0,
             cpu_tenths_pct: 0,
+            gpu_tenths_pct: 0,
+            ram_mb: 0,
         },
         open_menu: TopMenu.None,
         modal: StudioModal.None,

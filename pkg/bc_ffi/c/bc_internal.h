@@ -104,6 +104,8 @@ typedef struct BcAudioChannelConfig {
 typedef struct BcTelemetry {
     uint64_t disk_free_mb;
     uint32_t cpu_tenths_pct;
+    uint32_t gpu_tenths_pct;
+    uint32_t ram_mb;
 } BcTelemetry;
 
 typedef struct BcRtmpStatus {

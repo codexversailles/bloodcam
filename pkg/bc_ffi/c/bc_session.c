@@ -364,7 +364,7 @@ static DWORD WINAPI session_worker(LPVOID param) {
             bool updated = false;
             uint32_t pw = s->out_w, ph = s->out_h;
             if (dx) {
-                int r = bc_dxgi_capture_preview_bgra(dx, 8, &pbuf, &pcap, &pw, &ph);
+                int r = bc_dxgi_capture_preview_bgra(dx, 33, &pbuf, &pcap, &pw, &ph);
                 if (r > 0) { updated = true; fails = 0; }
                 else if (r < 0) {
                     fails++;
@@ -812,7 +812,7 @@ int32_t bc_session_copy_preview(uint64_t handle, BcFrameInfo *out_info, uint8_t 
     BcSession *s = find_session_locked(handle);
     if (!s) { ReleaseSRWLockShared(&g_sess_lock); return BC_ERR_BAD_HANDLE; }
     AcquireSRWLockShared(&s->lock);
-    if (s->prev_seq == 0 || !s->prev_buf) {
+    if (s->prev_seq == 0 || !s->prev_buf || (out_info->seq != 0 && s->prev_seq == out_info->seq)) {
         ReleaseSRWLockShared(&s->lock);
         ReleaseSRWLockShared(&g_sess_lock);
         return BC_ERR_EMPTY;

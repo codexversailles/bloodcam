@@ -196,60 +196,6 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
                                 let y0 = it.transform.y * sy
                                 let x1 = (it.transform.x + it.transform.width) * sx
                                 let y1 = (it.transform.y + it.transform.height) * sy
-                                let is_oob = x0 < -0.5 || y0 < -0.5 || x1 > pv_w + 0.5 || y1 > pv_h + 0.5
-                                if is_oob {
-                                    let dim = ui.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.68 }
-                                    let ghost_edge = ui.canvas.StrokeStyle.plain(ui.Color { r: 0.70, g: 0.16, b: 0.22, a: 0.55 })
-                                    ctx.set_overlay(true)
-                                    if x0 < 0.0 {
-                                        let a = ui.canvas.Pt.new(x0, y0)
-                                        let b = ui.canvas.Pt.new(0.0, y0)
-                                        let c = ui.canvas.Pt.new(0.0, y1)
-                                        let d = ui.canvas.Pt.new(x0, y1)
-                                        ctx.tri_solid(a, b, c, dim, 0)
-                                        ctx.tri_solid(a, c, d, dim, 0)
-                                        ctx.line(a, c, ghost_edge)
-                                        ctx.line(b, d, ghost_edge)
-                                    }
-                                    if x1 > pv_w {
-                                        let a = ui.canvas.Pt.new(pv_w, y0)
-                                        let b = ui.canvas.Pt.new(x1, y0)
-                                        let c = ui.canvas.Pt.new(x1, y1)
-                                        let d = ui.canvas.Pt.new(pv_w, y1)
-                                        ctx.tri_solid(a, b, c, dim, 0)
-                                        ctx.tri_solid(a, c, d, dim, 0)
-                                        ctx.line(a, c, ghost_edge)
-                                        ctx.line(b, d, ghost_edge)
-                                    }
-                                    if y0 < 0.0 {
-                                        let lx = if x0 < 0.0 { 0.0 } else { x0 }
-                                        let rx = if x1 > pv_w { pv_w } else { x1 }
-                                        if rx > lx {
-                                            let a = ui.canvas.Pt.new(lx, y0)
-                                            let b = ui.canvas.Pt.new(rx, y0)
-                                            let c = ui.canvas.Pt.new(rx, 0.0)
-                                            let d = ui.canvas.Pt.new(lx, 0.0)
-                                            ctx.tri_solid(a, b, c, dim, 0)
-                                            ctx.tri_solid(a, c, d, dim, 0)
-                                            ctx.line(a, c, ghost_edge)
-                                            ctx.line(b, d, ghost_edge)
-                                        }
-                                    }
-                                    if y1 > pv_h {
-                                        let lx = if x0 < 0.0 { 0.0 } else { x0 }
-                                        let rx = if x1 > pv_w { pv_w } else { x1 }
-                                        if rx > lx {
-                                            let a = ui.canvas.Pt.new(lx, pv_h)
-                                            let b = ui.canvas.Pt.new(rx, pv_h)
-                                            let c = ui.canvas.Pt.new(rx, y1)
-                                            let d = ui.canvas.Pt.new(lx, y1)
-                                            ctx.tri_solid(a, b, c, dim, 0)
-                                            ctx.tri_solid(a, c, d, dim, 0)
-                                            ctx.line(a, c, ghost_edge)
-                                            ctx.line(b, d, ghost_edge)
-                                        }
-                                    }
-                                }
                                 let is_cropped = it.crop.left > 0.005 || it.crop.top > 0.005 || it.crop.right > 0.005 || it.crop.bottom > 0.005
                                 let border_col = if is_cropped {
                                     ui.Color { r: 1.0, g: 0.40, b: 0.45, a: 0.90 }
@@ -325,24 +271,24 @@ fn draw_meter_channel(mut v: ui.View<StudioMsg>, key: str, peak_db: f32, hold_db
         let c = if peak_db < -60.0 { -60.0 } else if peak_db > 0.0 { 0.0 } else { peak_db }
         (c + 60.0) / 60.0
     }
-    let lit = (norm * 64.0).to_u64()
+    let lit = (norm * 32.0).to_u64()
 
     let hold_idx: u64 = if muted || hold_db <= -59.5 {
         999
     } else {
         let hc = if hold_db < -60.0 { -60.0 } else if hold_db > 0.0 { 0.0 } else { hold_db }
-        let idx = (((hc + 60.0) / 60.0) * 63.0).to_u64()
-        if idx > 63 { 63 } else { idx }
+        let idx = (((hc + 60.0) / 60.0) * 31.0).to_u64()
+        if idx > 31 { 31 } else { idx }
     }
 
     v.row(key, ui.Box { gap: 0.0 }) { mut v =>
-        for i in 0..64 {
+        for i in 0..32 {
             let st = if i == hold_idx {
                 st_pk
             } else if i < lit {
-                if i < 42 { st_lo } else if i < 55 { st_mid } else { st_hi }
+                if i < 21 { st_lo } else if i < 27 { st_mid } else { st_hi }
             } else {
-                if i < 42 { st_ld } else if i < 55 { st_md } else { st_hd }
+                if i < 21 { st_ld } else if i < 27 { st_md } else { st_hd }
             }
             v.rect("${key}_${i}", ui.Box { w: .Fill, h: .Fixed(5.0), style: st })
         }

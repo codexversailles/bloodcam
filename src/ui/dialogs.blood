@@ -295,28 +295,89 @@ fn draw_filters_modal(s: StudioState, ch_idx: u32, mut v: ui.View<StudioMsg>) {
     }
 }
 
+fn stat_row(mut v: ui.View<StudioMsg>, key: str, label: str, value: str, st_sec: ui.StyleId, st_txt: ui.StyleId) {
+    v.row(key, ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+        v.text("${key}_l", label, st_sec)
+        v.text("${key}_v", value, st_txt)
+    }
+}
+
 fn draw_stats_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
     let st_card = v.style(style_modal_card())
     let st_hdr = v.style(style_dock_header())
     let st_line = v.style(style_hairline())
     let st_txt = v.style(style_text_primary())
     let st_sec = v.style(style_text_secondary())
+    let st_red = v.style(style_text_red())
     let st_btn = v.style(style_button_secondary())
 
-    v.col("modal_stats", ui.Box { w: .Fixed(460.0), gap: 0.0, style: st_card }) { mut v =>
+    let cpu_str = format_cpu_pct(s.telemetry.cpu_tenths_pct)
+    let gpu_str = format_cpu_pct(s.telemetry.gpu_tenths_pct)
+    let ram_str = "${s.telemetry.ram_mb} MB"
+    let disk_str = if s.telemetry.disk_free_mb > 0 { format_disk_gb(s.telemetry.disk_free_mb) } else { "— GB" }
+    let mode_str = if s.is_streaming && s.is_recording {
+        "Live + Recording"
+    } else if s.is_streaming {
+        "Live"
+    } else if s.is_recording {
+        if s.is_paused { "Recording (Paused)" } else { "Recording" }
+    } else {
+        "Standby"
+    }
+    let rec_status = if s.is_recording {
+        if s.is_paused { "Paused" } else { "Active" }
+    } else {
+        "Idle"
+    }
+    let stream_status = if s.is_streaming {
+        match s.rtmp_state {
+            1 => "Connecting",
+            2 => "Live",
+            3 => "Error",
+            _ => "Starting",
+        }
+    } else {
+        "Offline"
+    }
+
+    v.col("modal_stats", ui.Box { w: .Fixed(520.0), gap: 0.0, style: st_card }) { mut v =>
         v.row("st_hdr", ui.Box { w: .Fill, h: .Fixed(32.0), justify: .SpaceBetween, align: .Center, style: st_hdr }) { mut v =>
             v.text("st_t", bc_core.tr(s.lang, bc_core.UiKey.BtnStats), st_txt)
             v.button_styled("st_close", "✕", st_btn, StudioMsg.CloseModal)
         }
         v.rect("st_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-        v.col("st_body", ui.Box { gap: 8.0 }.with_pad_all(14.0)) { mut v =>
-            v.text("st_gpu", "D3D11 / DXGI Pipeline: ${s.has_d3d11}", st_txt)
-            v.text("st_disp", "Detected Displays: ${s.displays.len()}  |  Windows: ${s.windows_count}", st_sec)
-            v.text("st_enc", "Encoder: ${codec_label(s.config.output.codec)} @ ${s.config.output.fps} fps", st_sec)
-            v.text("st_net", "Stream Bitrate: ${s.stream_kbps} kbps  |  Dropped: ${s.dropped_frames}", st_sec)
+        v.col("st_body", ui.Box { gap: 6.0 }.with_pad_all(14.0)) { mut v =>
+            v.text("st_s_sys", "SYSTEM", st_red)
+            stat_row(mut v, "st_cpu", "CPU Usage", cpu_str, st_sec, st_txt)
+            stat_row(mut v, "st_gpu_u", "GPU Usage (3D)", gpu_str, st_sec, st_txt)
+            stat_row(mut v, "st_ram", "Memory (RAM)", ram_str, st_sec, st_txt)
+            stat_row(mut v, "st_disk", "Free Disk Space", disk_str, st_sec, st_txt)
+
+            v.rect("st_d1", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+            v.text("st_s_vid", "VIDEO & CAPTURE", st_red)
+            stat_row(mut v, "st_mode", "Studio Mode", mode_str, st_sec, st_txt)
+            stat_row(mut v, "st_pipe", "Capture Pipeline", if s.has_d3d11 { "DXGI D3D11" } else { "GDI Fallback" }, st_sec, st_txt)
+            stat_row(mut v, "st_res", "Output Format", "${resolution_label(s.config.output.resolution)} @ ${s.config.output.fps} fps", st_sec, st_txt)
+            stat_row(mut v, "st_cod", "Video Codec", codec_label(s.config.output.codec), st_sec, st_txt)
+            stat_row(mut v, "st_src", "Sources Detected", "${s.displays.len()} displays  |  ${s.windows_count} windows  |  ${s.cameras.len()} cams", st_sec, st_txt)
+
+            v.rect("st_d2", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+            v.text("st_s_rec", "RECORDING", st_red)
+            stat_row(mut v, "st_rec_s", "Status", rec_status, st_sec, st_txt)
+            stat_row(mut v, "st_rec_t", "Elapsed Time", format_hms(s.rec_seconds), st_sec, st_txt)
+            stat_row(mut v, "st_rec_a", "Audio Tracks", "${s.config.output.audio_tracks}", st_sec, st_txt)
+            stat_row(mut v, "st_rep", "Replay Buffer", if s.replay_active { "Armed (${s.config.output.replay_seconds}s)" } else { "Off" }, st_sec, st_txt)
             if s.last_saved_file.len() > 0 {
-                v.text("st_last", "Last Recording: ${s.last_saved_file}", st_sec)
+                stat_row(mut v, "st_last", "Last Saved", s.last_saved_file, st_sec, st_txt)
             }
+
+            v.rect("st_d3", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+            v.text("st_s_str", "STREAM", st_red)
+            stat_row(mut v, "st_str_s", "Status", stream_status, st_sec, st_txt)
+            stat_row(mut v, "st_str_svc", "Service", service_label(s.config.stream.primary.service), st_sec, st_txt)
+            stat_row(mut v, "st_str_t", "Stream Time", format_hms(s.stream_seconds), st_sec, st_txt)
+            stat_row(mut v, "st_str_br", "Bitrate", "${s.stream_kbps} / ${s.config.stream.bitrate_kbps} kbps", st_sec, st_txt)
+            stat_row(mut v, "st_str_drp", "Dropped Frames", "${s.dropped_frames}", st_sec, st_txt)
         }
     }
 }

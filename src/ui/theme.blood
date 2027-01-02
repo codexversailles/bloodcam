@@ -181,7 +181,7 @@ pub fn style_text_amber() -> ui.Style {
 
 pub fn style_stage() -> ui.Style {
     ui.Style.plain()
-        .with_bg(rgb(0x181014))
+        .with_bg(rgb(HEX_VOID))
         .with_color(rgb(HEX_TEXT))
         .with_pad_xy(8.0, 4.0)
 }

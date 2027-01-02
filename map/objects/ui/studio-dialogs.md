@@ -17,7 +17,7 @@ Centralizing all color/spacing/border/radius styles in `theme.blood` keeps pure 
 
 ## Shape
 
-- `draw_settings_modal`, `draw_filters_modal`, `draw_stats_modal`, `draw_profiles_modal`, `draw_tiktok_modal`, `draw_confirm_stream_modal`, `draw_add_source_modal`, `draw_source_properties_modal`, `draw_active_modal`.
+- `draw_settings_modal`, `draw_filters_modal`, `draw_stats_modal` (4-section readable dashboard: System CPU/GPU/RAM/Disk, Video & Capture, Recording, Stream), `draw_profiles_modal`, `draw_tiktok_modal`, `draw_confirm_stream_modal`, `draw_add_source_modal`, `draw_source_properties_modal`, `draw_active_modal`.
 - Note: `draw_tiktok_modal` sign-in is currently a `ghost` UI placeholder (`@vein_studio`).
 
 Citations: `src/ui/dialogs.blood:40`, `src/ui/dialogs.blood:412`, `src/ui/dialogs.blood:452`, `src/ui/theme.blood:3`

@@ -19,7 +19,7 @@ Zero external dependencies — uses only built-in Win32 (`crypt32`, `secur32`, `
 
 - Paths & FS: `bc_os_exe_dir`, `bc_os_appdata_dir`, `bc_os_file_exists`, `bc_os_write_atomic`, `bc_os_list_mp4`, `bc_file_open/write/close`, `bc_os_alt_down`, `bc_os_pick_image_file` (`comdlg32`).
 - Security & Net: `bc_dpapi_protect/unprotect`, `bc_tls_connect_raw/write_all/read_exact/poll_drain/close`.
-- Shell: `bc_shell_single_instance/release_instance/open_folder/apply_window_icon/get_window_rect/set_window_rect`, `bc_query_telemetry`.
+- Shell: `bc_shell_single_instance/release_instance/open_folder/apply_window_icon/get_window_rect/set_window_rect`, `bc_query_telemetry` (process CPU %, PDH 3D GPU %, RAM MB, free disk MB; links `pdh`, `psapi`).
 
 Citations: `pkg/bc_ffi/c/bc_os.c:141`, `pkg/bc_ffi/c/bc_os.c:274`, `pkg/bc_ffi/c/bc_os.c:318`, `pkg/bc_ffi/c/bc_os.c:639`
 

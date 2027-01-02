@@ -104,6 +104,8 @@ pub struct BcAudioChannelConfig {
 pub struct BcTelemetry {
     pub disk_free_mb: u64,
     pub cpu_tenths_pct: u32,
+    pub gpu_tenths_pct: u32,
+    pub ram_mb: u32,
 }
 
 @repr(C)

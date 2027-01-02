@@ -936,7 +936,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
 
         if state.pending_screenshot && state.active_handle != 0 {
             state.pending_screenshot = false
-            let info = bc_ffi.BcFrameInfo { width: 0, height: 0, byte_len: 0, seq: 0 }
+            let info = bc_ffi.BcFrameInfo { width: 0, height: 0, byte_len: 0, seq: state.preview_seq }
             let cap = preview_buf.len().to_u32()
             if bc_ffi.BcNative.session_copy_snapshot(state.active_handle, mut info, mut preview_buf.items.slice_mut(0, cap.to_u64())) == 0 && info.width > 0 && info.height > 0 {
                 let blen = info.byte_len.to_u64()
@@ -1040,21 +1040,21 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                 step_peak_hold(state.meters.sys_peak_r_db, mut state.sys_peak_hold_r_db, mut state.sys_peak_ticks_r)
                 step_peak_hold(state.meters.mic_peak_l_db, mut state.mic_peak_hold_l_db, mut state.mic_peak_ticks_l)
                 step_peak_hold(state.meters.mic_peak_r_db, mut state.mic_peak_hold_r_db, mut state.mic_peak_ticks_r)
-                let changed = (state.meters.sys_peak_l_db - prev_sl > 0.3) || (prev_sl - state.meters.sys_peak_l_db > 0.3)
-                    || (state.meters.sys_peak_r_db - prev_sr > 0.3) || (prev_sr - state.meters.sys_peak_r_db > 0.3)
-                    || (state.meters.mic_peak_l_db - prev_ml > 0.3) || (prev_ml - state.meters.mic_peak_l_db > 0.3)
-                    || (state.meters.mic_peak_r_db - prev_mr > 0.3) || (prev_mr - state.meters.mic_peak_r_db > 0.3)
-                    || (state.sys_peak_hold_l_db - prev_shl > 0.2) || (prev_shl - state.sys_peak_hold_l_db > 0.2)
-                    || (state.sys_peak_hold_r_db - prev_shr > 0.2) || (prev_shr - state.sys_peak_hold_r_db > 0.2)
-                    || (state.mic_peak_hold_l_db - prev_mhl > 0.2) || (prev_mhl - state.mic_peak_hold_l_db > 0.2)
-                    || (state.mic_peak_hold_r_db - prev_mhr > 0.2) || (prev_mhr - state.mic_peak_hold_r_db > 0.2)
+                let changed = (state.meters.sys_peak_l_db - prev_sl > 0.8) || (prev_sl - state.meters.sys_peak_l_db > 0.8)
+                    || (state.meters.sys_peak_r_db - prev_sr > 0.8) || (prev_sr - state.meters.sys_peak_r_db > 0.8)
+                    || (state.meters.mic_peak_l_db - prev_ml > 0.8) || (prev_ml - state.meters.mic_peak_l_db > 0.8)
+                    || (state.meters.mic_peak_r_db - prev_mr > 0.8) || (prev_mr - state.meters.mic_peak_r_db > 0.8)
+                    || (state.sys_peak_hold_l_db - prev_shl > 0.5) || (prev_shl - state.sys_peak_hold_l_db > 0.5)
+                    || (state.sys_peak_hold_r_db - prev_shr > 0.5) || (prev_shr - state.sys_peak_hold_r_db > 0.5)
+                    || (state.mic_peak_hold_l_db - prev_mhl > 0.5) || (prev_mhl - state.mic_peak_hold_l_db > 0.5)
+                    || (state.mic_peak_hold_r_db - prev_mhr > 0.5) || (prev_mhr - state.mic_peak_hold_r_db > 0.5)
                 if changed {
                     r.invalidate(ui.app.MAIN)
                 }
             }
         }
         if state.preview_enabled && state.active_handle != 0 {
-            let info = bc_ffi.BcFrameInfo { width: 0, height: 0, byte_len: 0, seq: 0 }
+            let info = bc_ffi.BcFrameInfo { width: 0, height: 0, byte_len: 0, seq: state.preview_seq }
             let cap = preview_buf.len().to_u32()
             let rc = bc_ffi.BcNative.session_copy_preview(
                 state.active_handle,

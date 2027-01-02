@@ -45,6 +45,8 @@ Package {
                 "secur32",
                 "ws2_32",
                 "advapi32",
+                "pdh",
+                "psapi",
             ]
         }
     } }

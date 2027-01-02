@@ -21,7 +21,7 @@ Decoupling capture/VideoProcessorBlt from hardware encoding pushed `1440p60` fro
 - Lazy `bc_bgra_to_rgba` inside `bc_session_copy_snapshot` (reads `prev_buf` directly).
 - `bc_session_start`, `bc_session_stop`, `bc_session_destroy`, `bc_session_attach_rtmp`, `bc_session_set_scene`, `bc_session_pop_packet`, `bc_session_copy_preview`, `bc_session_audio_meters`.
 - Preserves the zero-copy DXGI -> NV12 GPU fast path when the scene is a single full-canvas uncropped `DisplayCapture`; composites visible `Display`, `Window`, `Webcam`, and `Text` layers in z-order otherwise.
-- Standby preview runs at `1280x720` @ 30 fps (low-CPU, re-composites on `scene_ver` change, blank frame when `scene_explicit && scene_count == 0`); recording/streaming preview runs at `1280x720` @ 20 fps; `blit_layer_bgra` uses 16.16 fixed-point integer scaling.
+- Standby preview runs at `1280x720` @ 30 fps (`timeout_ms=33`, low-CPU kernel wait, skips `memcpy` when `out_info->seq == s->prev_seq`, re-composites on `scene_ver` change, blank frame when `scene_explicit && scene_count == 0`); recording/streaming preview runs at `1280x720` @ 20 fps; `blit_layer_bgra` uses 16.16 fixed-point integer scaling.
 
 Citations: `pkg/bc_ffi/c/bc_session.c:5`, `pkg/bc_ffi/c/bc_session.c:132`, `pkg/bc_ffi/c/bc_session.c:175`
 

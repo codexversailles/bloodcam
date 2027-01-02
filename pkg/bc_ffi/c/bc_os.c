@@ -372,6 +372,51 @@ static uint64_t ft_to_u64(FILETIME ft) {
     return ((uint64_t)ft.dwHighDateTime << 32) | (uint64_t)ft.dwLowDateTime;
 }
 
+#include <pdh.h>
+#include <pdhmsg.h>
+#include <psapi.h>
+
+static PDH_HQUERY g_gpu_query = NULL;
+static PDH_HCOUNTER g_gpu_counter = NULL;
+static bool g_gpu_init_tried = false;
+static uint32_t g_last_gpu_tenths = 0;
+
+static uint32_t sample_gpu_tenths(void) {
+    if (!g_gpu_init_tried) {
+        g_gpu_init_tried = true;
+        if (PdhOpenQueryW(NULL, 0, &g_gpu_query) == ERROR_SUCCESS) {
+            if (PdhAddEnglishCounterW(g_gpu_query, L"\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &g_gpu_counter) == ERROR_SUCCESS) {
+                (void)PdhCollectQueryData(g_gpu_query);
+            } else {
+                PdhCloseQuery(g_gpu_query);
+                g_gpu_query = NULL;
+                g_gpu_counter = NULL;
+            }
+        }
+    }
+    if (!g_gpu_query || !g_gpu_counter) return 0;
+    if (PdhCollectQueryData(g_gpu_query) != ERROR_SUCCESS) return g_last_gpu_tenths;
+    DWORD buf_size = 0, item_count = 0;
+    PDH_STATUS st = PdhGetFormattedCounterArrayW(g_gpu_counter, PDH_FMT_DOUBLE, &buf_size, &item_count, NULL);
+    if (st == PDH_MORE_DATA && buf_size > 0 && item_count > 0) {
+        PDH_FMT_COUNTERVALUE_ITEM_W *items = (PDH_FMT_COUNTERVALUE_ITEM_W *)malloc(buf_size);
+        if (items) {
+            if (PdhGetFormattedCounterArrayW(g_gpu_counter, PDH_FMT_DOUBLE, &buf_size, &item_count, items) == ERROR_SUCCESS) {
+                double sum = 0.0;
+                for (DWORD i = 0; i < item_count; i++) {
+                    if (items[i].FmtValue.CStatus == ERROR_SUCCESS && items[i].FmtValue.doubleValue > 0.0) {
+                        sum += items[i].FmtValue.doubleValue;
+                    }
+                }
+                if (sum > 100.0) sum = 100.0;
+                g_last_gpu_tenths = (uint32_t)(sum * 10.0 + 0.5);
+            }
+            free(items);
+        }
+    }
+    return g_last_gpu_tenths;
+}
+
 int32_t bc_query_telemetry(BcTelemetry *out) {
     if (!out) return BC_ERR_NULL;
     ULARGE_INTEGER free_avail = {0};
@@ -408,6 +453,14 @@ int32_t bc_query_telemetry(BcTelemetry *out) {
         ReleaseSRWLockExclusive(&g_cpu_lock);
     }
     out->cpu_tenths_pct = cpu_tenths;
+    out->gpu_tenths_pct = sample_gpu_tenths();
+    PROCESS_MEMORY_COUNTERS pmc = {0};
+    pmc.cb = sizeof(pmc);
+    if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
+        out->ram_mb = (uint32_t)(pmc.WorkingSetSize / (1024ULL * 1024ULL));
+    } else {
+        out->ram_mb = 0;
+    }
     return 0;
 }
 
