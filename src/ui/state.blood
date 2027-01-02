@@ -70,6 +70,8 @@ pub enum StudioMsg {
     SetSourceText(u64, str),
     AdjustSourceFontSize(u64, i32),
     CycleSourceColor(u64),
+    CycleSourceBlur(u64),
+    CycleEncoder(i32),
     PickSourceImage(u64),
     PreviewDrag(ui.DragEvent),
     SetTransition(bc_core.TransitionKind),
@@ -179,10 +181,13 @@ pub struct StudioState {
     pub tick_count: u64,
     pub scene_dirty: bool,
     pub pending_sources_refresh: bool,
+    pub transition_dirty: bool,
     pub pending_pick_image: bool,
     pub pick_image_idx: u64,
     pub cameras: Vec<str>,
     pub window_titles: Vec<str>,
+    pub encoders: Vec<str>,
+    pub selected_encoder: u32,
     pub drag_active: bool,
     pub drag_crop_mode: bool,
     pub drag_handle: i32,
@@ -308,10 +313,13 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         tick_count: 0,
         scene_dirty: true,
         pending_sources_refresh: false,
+        transition_dirty: false,
         pending_pick_image: false,
         pick_image_idx: 0,
         cameras: [],
         window_titles: [],
+        encoders: [],
+        selected_encoder: 0,
         drag_active: false,
         drag_crop_mode: false,
         drag_handle: -1,
@@ -543,6 +551,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 s.active_scene = idx
                 s.selected_source = 0
                 s.scene_dirty = true
+                s.transition_dirty = true
                 s.config.active_scene = s.scenes[idx].name.clone()
             }
         }
@@ -823,6 +832,30 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                     _ => {}
                 }
             }
+        }
+        StudioMsg.CycleSourceBlur(idx) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                let cur = s.scenes[s.active_scene].items[idx].motion_blur.mode
+                let next_mb = match cur {
+                    bc_core.MotionBlurMode.Off => bc_core.motion_preset(bc_core.MotionPreset.Subtle),
+                    bc_core.MotionBlurMode.Temporal => {
+                        if s.scenes[s.active_scene].items[idx].motion_blur.shutter_deg <= 90 {
+                            bc_core.motion_preset(bc_core.MotionPreset.Standard)
+                        } else {
+                            bc_core.motion_preset(bc_core.MotionPreset.Strong)
+                        }
+                    },
+                    bc_core.MotionBlurMode.Directional => bc_core.MotionBlur {},
+                }
+                s.scenes[s.active_scene].items[idx].motion_blur = next_mb
+                s.scene_dirty = true
+            }
+        }
+        StudioMsg.CycleEncoder(delta) => {
+            let total = (s.encoders.len() + 1).to_i32()
+            let cur = s.selected_encoder.to_i32()
+            s.selected_encoder = ((cur + delta + total) % total).to_u32()
+            s.settings_dirty = true
         }
         StudioMsg.PickSourceImage(idx) => {
             s.pending_pick_image = true

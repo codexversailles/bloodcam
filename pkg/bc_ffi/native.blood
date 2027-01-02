@@ -135,6 +135,7 @@ pub struct BcSceneLayer {
     pub color_rgba: u32,
     pub visible: bool,
     pub cursor: bool,
+    pub blur_strength: f32,
     pub text: [u8; 160],
 }
 
@@ -162,6 +163,10 @@ pub shareable extern service BcNative {
     fn session_audio_meters(handle: u64, mut out: BcAudioMeters) -> i32 = "bc_session_audio_meters";
     fn session_attach_rtmp(handle: u64, rtmp_handle: u64) -> i32 = "bc_session_attach_rtmp";
     fn session_set_scene(handle: u64, layers: [BcSceneLayer]) -> i32 = "bc_session_set_scene";
+    fn session_set_transition(handle: u64, kind: u32, duration_ms: u32) -> i32 = "bc_session_set_transition";
+    fn session_force_keyframe(handle: u64) -> i32 = "bc_session_force_keyframe";
+    fn encoder_count(codec: u32) -> u32 = "bc_encoder_count";
+    fn encoder_name(codec: u32, index: u32, mut out: [u8]) -> u32 = "bc_encoder_name";
     fn camera_count() -> u32 = "bc_camera_count";
     fn camera_name(index: u32, mut out: [u8]) -> u32 = "bc_camera_name";
     fn os_alt_down() -> bool = "bc_os_alt_down";

@@ -10,6 +10,7 @@ Package {
                 "c/bc_os.c",
                 "c/bc_capture.c",
                 "c/bc_camera.c",
+                "c/bc_compositor.c",
                 "c/bc_audio.c",
                 "c/bc_mf.c",
                 "c/bc_rtmp.c",
@@ -27,6 +28,7 @@ Package {
             ]
             libs: [
                 "d3d11",
+                "d3dcompiler",
                 "dxgi",
                 "dxguid",
                 "mfplat",

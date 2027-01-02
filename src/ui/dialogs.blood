@@ -157,6 +157,21 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                                 draw_choice_pill(mut v, "q_hi", "High", s.config.output.quality == bc_core.Quality.High, StudioMsg.SetQuality(bc_core.Quality.High))
                             }
                         }
+                        let enc_lbl = if s.selected_encoder == 0 {
+                            "Auto (GPU preferred)".clone()
+                        } else if (s.selected_encoder - 1).to_u64() < s.encoders.len() {
+                            s.encoders[(s.selected_encoder - 1).to_u64()].clone()
+                        } else {
+                            "Auto (GPU preferred)".clone()
+                        }
+                        v.row("out_enc_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                            v.text("out_enc_l", "Encoder Device", st_sec)
+                            v.row("out_enc_c", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                                v.button_styled("out_enc_p", "◀", st_btn, StudioMsg.CycleEncoder(-1))
+                                v.text("out_enc_v", enc_lbl, st_txt)
+                                v.button_styled("out_enc_n", "▶", st_btn, StudioMsg.CycleEncoder(1))
+                            }
+                        }
                         draw_section_title(mut v, "sec_fmt", "Container")
                         v.text("out_fmt_t", "Fragmented MP4 (crash-safe ISO-BMFF, 1–4 AAC tracks)", st_sec)
                     }
@@ -653,6 +668,16 @@ fn draw_source_properties_modal(s: StudioState, idx: u64, mut v: ui.View<StudioM
             v.row("sp_fit_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
                 v.text("sp_fit_l", "Fit Mode", st_sec)
                 v.button_styled("sp_fit_b", fit_label(it.fit), st_btn, StudioMsg.CycleSourceFit(idx))
+            }
+
+            let blur_lbl = match it.motion_blur.mode {
+                bc_core.MotionBlurMode.Off => "Off",
+                bc_core.MotionBlurMode.Temporal => if it.motion_blur.shutter_deg <= 90 { "Subtle" } else { "Standard" },
+                bc_core.MotionBlurMode.Directional => "Strong",
+            }
+            v.row("sp_mb_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("sp_mb_l", "Motion Blur (GPU)", st_sec)
+                v.button_styled("sp_mb_b", blur_lbl, st_btn, StudioMsg.CycleSourceBlur(idx))
             }
 
             v.row("sp_op_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>

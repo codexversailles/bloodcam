@@ -48,6 +48,10 @@ typedef struct BcSession {
     uint32_t scene_count;
     uint32_t scene_ver;
     bool scene_explicit;
+    uint32_t transition_kind;
+    uint32_t transition_ms;
+    uint64_t transition_start_ms;
+    volatile LONG force_keyframe_req;
 
     SRWLOCK enc_lock;
     CONDITION_VARIABLE enc_cv;
@@ -156,6 +160,9 @@ static DWORD WINAPI encode_worker(LPVOID param) {
         ReleaseSRWLockExclusive(&s->enc_lock);
 
         if (tex) {
+            if (InterlockedExchange(&s->force_keyframe_req, 0) != 0) {
+                bc_mf_video_force_keyframe(s->enc_v);
+            }
             (void)bc_mf_video_encode_d3d11(s->enc_v, tex, emit_pkt_cb, s);
             maybe_update_vcfg(s, s->enc_v);
         }
@@ -349,6 +356,10 @@ static DWORD WINAPI session_worker(LPVOID param) {
         size_t tcap = 0;
         BcCamera *cam = NULL;
         uint32_t cam_idx = 0;
+        BcCompositor *comp = dx ? bc_comp_create(bc_dxgi_device(dx), s->out_w, s->out_h) : NULL;
+        uint32_t cur_slot = 0;
+        uint32_t prev_slot = 1;
+        bool has_prev_slot = false;
         uint32_t fails = 0;
         uint32_t last_scene_ver = 0;
 
@@ -387,16 +398,58 @@ static DWORD WINAPI session_worker(LPVOID param) {
             bool cur_explicit = false;
             BcSceneLayer local_l[16];
             uint32_t local_c = 0;
+            uint32_t tr_kind = 0, tr_ms = 0;
+            uint64_t tr_start = 0;
             AcquireSRWLockShared(&s->scene_lock);
             local_c = s->scene_count > 16 ? 16 : s->scene_count;
             cur_ver = s->scene_ver;
             cur_explicit = s->scene_explicit;
+            tr_kind = s->transition_kind;
+            tr_ms = s->transition_ms;
+            tr_start = s->transition_start_ms;
             if (local_c > 0) memcpy(local_l, s->scene_layers, (size_t)local_c * sizeof(BcSceneLayer));
             ReleaseSRWLockShared(&s->scene_lock);
             bool scene_changed = (cur_ver != last_scene_ver);
-            if ((updated || scene_changed) && pbuf) {
+            uint64_t now_ms = GetTickCount64();
+            bool in_trans = (tr_ms > 0 && has_prev_slot && now_ms >= tr_start && (now_ms - tr_start) < tr_ms);
+            if ((updated || scene_changed || in_trans) && pbuf) {
                 last_scene_ver = cur_ver;
-                if (!scene_is_default_display(local_l, local_c, cur_explicit)) {
+                if (comp && !scene_is_default_display(local_l, local_c, cur_explicit)) {
+                    if (scene_changed && tr_ms > 0) {
+                        prev_slot = cur_slot;
+                        cur_slot = (cur_slot + 1u) % 2u;
+                        has_prev_slot = true;
+                    }
+                    bc_comp_begin(comp, cur_slot);
+                    for (uint32_t li = 0; li < local_c; li++) {
+                        const BcSceneLayer *l = &local_l[li];
+                        if (!l->visible) continue;
+                        if (l->kind == 0 && pbuf) {
+                            bc_comp_draw_bgra(comp, pbuf, pw, ph, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength);
+                        } else if (l->kind == 1) {
+                            uint64_t hwnd = bc_source_window_hwnd(l->source_index);
+                            uint32_t ww = 0, wh = 0;
+                            if (hwnd && bc_win_capture_bgra(hwnd, &tbuf, &tcap, &ww, &wh)) {
+                                bc_comp_draw_bgra(comp, tbuf, ww, wh, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength);
+                            }
+                        } else if (l->kind == 2 && cam) {
+                            uint32_t kw = 0, kh = 0;
+                            if (bc_camera_read_latest(cam, &tbuf, &tcap, &kw, &kh)) {
+                                bc_comp_draw_bgra(comp, tbuf, kw, kh, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength);
+                            }
+                        } else if (l->kind == 4) {
+                            uint32_t tw = 0, th = 0;
+                            if (bc_render_text_bgra((const char *)l->text, l->font_size, l->color_rgba, &tbuf, &tcap, &tw, &th)) {
+                                bc_comp_draw_bgra(comp, tbuf, tw, th, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength);
+                            }
+                        }
+                    }
+                    float tt = in_trans ? ((float)(now_ms - tr_start) / (float)tr_ms) : 1.0f;
+                    uint32_t fslot = in_trans ? prev_slot : cur_slot;
+                    if (bc_comp_transition_read_bgra(comp, fslot, cur_slot, 2u, tr_kind, tt, &cbuf, &ccap)) {
+                        store_preview(s, cbuf, pw, ph, false);
+                    }
+                } else if (!scene_is_default_display(local_l, local_c, cur_explicit)) {
                     size_t need = (size_t)pw * (size_t)ph * 4;
                     if (ccap < need) {
                         uint8_t *nb = (uint8_t *)realloc(cbuf, need);
@@ -429,6 +482,7 @@ static DWORD WINAPI session_worker(LPVOID param) {
             }
         }
         if (ptimer) CloseHandle(ptimer);
+        if (comp) bc_comp_destroy(comp);
         if (cam) bc_camera_close(cam);
         if (dx) bc_dxgi_close(dx);
         free(pbuf);
@@ -866,11 +920,35 @@ int32_t bc_session_set_scene(uint64_t handle, const BcSceneLayer *layers, size_t
     return 0;
 }
 
+int32_t bc_session_set_transition(uint64_t handle, uint32_t kind, uint32_t duration_ms) {
+    AcquireSRWLockShared(&g_sess_lock);
+    BcSession *s = find_session_locked(handle);
+    if (!s) { ReleaseSRWLockShared(&g_sess_lock); return BC_ERR_BAD_HANDLE; }
+    AcquireSRWLockExclusive(&s->scene_lock);
+    s->transition_kind = kind;
+    s->transition_ms = duration_ms > 3000u ? 3000u : duration_ms;
+    s->transition_start_ms = GetTickCount64();
+    s->scene_ver++;
+    ReleaseSRWLockExclusive(&s->scene_lock);
+    ReleaseSRWLockShared(&g_sess_lock);
+    return 0;
+}
+
+int32_t bc_session_force_keyframe(uint64_t handle) {
+    AcquireSRWLockShared(&g_sess_lock);
+    BcSession *s = find_session_locked(handle);
+    if (!s) { ReleaseSRWLockShared(&g_sess_lock); return BC_ERR_BAD_HANDLE; }
+    InterlockedExchange(&s->force_keyframe_req, 1);
+    ReleaseSRWLockShared(&g_sess_lock);
+    return 0;
+}
+
 int32_t bc_session_attach_rtmp(uint64_t handle, uint64_t rtmp_handle) {
     AcquireSRWLockShared(&g_sess_lock);
     BcSession *s = find_session_locked(handle);
     if (!s) { ReleaseSRWLockShared(&g_sess_lock); return BC_ERR_BAD_HANDLE; }
     InterlockedExchange64(&s->rtmp_handle, (LONGLONG)rtmp_handle);
+    if (rtmp_handle != 0) InterlockedExchange(&s->force_keyframe_req, 1);
     uint8_t tmp[256];
     size_t cl = 0;
     if (rtmp_handle != 0) {

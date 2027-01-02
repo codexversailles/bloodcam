@@ -159,6 +159,11 @@ fn sync_scene_layers(s: StudioState) needs { bc_ffi.BcNative } {
                 kind_u32 = 99
             },
         }
+        let blur_s: f32 = match it.motion_blur.mode {
+            bc_core.MotionBlurMode.Off => 0.0,
+            bc_core.MotionBlurMode.Temporal => if it.motion_blur.shutter_deg <= 90 { 0.45 } else { 0.85 },
+            bc_core.MotionBlurMode.Directional => 1.35,
+        }
         layers.push(bc_ffi.BcSceneLayer {
             kind: kind_u32,
             source_index: src_ix,
@@ -175,10 +180,27 @@ fn sync_scene_layers(s: StudioState) needs { bc_ffi.BcNative } {
             color_rgba: col,
             visible: it.visible,
             cursor: cur,
+            blur_strength: blur_s,
             text: fill_text_160(txt),
         })
     }
     let _ = bc_ffi.BcNative.session_set_scene(s.active_handle, layers.view_of())
+}
+
+fn query_encoders(codec: u32) -> Vec<str> needs { bc_ffi.BcNative } {
+    let out: Vec<str> = []
+    let cnt = bc_ffi.BcNative.encoder_count(codec)
+    let lim = if cnt > 8 { 8 } else { cnt }
+    for i in 0..lim {
+        let buf: Vec<u8> = []
+        for _ in 0..128 { buf.push(0) }
+        let n = bc_ffi.BcNative.encoder_name(codec, i, mut buf.items.slice_mut(0, 128))
+        let name = query_utf8_buf(n, buf)
+        if name.len() > 0 {
+            out.push(move name)
+        }
+    }
+    out
 }
 
 fn query_cameras() -> Vec<str> needs { bc_ffi.BcNative } {
@@ -550,6 +572,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
     state.default_capture_name = query_audio_device_label(true)
     state.cameras = query_cameras()
     state.window_titles = query_window_titles(windows_count)
+    state.encoders = query_encoders(codec_to_u32(state.config.output.codec))
     try {
         std.sys.Fs.make_dir_all(state.recordings_dir)?
     } catch {
@@ -984,6 +1007,16 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
         if state.scene_dirty && state.active_handle != 0 {
             sync_scene_layers(state)
             state.scene_dirty = false
+        }
+
+        if state.transition_dirty && state.active_handle != 0 {
+            let tk: u32 = match state.transition {
+                bc_core.TransitionKind.Cut => 0,
+                bc_core.TransitionKind.Fade => 1,
+                bc_core.TransitionKind.Slide => 2,
+            }
+            let _ = bc_ffi.BcNative.session_set_transition(state.active_handle, tk, 300)
+            state.transition_dirty = false
         }
 
         if state.pending_sources_refresh {

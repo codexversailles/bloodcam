@@ -140,11 +140,13 @@ typedef struct BcSceneLayer {
     uint32_t color_rgba;
     bool visible;
     bool cursor;
+    float blur_strength;
     uint8_t text[160];
 } BcSceneLayer;
 
 typedef struct BcDxgiCap BcDxgiCap;
 typedef struct BcCamera BcCamera;
+typedef struct BcCompositor BcCompositor;
 typedef struct BcAudioEngine BcAudioEngine;
 typedef struct BcVideoEncoder BcVideoEncoder;
 typedef struct BcAacEncoder BcAacEncoder;
@@ -223,13 +225,22 @@ void bc_audio_engine_pop_track_1024(BcAudioEngine *eng, uint32_t track_index, in
 bool bc_audio_engine_try_pop_track_1024(BcAudioEngine *eng, uint32_t track_index, int16_t *dst_i16_2048);
 
 bool bc_mf_probe_hw_h264(void);
+uint32_t bc_encoder_count(uint32_t codec);
+uint32_t bc_encoder_name(uint32_t codec, uint32_t index, uint8_t *out_ptr, size_t out_cap);
 BcVideoEncoder *bc_mf_video_open(uint32_t width, uint32_t height, uint32_t fps, uint32_t bitrate_bps, uint32_t codec, void *d3d_device);
 void bc_mf_video_close(BcVideoEncoder *enc);
 bool bc_mf_video_is_d3d11(BcVideoEncoder *enc);
+void bc_mf_video_force_keyframe(BcVideoEncoder *enc);
 bool bc_mf_video_encode_d3d11(BcVideoEncoder *enc, void *d3d_tex, BcPacketEmitFn emit, void *ctx);
 bool bc_mf_video_encode_nv12(BcVideoEncoder *enc, const uint8_t *nv12, size_t nv12_len, BcPacketEmitFn emit, void *ctx);
 bool bc_mf_video_flush(BcVideoEncoder *enc, BcPacketEmitFn emit, void *ctx);
 size_t bc_mf_video_copy_config(BcVideoEncoder *enc, uint8_t *out, size_t cap);
+
+BcCompositor *bc_comp_create(void *d3d_device, uint32_t width, uint32_t height);
+void bc_comp_destroy(BcCompositor *c);
+void bc_comp_begin(BcCompositor *c, uint32_t slot);
+void bc_comp_draw_bgra(BcCompositor *c, const uint8_t *bgra, uint32_t sw, uint32_t sh, float x, float y, float w, float h, float cl, float ct, float cr, float cb, float opacity, float blur_strength);
+bool bc_comp_transition_read_bgra(BcCompositor *c, uint32_t from_slot, uint32_t to_slot, uint32_t out_slot, uint32_t kind, float t, uint8_t **out_buf, size_t *out_cap);
 
 BcAacEncoder *bc_mf_aac_open(uint32_t bitrate_bps);
 void bc_mf_aac_close(BcAacEncoder *enc);

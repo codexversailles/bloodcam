@@ -30,6 +30,10 @@ static const GUID BC_CODECAPI_LowLatencyMode =
     {0x9c27891a, 0xed7a, 0x40e1, {0x88, 0xe8, 0xb2, 0x27, 0x27, 0xa0, 0x24, 0xee}};
 static const GUID BC_CODECAPI_QualityVsSpeed =
     {0x98332df8, 0x03cd, 0x476b, {0x89, 0xfa, 0x3f, 0x9e, 0x44, 0x2d, 0xec, 0x9f}};
+static const GUID BC_CODECAPI_ForceKeyFrame =
+    {0x398c1b98, 0x8353, 0x475a, {0x9e, 0xf2, 0x8f, 0x26, 0x5d, 0x26, 0x03, 0x45}};
+static const GUID BC_MFT_FRIENDLY_NAME =
+    {0x314ffbae, 0x5b41, 0x4c95, {0x9c, 0x19, 0x4e, 0x7d, 0x58, 0x6f, 0xac, 0xe3}};
 
 static void codec_set_u32(ICodecAPI *api, const GUID *key, uint32_t val) {
     VARIANT v = {0};
@@ -90,6 +94,8 @@ struct BcVideoEncoder {
     uint32_t out_buf_size;
     uint64_t in_frame_index;
     uint64_t frame_index;
+    uint8_t vps[256];
+    size_t vps_len;
     uint8_t sps[256];
     size_t sps_len;
     uint8_t pps[256];
@@ -189,13 +195,24 @@ static int pull_video_mft_once(BcVideoEncoder *e, BcPacketEmitFn emit, void *ctx
                             }
                         } else {
                             uint8_t nt = (nal[0] >> 1) & 0x3F;
-                            if (nt >= 16 && nt <= 21) keyframe = true;
-                            avcc[avcc_len++] = (uint8_t)((nal_len >> 24) & 0xFF);
-                            avcc[avcc_len++] = (uint8_t)((nal_len >> 16) & 0xFF);
-                            avcc[avcc_len++] = (uint8_t)((nal_len >> 8) & 0xFF);
-                            avcc[avcc_len++] = (uint8_t)(nal_len & 0xFF);
-                            memcpy(avcc + avcc_len, nal, nal_len);
-                            avcc_len += nal_len;
+                            if (e->codec == 1 && nt == 32 && nal_len <= sizeof(e->vps)) {
+                                memcpy(e->vps, nal, nal_len);
+                                e->vps_len = nal_len;
+                            } else if (e->codec == 1 && nt == 33 && nal_len <= sizeof(e->sps)) {
+                                memcpy(e->sps, nal, nal_len);
+                                e->sps_len = nal_len;
+                            } else if (e->codec == 1 && nt == 34 && nal_len <= sizeof(e->pps)) {
+                                memcpy(e->pps, nal, nal_len);
+                                e->pps_len = nal_len;
+                            } else {
+                                if (nt >= 16 && nt <= 21) keyframe = true;
+                                avcc[avcc_len++] = (uint8_t)((nal_len >> 24) & 0xFF);
+                                avcc[avcc_len++] = (uint8_t)((nal_len >> 16) & 0xFF);
+                                avcc[avcc_len++] = (uint8_t)((nal_len >> 8) & 0xFF);
+                                avcc[avcc_len++] = (uint8_t)(nal_len & 0xFF);
+                                memcpy(avcc + avcc_len, nal, nal_len);
+                                avcc_len += nal_len;
+                            }
                         }
                     }
                     pos = next;
@@ -428,6 +445,57 @@ bool bc_mf_video_is_d3d11(BcVideoEncoder *enc) {
     return enc && enc->is_d3d11;
 }
 
+void bc_mf_video_force_keyframe(BcVideoEncoder *enc) {
+    if (!enc || !enc->mft) return;
+    ICodecAPI *api = NULL;
+    if (SUCCEEDED(IMFTransform_QueryInterface(enc->mft, &BC_IID_ICodecAPI, (void **)&api)) && api) {
+        codec_set_u32(api, &BC_CODECAPI_ForceKeyFrame, 1);
+        ICodecAPI_Release(api);
+    }
+}
+
+uint32_t bc_encoder_count(uint32_t codec) {
+    ensure_mf();
+    MFT_REGISTER_TYPE_INFO out_info = { MFMediaType_Video, *codec_subtype(codec) };
+    IMFActivate **acts = NULL;
+    UINT32 count = 0;
+    DWORD flags = MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER;
+    if (FAILED(MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, flags, NULL, &out_info, &acts, &count)) || !acts) {
+        return 0;
+    }
+    for (UINT32 i = 0; i < count; i++) {
+        if (acts[i]) IMFActivate_Release(acts[i]);
+    }
+    CoTaskMemFree(acts);
+    return count;
+}
+
+uint32_t bc_encoder_name(uint32_t codec, uint32_t index, uint8_t *out_ptr, size_t out_cap) {
+    if (!out_ptr || out_cap == 0) return 0;
+    ensure_mf();
+    MFT_REGISTER_TYPE_INFO out_info = { MFMediaType_Video, *codec_subtype(codec) };
+    IMFActivate **acts = NULL;
+    UINT32 count = 0;
+    DWORD flags = MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER;
+    uint32_t written = 0;
+    if (SUCCEEDED(MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, flags, NULL, &out_info, &acts, &count)) && acts) {
+        if (index < count && acts[index]) {
+            WCHAR *wname = NULL;
+            UINT32 wlen = 0;
+            if (SUCCEEDED(IMFActivate_GetAllocatedString(acts[index], &BC_MFT_FRIENDLY_NAME, &wname, &wlen)) && wname) {
+                int n = WideCharToMultiByte(CP_UTF8, 0, wname, (int)wlen, (char *)out_ptr, (int)out_cap, NULL, NULL);
+                if (n > 0) written = (uint32_t)n;
+                CoTaskMemFree(wname);
+            }
+        }
+        for (UINT32 i = 0; i < count; i++) {
+            if (acts[i]) IMFActivate_Release(acts[i]);
+        }
+        CoTaskMemFree(acts);
+    }
+    return written;
+}
+
 static bool async_wait_for_input(BcVideoEncoder *enc, BcPacketEmitFn emit, void *ctx) {
     int guard = 0;
     while (!enc->need_input_ready && guard++ < 64) {
@@ -561,7 +629,37 @@ bool bc_mf_video_flush(BcVideoEncoder *enc, BcPacketEmitFn emit, void *ctx) {
 }
 
 size_t bc_mf_video_copy_config(BcVideoEncoder *enc, uint8_t *out, size_t cap) {
-    if (!enc || !out || enc->sps_len < 4 || enc->pps_len == 0) return 0;
+    if (!enc || !out) return 0;
+    if (enc->codec == 1) {
+        if (enc->vps_len == 0 || enc->sps_len < 4 || enc->pps_len == 0) return 0;
+        size_t need = 23 + 3 * 5 + enc->vps_len + enc->sps_len + enc->pps_len;
+        if (need > cap) return 0;
+        size_t p = 0;
+        out[p++] = 1;
+        out[p++] = 0x01;
+        out[p++] = 0x60; out[p++] = 0x00; out[p++] = 0x00; out[p++] = 0x00;
+        out[p++] = 0x90; out[p++] = 0x00; out[p++] = 0x00; out[p++] = 0x00; out[p++] = 0x00; out[p++] = 0x00;
+        out[p++] = 0x78;
+        out[p++] = 0xF0; out[p++] = 0x00;
+        out[p++] = 0xFC;
+        out[p++] = 0xFD;
+        out[p++] = 0xF8;
+        out[p++] = 0xF8;
+        out[p++] = 0x00; out[p++] = 0x00;
+        out[p++] = 0x0F;
+        out[p++] = 3;
+        out[p++] = 0xA0; out[p++] = 0; out[p++] = 1;
+        out[p++] = (uint8_t)((enc->vps_len >> 8) & 0xFF); out[p++] = (uint8_t)(enc->vps_len & 0xFF);
+        memcpy(out + p, enc->vps, enc->vps_len); p += enc->vps_len;
+        out[p++] = 0xA1; out[p++] = 0; out[p++] = 1;
+        out[p++] = (uint8_t)((enc->sps_len >> 8) & 0xFF); out[p++] = (uint8_t)(enc->sps_len & 0xFF);
+        memcpy(out + p, enc->sps, enc->sps_len); p += enc->sps_len;
+        out[p++] = 0xA2; out[p++] = 0; out[p++] = 1;
+        out[p++] = (uint8_t)((enc->pps_len >> 8) & 0xFF); out[p++] = (uint8_t)(enc->pps_len & 0xFF);
+        memcpy(out + p, enc->pps, enc->pps_len); p += enc->pps_len;
+        return p;
+    }
+    if (enc->sps_len < 4 || enc->pps_len == 0) return 0;
     size_t need = 11 + enc->sps_len + enc->pps_len;
     if (need > cap) return 0;
     size_t p = 0;
