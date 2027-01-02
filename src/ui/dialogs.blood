@@ -1,7 +1,7 @@
 namespace vein.ui;
 
 fn draw_section_title(mut v: ui.View<StudioMsg>, key: str, title: str) {
-    let st_txt = v.style(style_text_primary())
+    let st_txt = v.style(style_title_text())
     let st_line = v.style(style_hairline())
     v.col(key, ui.Box { gap: 4.0 }) { mut v =>
         v.text("${key}_t", title, st_txt)
@@ -177,9 +177,12 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
     let st_in = v.style(style_input_box())
     let st_grp = v.style(style_setting_card())
 
-    v.col("modal_settings", ui.Box { w: .Fixed(780.0), h: .Fixed(500.0), gap: 0.0, style: st_card }) { mut v =>
+    let modal_w = std.f32.min(780.0, std.f32.max(s.win_w - 40.0, 620.0))
+    let modal_h = std.f32.min(500.0, std.f32.max(s.win_h - 40.0, 420.0))
+    v.col("modal_settings", ui.Box { w: .Fixed(modal_w), h: .Fixed(modal_h), gap: 0.0, style: st_card }) { mut v =>
         v.row("set_hdr", ui.Box { w: .Fill, h: .Fixed(40.0), align: .Center }.with_pad_xy(16.0, 0.0)) { mut v =>
-            v.text("set_title", bc_core.tr(s.lang, bc_core.UiKey.BtnSettings), st_txt)
+            let st_mt = v.style(style_modal_title())
+            v.text("set_title", bc_core.tr(s.lang, bc_core.UiKey.BtnSettings), st_mt)
         }
 
         v.row("set_main", ui.Box { h: .Fill, gap: 0.0 }) { mut v =>
@@ -518,84 +521,103 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
     }
 }
 
+fn draw_filter_check(mut v: ui.View<StudioMsg>, key: str, label: str, checked: bool, move msg: StudioMsg) {
+    let st_txt = v.style(style_text_primary())
+    let st_box = v.style(if checked { style_button_primary() } else { style_input_box() })
+    let st_on = v.style(style_text_on_fill())
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(26.0), gap: 8.0, align: .Center }) { mut v =>
+        v.on_click(move msg)
+        v.row("${key}_b", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), justify: .Center, align: .Center, style: st_box }) { mut v =>
+            if checked {
+                v.text("${key}_ck", "✓", st_on)
+            }
+        }
+        v.text("${key}_t", label, st_txt)
+    }
+}
+
+fn draw_filter_num_row(mut v: ui.View<StudioMsg>, key: str, label: str, val_text: str, enabled: bool, move dec_msg: StudioMsg, move inc_msg: StudioMsg) {
+    let st_sec = v.style(style_text_secondary())
+    let st_faint = v.style(style_text_faint())
+    let st_txt = v.style(style_text_primary())
+    let st_in = v.style(style_input_box())
+    let st_ico = v.style(style_icon_btn())
+    let lbl_st = if enabled { st_sec } else { st_faint }
+    let val_st = if enabled { st_txt } else { st_faint }
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(28.0), gap: 10.0, align: .Center }) { mut v =>
+        v.col("${key}_lc", ui.Box { w: .Fixed(118.0) }) { mut v =>
+            v.text("${key}_l", label, lbl_st)
+        }
+        v.row("${key}_val", ui.Box { w: .Fixed(82.0), h: .Fixed(26.0), justify: .Center, align: .Center, style: st_in }) { mut v =>
+            v.text("${key}_vt", val_text, val_st)
+        }
+        if enabled {
+            v.row("${key}_step", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                v.row("${key}_m", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), justify: .Center, align: .Center, style: st_ico }) { mut v =>
+                    v.on_click(move dec_msg)
+                    v.text("${key}_mt", "−", st_sec)
+                }
+                v.row("${key}_p", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), justify: .Center, align: .Center, style: st_ico }) { mut v =>
+                    v.on_click(move inc_msg)
+                    v.text("${key}_pt", "+", st_sec)
+                }
+            }
+        }
+    }
+}
+
 fn draw_filters_modal(s: StudioState, ch_idx: u32, mut v: ui.View<StudioMsg>) {
     let st_card = v.style(style_modal_card())
     let st_hdr = v.style(style_dock_header())
     let st_line = v.style(style_hairline())
     let st_txt = v.style(style_text_primary())
-    let st_btn = v.style(style_button_secondary())
+    let st_sec = v.style(style_text_secondary())
+    let st_ico = v.style(style_icon_btn())
 
     let ch = if ch_idx == 0 { s.config.system_audio } else { s.config.mic_audio }
     let title = if ch_idx == 0 { "Audio Filters · Desktop Audio" } else { "Audio Filters · Mic/Aux" }
+    let gate_on = ch.filters.gate.enabled
+    let comp_on = ch.filters.compressor.enabled
+    let duck_on = ch.filters.ducking.enabled
     let gate_open = if ch_idx == 0 { s.meters.sys_gate_open } else { s.meters.mic_gate_open }
-    let comp_gr = if ch_idx == 0 { s.meters.sys_comp_reduction_db } else { s.meters.mic_comp_reduction_db }
-    let comp_gr_i = comp_gr.to_i32()
-    let st_sec = v.style(style_text_secondary())
+    let comp_gr_i = (if ch_idx == 0 { s.meters.sys_comp_reduction_db } else { s.meters.mic_comp_reduction_db }).to_i32()
+    let ratio_w = ch.filters.compressor.ratio_tenths / 10
+    let ratio_f = ch.filters.compressor.ratio_tenths % 10
 
-    v.col("modal_filters", ui.Box { w: .Fixed(460.0), gap: 0.0, style: st_card }) { mut v =>
-        v.row("flt_hdr", ui.Box { w: .Fill, h: .Fixed(32.0), justify: .SpaceBetween, align: .Center, style: st_hdr }) { mut v =>
-            v.text("flt_t", title, st_txt)
-            v.button_styled("flt_close", "✕", st_btn, StudioMsg.CloseModal)
+    v.col("modal_filters", ui.Box { w: .Fixed(380.0), gap: 0.0, style: st_card }) { mut v =>
+        v.row("flt_hdr", ui.Box { w: .Fill, h: .Fixed(38.0), justify: .SpaceBetween, align: .Center, style: st_hdr }.with_pad_xy(14.0, 0.0)) { mut v =>
+            let st_mt = v.style(style_modal_title())
+            v.col("flt_hdr_sp", ui.Box { w: .Fixed(22.0) }) { mut _v => }
+            v.text("flt_t", title, st_mt)
+            v.row("flt_close", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), justify: .Center, align: .Center, style: st_ico }) { mut v =>
+                v.on_click(StudioMsg.CloseModal)
+                v.text("flt_close_t", "×", st_sec)
+            }
         }
         v.rect("flt_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-        v.col("flt_body", ui.Box { gap: 8.0 }.with_pad_all(14.0)) { mut v =>
-            draw_choice_pill(mut v, "flt_rn", if ch.filters.rnnoise { "RNNoise Suppression: ON" } else { "RNNoise Suppression: OFF" }, ch.filters.rnnoise, StudioMsg.ToggleRnnoise(ch_idx))
-            v.rect("flt_s1", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-            draw_choice_pill(mut v, "flt_gt", if ch.filters.gate.enabled { "Noise Gate: ON" } else { "Noise Gate: OFF" }, ch.filters.gate.enabled, StudioMsg.ToggleGate(ch_idx))
-            v.row("flt_gt_o", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                v.text("flt_go_l", "Open Threshold", st_sec)
-                v.row("flt_go_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-                    v.button_styled("flt_go_m", "−", st_btn, StudioMsg.SetGateOpenDb(ch_idx, ch.filters.gate.open_threshold_db - 2))
-                    v.text("flt_go_v", "${ch.filters.gate.open_threshold_db} dB", st_txt)
-                    v.button_styled("flt_go_p", "+", st_btn, StudioMsg.SetGateOpenDb(ch_idx, ch.filters.gate.open_threshold_db + 2))
-                }
-            }
-            v.row("flt_gt_c", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                v.text("flt_gc_l", "Close Threshold", st_sec)
-                v.row("flt_gc_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-                    v.button_styled("flt_gc_m", "−", st_btn, StudioMsg.SetGateCloseDb(ch_idx, ch.filters.gate.close_threshold_db - 2))
-                    v.text("flt_gc_v", "${ch.filters.gate.close_threshold_db} dB", st_txt)
-                    v.button_styled("flt_gc_p", "+", st_btn, StudioMsg.SetGateCloseDb(ch_idx, ch.filters.gate.close_threshold_db + 2))
-                }
-            }
-            v.rect("flt_s2", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-            draw_choice_pill(mut v, "flt_cp", if ch.filters.compressor.enabled { "Compressor: ON" } else { "Compressor: OFF" }, ch.filters.compressor.enabled, StudioMsg.ToggleCompressor(ch_idx))
-            v.row("flt_cp_t", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                v.text("flt_ct_l", "Threshold", st_sec)
-                v.row("flt_ct_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-                    v.button_styled("flt_ct_m", "−", st_btn, StudioMsg.SetCompThresholdDb(ch_idx, ch.filters.compressor.threshold_db - 2))
-                    v.text("flt_ct_v", "${ch.filters.compressor.threshold_db} dB", st_txt)
-                    v.button_styled("flt_ct_p", "+", st_btn, StudioMsg.SetCompThresholdDb(ch_idx, ch.filters.compressor.threshold_db + 2))
-                }
-            }
-            let ratio_w = ch.filters.compressor.ratio_tenths / 10
-            let ratio_f = ch.filters.compressor.ratio_tenths % 10
-            v.row("flt_cp_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                v.text("flt_cr_l", "Ratio", st_sec)
-                v.row("flt_cr_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-                    v.button_styled("flt_cr_m", "−", st_btn, StudioMsg.SetCompRatioTenths(ch_idx, ch.filters.compressor.ratio_tenths.to_i32() - 5))
-                    v.text("flt_cr_v", "${ratio_w}.${ratio_f}:1", st_txt)
-                    v.button_styled("flt_cr_p", "+", st_btn, StudioMsg.SetCompRatioTenths(ch_idx, ch.filters.compressor.ratio_tenths.to_i32() + 5))
-                }
-            }
-            v.row("flt_cp_m", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                v.text("flt_cm_l", "Makeup Gain", st_sec)
-                v.row("flt_cm_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-                    v.button_styled("flt_cm_m", "−", st_btn, StudioMsg.SetCompMakeupDb(ch_idx, ch.filters.compressor.makeup_db - 1))
-                    v.text("flt_cm_v", "+${ch.filters.compressor.makeup_db} dB", st_txt)
-                    v.button_styled("flt_cm_p", "+", st_btn, StudioMsg.SetCompMakeupDb(ch_idx, ch.filters.compressor.makeup_db + 1))
-                }
-            }
-            v.rect("flt_s3", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-            draw_choice_pill(mut v, "flt_dk", if ch.filters.ducking.enabled { "Sidechain Ducking: ON" } else { "Sidechain Ducking: OFF" }, ch.filters.ducking.enabled, StudioMsg.ToggleDucking(ch_idx))
-            v.row("flt_dk_d", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                v.text("flt_dd_l", "Ducking Depth", st_sec)
-                v.row("flt_dd_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-                    v.button_styled("flt_dd_m", "−", st_btn, StudioMsg.SetDuckingReductionDb(ch_idx, ch.filters.ducking.reduction_db - 2))
-                    v.text("flt_dd_v", "-${ch.filters.ducking.reduction_db} dB", st_txt)
-                    v.button_styled("flt_dd_p", "+", st_btn, StudioMsg.SetDuckingReductionDb(ch_idx, ch.filters.ducking.reduction_db + 2))
-                }
-            }
+        v.scroll("flt_scroll", ui.Box { w: .Fill, h: .Fixed(430.0), gap: 6.0 }.with_pad_all(14.0)) { mut v =>
+            draw_filter_check(mut v, "flt_rn_r", "Noise Suppression (RNNoise)", ch.filters.rnnoise, StudioMsg.ToggleRnnoise(ch_idx))
+
+            draw_section_title(mut v, "flt_sec_gt", "Noise Gate")
+            draw_filter_check(mut v, "flt_gt_r", "Enable", gate_on, StudioMsg.ToggleGate(ch_idx))
+            draw_filter_num_row(mut v, "flt_gc", "Close Threshold", "${ch.filters.gate.close_threshold_db}.0 dB", gate_on, StudioMsg.SetGateCloseDb(ch_idx, ch.filters.gate.close_threshold_db - 2), StudioMsg.SetGateCloseDb(ch_idx, ch.filters.gate.close_threshold_db + 2))
+            draw_filter_num_row(mut v, "flt_go", "Open Threshold", "${ch.filters.gate.open_threshold_db}.0 dB", gate_on, StudioMsg.SetGateOpenDb(ch_idx, ch.filters.gate.open_threshold_db - 2), StudioMsg.SetGateOpenDb(ch_idx, ch.filters.gate.open_threshold_db + 2))
+            draw_filter_num_row(mut v, "flt_ga", "Attack", "${ch.filters.gate.attack_ms} ms", false, StudioMsg.ToggleGate(ch_idx), StudioMsg.ToggleGate(ch_idx))
+            draw_filter_num_row(mut v, "flt_gh", "Hold", "${ch.filters.gate.hold_ms} ms", false, StudioMsg.ToggleGate(ch_idx), StudioMsg.ToggleGate(ch_idx))
+            draw_filter_num_row(mut v, "flt_gr", "Release", "${ch.filters.gate.release_ms} ms", false, StudioMsg.ToggleGate(ch_idx), StudioMsg.ToggleGate(ch_idx))
+
+            draw_section_title(mut v, "flt_sec_cp", "Compressor")
+            draw_filter_check(mut v, "flt_cp_r", "Enable", comp_on, StudioMsg.ToggleCompressor(ch_idx))
+            draw_filter_num_row(mut v, "flt_cr", "Ratio", "${ratio_w}.${ratio_f}:1", comp_on, StudioMsg.SetCompRatioTenths(ch_idx, ch.filters.compressor.ratio_tenths.to_i32() - 5), StudioMsg.SetCompRatioTenths(ch_idx, ch.filters.compressor.ratio_tenths.to_i32() + 5))
+            draw_filter_num_row(mut v, "flt_ct", "Threshold", "${ch.filters.compressor.threshold_db}.0 dB", comp_on, StudioMsg.SetCompThresholdDb(ch_idx, ch.filters.compressor.threshold_db - 2), StudioMsg.SetCompThresholdDb(ch_idx, ch.filters.compressor.threshold_db + 2))
+            draw_filter_num_row(mut v, "flt_ca", "Attack", "${ch.filters.compressor.attack_ms} ms", false, StudioMsg.ToggleCompressor(ch_idx), StudioMsg.ToggleCompressor(ch_idx))
+            draw_filter_num_row(mut v, "flt_cl", "Release", "${ch.filters.compressor.release_ms} ms", false, StudioMsg.ToggleCompressor(ch_idx), StudioMsg.ToggleCompressor(ch_idx))
+            draw_filter_num_row(mut v, "flt_cm", "Makeup Gain", "+${ch.filters.compressor.makeup_db}.0 dB", comp_on, StudioMsg.SetCompMakeupDb(ch_idx, ch.filters.compressor.makeup_db - 1), StudioMsg.SetCompMakeupDb(ch_idx, ch.filters.compressor.makeup_db + 1))
+
+            draw_section_title(mut v, "flt_sec_dk", "Sidechain Ducking")
+            draw_filter_check(mut v, "flt_dk_r", "Enable", duck_on, StudioMsg.ToggleDucking(ch_idx))
+            draw_filter_num_row(mut v, "flt_dd", "Ducking Depth", "-${ch.filters.ducking.reduction_db}.0 dB", duck_on, StudioMsg.SetDuckingReductionDb(ch_idx, ch.filters.ducking.reduction_db - 2), StudioMsg.SetDuckingReductionDb(ch_idx, ch.filters.ducking.reduction_db + 2))
+
             v.rect("flt_s4", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
             v.text("flt_live", "Gate: ${if gate_open { "OPEN" } else { "CLOSED" }}  ·  Compressor GR: -${comp_gr_i} dB", st_sec)
         }
@@ -656,14 +678,15 @@ fn draw_stats_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
         }
         v.rect("st_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
         v.col("st_body", ui.Box { gap: 6.0 }.with_pad_all(14.0)) { mut v =>
-            v.text("st_s_sys", "SYSTEM", st_red)
+            let st_sec_red = v.style(style_red_section_title())
+            v.text("st_s_sys", "SYSTEM", st_sec_red)
             stat_row(mut v, "st_cpu", "CPU Usage", cpu_str, st_sec, st_txt)
             stat_row(mut v, "st_gpu_u", "GPU Usage (3D)", gpu_str, st_sec, st_txt)
             stat_row(mut v, "st_ram", "Memory (RAM)", ram_str, st_sec, st_txt)
             stat_row(mut v, "st_disk", "Free Disk Space", disk_str, st_sec, st_txt)
 
             v.rect("st_d1", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-            v.text("st_s_vid", "VIDEO & CAPTURE", st_red)
+            v.text("st_s_vid", "VIDEO & CAPTURE", st_sec_red)
             stat_row(mut v, "st_mode", "Studio Mode", mode_str, st_sec, st_txt)
             stat_row(mut v, "st_pipe", "Capture Pipeline", if s.has_d3d11 { "DXGI D3D11" } else { "GDI Fallback" }, st_sec, st_txt)
             stat_row(mut v, "st_res", "Output Format", "${resolution_label(s.config.output.resolution)} @ ${s.config.output.fps} fps", st_sec, st_txt)
@@ -681,7 +704,7 @@ fn draw_stats_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
             stat_row(mut v, "st_src", "Sources Detected", "${s.displays.len()} displays  |  ${s.windows_count} windows  |  ${s.cameras.len()} cams", st_sec, st_txt)
 
             v.rect("st_d2", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-            v.text("st_s_rec", "RECORDING", st_red)
+            v.text("st_s_rec", "RECORDING", st_sec_red)
             stat_row(mut v, "st_rec_s", "Status", rec_status, st_sec, st_txt)
             stat_row(mut v, "st_rec_t", "Elapsed Time", format_hms(s.rec_seconds), st_sec, st_txt)
             stat_row(mut v, "st_rec_a", "Audio Tracks", "${s.config.output.audio_tracks}", st_sec, st_txt)
@@ -691,7 +714,7 @@ fn draw_stats_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
             }
 
             v.rect("st_d3", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-            v.text("st_s_str", "STREAM", st_red)
+            v.text("st_s_str", "STREAM", st_sec_red)
             stat_row(mut v, "st_str_s", "Status", stream_status, st_sec, st_txt)
             stat_row(mut v, "st_str_svc", "Service", service_label(s.config.stream.primary.service), st_sec, st_txt)
             stat_row(mut v, "st_str_t", "Stream Time", format_hms(s.stream_seconds), st_sec, st_txt)

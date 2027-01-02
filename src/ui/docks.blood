@@ -145,9 +145,24 @@ pub fn draw_menu_popup(s: StudioState, mut v: ui.View<StudioMsg>) {
     }
 }
 
+fn clamp_f32(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+fn dock_layout(win_w: f32, win_h: f32) -> (f32, f32, f32, f32, f32) {
+    let dock_h = clamp_f32(win_h * 0.30, 210.0, 268.0)
+    let inner_w = if win_w > 480.0 { win_w - 30.0 } else { 450.0 }
+    let scenes_w = clamp_f32(inner_w * 0.16, 138.0, 224.0)
+    let sources_w = clamp_f32(inner_w * 0.24, 170.0, 320.0)
+    let controls_w = clamp_f32(inner_w * 0.21, 180.0, 280.0)
+    let mixer_w = std.f32.max(inner_w - scenes_w - sources_w - controls_w, 200.0)
+    (dock_h, scenes_w, sources_w, controls_w, mixer_w)
+}
+
 fn fit_preview_aspect(win_w: f32, win_h: f32, cw: u32, ch: u32) -> (f32, f32) {
+    let (dock_h, _, _, _, _) = dock_layout(win_w, win_h)
     let avail_w = if win_w > 240.0 { win_w - 24.0 } else { 240.0 }
-    let avail_h = if win_h > 360.0 { win_h - 332.0 } else { 180.0 }
+    let avail_h = std.f32.max(win_h - dock_h - 90.0, 140.0)
     let cf_w = if cw == 0 { 1920.0 } else { cw.to_f32() }
     let cf_h = if ch == 0 { 1080.0 } else { ch.to_f32() }
     let w_from_h = (avail_h * cf_w) / cf_h
@@ -314,46 +329,87 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
     }
 }
 
-fn draw_meter_channel(mut v: ui.View<StudioMsg>, key: str, peak_db: f32, hold_db: f32, muted: bool) {
-    let st_lo = v.style(style_meter_green())
-    let st_mid = v.style(style_meter_amber())
-    let st_hi = v.style(style_meter_red())
-    let st_pk = v.style(style_meter_peak())
-    let st_ld = v.style(style_meter_green_dim())
-    let st_md = v.style(style_meter_amber_dim())
-    let st_hd = v.style(style_meter_red_dim())
-
-    let norm = if muted {
-        0.0
-    } else {
-        let c = if peak_db < -60.0 { -60.0 } else if peak_db > 0.0 { 0.0 } else { peak_db }
-        (c + 60.0) / 60.0
+fn db_to_norm(db: f32, muted: bool) -> f32 {
+    if muted {
+        return 0.0
     }
-    let lit = (norm * 32.0).to_u64()
-
-    let hold_idx: u64 = if muted || hold_db <= -59.5 {
-        999
-    } else {
-        let hc = if hold_db < -60.0 { -60.0 } else if hold_db > 0.0 { 0.0 } else { hold_db }
-        let idx = (((hc + 60.0) / 60.0) * 31.0).to_u64()
-        if idx > 31 { 31 } else { idx }
-    }
-
-    v.row(key, ui.Box { gap: 0.0 }) { mut v =>
-        for i in 0..32 {
-            let st = if i == hold_idx {
-                st_pk
-            } else if i < lit {
-                if i < 21 { st_lo } else if i < 27 { st_mid } else { st_hi }
-            } else {
-                if i < 21 { st_ld } else if i < 27 { st_md } else { st_hd }
-            }
-            v.rect("${key}_${i}", ui.Box { w: .Fill, h: .Fixed(5.0), style: st })
-        }
-    }
+    let c = clamp_f32(db, -60.0, 0.0)
+    (c + 60.0) / 60.0
 }
 
-fn draw_scenes_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
+fn fill_rect_canvas(mut ctx: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, col: ui.Color) {
+    if x1 <= x0 || y1 <= y0 {
+        return
+    }
+    let p0 = ui.canvas.Pt.new(x0, y0)
+    let p1 = ui.canvas.Pt.new(x1, y0)
+    let p2 = ui.canvas.Pt.new(x1, y1)
+    let p3 = ui.canvas.Pt.new(x0, y1)
+    ctx.tri_solid(p0, p1, p2, col, 0)
+    ctx.tri_solid(p0, p2, p3, col, 0)
+}
+
+fn draw_stereo_meter_canvas(mut v: ui.View<StudioMsg>, key: str, width: f32, peak_l: f32, peak_r: f32, hold_l: f32, hold_r: f32, muted: bool) {
+    let mh: f32 = 14.0
+    let mw = std.f32.max(width, 60.0)
+    let (cnode, cfrom) = ui.canvas_begin(mut v, key, ui.Size { w: mw, h: mh })
+    let ctx = ui.canvas.Ctx.new(ui.Rect { x: 0.0, y: 0.0, w: mw, h: mh }, 0)
+    ctx.begin()
+    ctx.clear_clip()
+
+    let bg = ui.Color { r: 0.04, g: 0.02, b: 0.025, a: 1.0 }
+    let z_lo_bg = ui.Color { r: 0.14, g: 0.04, b: 0.05, a: 1.0 }
+    let z_mid_bg = ui.Color { r: 0.20, g: 0.05, b: 0.06, a: 1.0 }
+    let z_hi_bg = ui.Color { r: 0.26, g: 0.06, b: 0.07, a: 1.0 }
+    let z_lo = if muted { ui.Color { r: 0.24, g: 0.12, b: 0.13, a: 1.0 } } else { ui.Color { r: 0.56, g: 0.10, b: 0.14, a: 1.0 } }
+    let z_mid = if muted { ui.Color { r: 0.28, g: 0.13, b: 0.14, a: 1.0 } } else { ui.Color { r: 0.82, g: 0.16, b: 0.20, a: 1.0 } }
+    let z_hi = if muted { ui.Color { r: 0.32, g: 0.14, b: 0.15, a: 1.0 } } else { ui.Color { r: 1.0, g: 0.24, b: 0.29, a: 1.0 } }
+    let pk_col = ui.Color { r: 1.0, g: 0.58, b: 0.62, a: 0.95 }
+    let tick_col = ui.Color { r: 0.06, g: 0.02, b: 0.03, a: 0.85 }
+
+    fill_rect_canvas(mut ctx, 0.0, 0.0, mw, mh, bg)
+
+    let x_mid = mw * (40.0 / 60.0)
+    let x_hi = mw * (54.0 / 60.0)
+
+    let y_bars: [(f32, f32, f32, f32); 2] = [
+        (1.5, 6.0, db_to_norm(peak_l, muted), db_to_norm(hold_l, muted)),
+        (8.0, 12.5, db_to_norm(peak_r, muted), db_to_norm(hold_r, muted)),
+    ]
+    for bi in 0..2 {
+        let (y0, y1, lv, hv) = y_bars[bi]
+        fill_rect_canvas(mut ctx, 1.0, y0, x_mid, y1, z_lo_bg)
+        fill_rect_canvas(mut ctx, x_mid, y0, x_hi, y1, z_mid_bg)
+        fill_rect_canvas(mut ctx, x_hi, y0, mw - 1.0, y1, z_hi_bg)
+
+        let lx = 1.0 + lv * (mw - 2.0)
+        if lx > 1.0 {
+            let e1 = std.f32.min(lx, x_mid)
+            fill_rect_canvas(mut ctx, 1.0, y0, e1, y1, z_lo)
+            if lx > x_mid {
+                let e2 = std.f32.min(lx, x_hi)
+                fill_rect_canvas(mut ctx, x_mid, y0, e2, y1, z_mid)
+            }
+            if lx > x_hi {
+                fill_rect_canvas(mut ctx, x_hi, y0, lx, y1, z_hi)
+            }
+        }
+        if !muted && hv > 0.01 {
+            let hx = clamp_f32(1.0 + hv * (mw - 2.0), 2.0, mw - 2.0)
+            fill_rect_canvas(mut ctx, hx - 1.0, y0 - 0.5, hx + 1.0, y1 + 0.5, pk_col)
+        }
+    }
+
+    let ticks: [f32; 5] = [10.0, 20.0, 30.0, 40.0, 50.0]
+    for ti in 0..5 {
+        let tx = mw * (ticks[ti] / 60.0)
+        fill_rect_canvas(mut ctx, tx, 1.0, tx + 1.0, mh - 1.0, tick_col)
+    }
+
+    ui.canvas_finish(mut v.decl, cnode, cfrom, ctx)
+}
+
+fn draw_scenes_dock(s: StudioState, width: f32, mut v: ui.View<StudioMsg>) {
     let st_dock = v.style(style_dock())
     let st_hdr = v.style(style_dock_header())
     let st_line = v.style(style_hairline())
@@ -364,14 +420,15 @@ fn draw_scenes_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
     let st_ico = v.style(style_icon_btn())
     let st_txt = v.style(style_text_primary())
     let st_sec = v.style(style_text_secondary())
+    let st_hdr_t = v.style(style_header_title())
 
-    v.col("dock_scenes", ui.Box { w: .Fixed(205.0), h: .Fill, gap: 0.0, style: st_dock }) { mut v =>
+    v.col("dock_scenes", ui.Box { w: .Fixed(width), h: .Fill, gap: 0.0, style: st_dock }) { mut v =>
         v.row("scenes_hdr", ui.Box { w: .Fill, style: st_hdr }) { mut v =>
-            v.text("scenes_t", bc_core.tr(s.lang, bc_core.UiKey.DockScenes), st_sec)
+            v.text("scenes_t", bc_core.tr(s.lang, bc_core.UiKey.DockScenes), st_hdr_t)
         }
         v.rect("scenes_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
         v.col("scenes_body", ui.Box { h: .Fill, gap: 6.0 }.with_pad_all(6.0)) { mut v =>
-            v.col("scenes_list", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
+            v.scroll("scenes_list", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
                 for i in 0..s.scenes.len() {
                     let sel = i == s.active_scene
                     v.row("sc_${i}", ui.Box { w: .Fill, h: .Fixed(26.0), gap: 8.0, align: .Center, style: if sel { st_sel } else { st_row } }) { mut v =>
@@ -399,7 +456,7 @@ fn draw_scenes_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
     }
 }
 
-fn draw_sources_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
+fn draw_sources_dock(s: StudioState, width: f32, mut v: ui.View<StudioMsg>) {
     let st_dock = v.style(style_dock())
     let st_hdr = v.style(style_dock_header())
     let st_line = v.style(style_hairline())
@@ -409,14 +466,15 @@ fn draw_sources_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
     let st_ico = v.style(style_icon_btn())
     let st_txt = v.style(style_text_primary())
     let st_sec = v.style(style_text_secondary())
+    let st_hdr_t = v.style(style_header_title())
 
-    v.col("dock_sources", ui.Box { w: .Fixed(275.0), h: .Fill, gap: 0.0, style: st_dock }) { mut v =>
+    v.col("dock_sources", ui.Box { w: .Fixed(width), h: .Fill, gap: 0.0, style: st_dock }) { mut v =>
         v.row("sources_hdr", ui.Box { w: .Fill, style: st_hdr }) { mut v =>
-            v.text("sources_t", bc_core.tr(s.lang, bc_core.UiKey.DockSources), st_sec)
+            v.text("sources_t", bc_core.tr(s.lang, bc_core.UiKey.DockSources), st_hdr_t)
         }
         v.rect("sources_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
         v.col("sources_body", ui.Box { h: .Fill, gap: 6.0 }.with_pad_all(6.0)) { mut v =>
-            v.col("sources_list", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
+            v.scroll("sources_list", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
                 if s.active_scene < s.scenes.len() {
                     let items = s.scenes[s.active_scene].items
                     if items.len() == 0 {
@@ -452,58 +510,53 @@ fn draw_sources_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
     }
 }
 
-fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32, ch: bc_core.ChannelSettings, peak_l: f32, peak_r: f32, hold_l: f32, hold_r: f32, menu_open: bool) {
+fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32, ch: bc_core.ChannelSettings, peak_l: f32, peak_r: f32, hold_l: f32, hold_r: f32, menu_open: bool, strip_w: f32) {
     let st_txt = v.style(style_text_primary())
     let st_sec = v.style(style_text_secondary())
     let st_faint = v.style(style_text_faint())
+    let st_red = v.style(style_text_red())
     let st_ico = v.style(style_icon_btn())
     let st_live = v.style(style_button_live())
-    let st_track = v.style(style_meter_track())
-    let st_btn = v.style(style_button_secondary())
+    let st_card = v.style(style_setting_card())
 
-    let db_str = format_db_tenths(ch.volume_tenths_db, ch.muted)
+    let db_str = if ch.muted { "Muted".clone() } else { format_db_tenths(ch.volume_tenths_db, false) }
+    let has_fx = ch.filters.rnnoise || ch.filters.gate.enabled || ch.filters.compressor.enabled || ch.filters.ducking.enabled
+    let inner_w = std.f32.max(strip_w - 18.0, 120.0)
+    let slider_w = std.f32.max(inner_w - 72.0, 80.0)
 
-    v.col(key, ui.Box { gap: 4.0 }) { mut v =>
-        v.row("${key}_top", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
+    v.col(key, ui.Box { w: .Fill, gap: 4.0, style: st_card }.with_pad_xy(8.0, 6.0)) { mut v =>
+        v.row("${key}_top", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
             v.row("${key}_left", ui.Box { gap: 6.0, align: .Center }) { mut v =>
                 v.text("${key}_lbl", title, st_txt)
-                v.button_styled("${key}_more", "•••", if menu_open { st_live } else { st_ico }, StudioMsg.ToggleChannelMenu(ch_idx))
+                if has_fx {
+                    v.text("${key}_fx", "FX", st_red)
+                }
+                v.row("${key}_more", ui.Box { w: .Fixed(26.0), h: .Fixed(20.0), justify: .Center, align: .Center, style: st_ico }) { mut v =>
+                    v.on_click(StudioMsg.ToggleChannelMenu(ch_idx))
+                    v.text("${key}_more_t", "•••", if menu_open { st_red } else { st_sec })
+                }
             }
-            v.text("${key}_db", db_str, st_sec)
+            v.text("${key}_db", db_str, if ch.muted { st_red } else { st_sec })
         }
 
-        if menu_open {
-            v.row("${key}_menu", ui.Box { w: .Fill, gap: 4.0, align: .Center }) { mut v =>
-                v.button_styled("${key}_m_flt", "Filters", st_btn, StudioMsg.OpenModal(StudioModal.AudioFilters(ch_idx)))
-                v.button_styled("${key}_m_mon", monitor_label(ch.monitor), st_btn, StudioMsg.CycleMonitor(ch_idx))
-                v.button_styled("${key}_m_rst", "0 dB", st_btn, StudioMsg.ResetChannelGain(ch_idx))
-                v.button_styled("${key}_m_hid", "Hide", st_btn, StudioMsg.ToggleHideChannel(ch_idx))
-            }
-        }
+        draw_stereo_meter_canvas(mut v, "${key}_meter", inner_w, peak_l, peak_r, hold_l, hold_r, ch.muted)
 
-        v.col("${key}_meters", ui.Box { gap: 1.0, style: st_track }) { mut v =>
-            draw_meter_channel(mut v, "${key}_ml", peak_l, hold_l, ch.muted)
-            draw_meter_channel(mut v, "${key}_mr", peak_r, hold_r, ch.muted)
-        }
-
-        v.row("${key}_scale", ui.Box { justify: .SpaceBetween }) { mut v =>
+        v.row("${key}_scale", ui.Box { w: .Fill, justify: .SpaceBetween }) { mut v =>
             v.text("${key}_s60", "-60", st_faint)
-            v.text("${key}_s50", "-50", st_faint)
             v.text("${key}_s40", "-40", st_faint)
-            v.text("${key}_s30", "-30", st_faint)
             v.text("${key}_s20", "-20", st_faint)
             v.text("${key}_s10", "-10", st_faint)
             v.text("${key}_s0", "0", st_faint)
         }
 
-        v.row("${key}_ctl", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+        v.row("${key}_ctl", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
             v.row("${key}_sl_wrap", ui.Box { w: .Fill, h: .Fixed(22.0), align: .Center }) { mut v =>
                 let gain_f = ch.volume_tenths_db.to_f32() / 10.0
                 let spec = ui.kit.SliderSpec {
                     min: -60.0,
                     max: 12.0,
                     step: 0.5,
-                    width: 240.0,
+                    width: slider_w,
                     disabled: ch.muted,
                 }
                 ui.kit.slider(
@@ -517,41 +570,75 @@ fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32
                 )
             }
             v.button_styled("${key}_mute", if ch.muted { "🔇" } else { "🔊" }, if ch.muted { st_live } else { st_ico }, StudioMsg.ToggleMute(ch_idx))
-            v.button_styled("${key}_flt", "⚙", st_ico, StudioMsg.OpenModal(StudioModal.AudioFilters(ch_idx)))
+            v.button_styled("${key}_flt", "⚙", if has_fx { st_live } else { st_ico }, StudioMsg.OpenModal(StudioModal.AudioFilters(ch_idx)))
         }
     }
 }
 
-fn draw_mixer_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
+fn draw_mixer_dock(s: StudioState, mixer_w: f32, mut v: ui.View<StudioMsg>) {
     let st_dock = v.style(style_dock())
     let st_hdr = v.style(style_dock_header())
     let st_line = v.style(style_hairline())
     let st_sec = v.style(style_text_secondary())
+    let st_hdr_t = v.style(style_header_title())
+    let strip_w = std.f32.max(mixer_w - 16.0, 140.0)
 
     v.col("dock_mixer", ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: st_dock }) { mut v =>
         v.row("mixer_hdr", ui.Box { w: .Fill, style: st_hdr }) { mut v =>
-            v.text("mixer_t", bc_core.tr(s.lang, bc_core.UiKey.DockAudioMixer), st_sec)
+            v.text("mixer_t", bc_core.tr(s.lang, bc_core.UiKey.DockAudioMixer), st_hdr_t)
         }
         v.rect("mixer_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-        v.col("mixer_body", ui.Box { h: .Fill, gap: 8.0 }.with_pad_all(8.0)) { mut v =>
-            let st_btn = v.style(style_button_secondary())
-            if !s.hide_sys_channel {
-                draw_mixer_strip(mut v, "mix_sys", "Desktop Audio", 0, s.config.system_audio, s.meters.sys_peak_l_db, s.meters.sys_peak_r_db, s.sys_peak_hold_l_db, s.sys_peak_hold_r_db, s.open_channel_menu == 0)
+        v.stack("mixer_stack", ui.Box { h: .Fill }) { mut v =>
+            v.scroll("mixer_body", ui.Box { h: .Fill, gap: 6.0 }.with_pad_all(8.0)) { mut v =>
+                let st_btn = v.style(style_button_secondary())
+                if !s.hide_sys_channel {
+                    draw_mixer_strip(mut v, "mix_sys", "Desktop Audio", 0, s.config.system_audio, s.meters.sys_peak_l_db, s.meters.sys_peak_r_db, s.sys_peak_hold_l_db, s.sys_peak_hold_r_db, s.open_channel_menu == 0, strip_w)
+                }
+                if !s.hide_mic_channel {
+                    draw_mixer_strip(mut v, "mix_mic", "Mic/Aux", 1, s.config.mic_audio, s.meters.mic_peak_l_db, s.meters.mic_peak_r_db, s.mic_peak_hold_l_db, s.mic_peak_hold_r_db, s.open_channel_menu == 1, strip_w)
+                }
+                if s.hide_sys_channel || s.hide_mic_channel {
+                    v.button_styled("mix_show_all", "Show Hidden Channels", st_btn, StudioMsg.ShowAllChannels)
+                }
             }
-            if !s.hide_sys_channel && !s.hide_mic_channel {
-                v.rect("mixer_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-            }
-            if !s.hide_mic_channel {
-                draw_mixer_strip(mut v, "mix_mic", "Mic/Aux", 1, s.config.mic_audio, s.meters.mic_peak_l_db, s.meters.mic_peak_r_db, s.mic_peak_hold_l_db, s.mic_peak_hold_r_db, s.open_channel_menu == 1)
-            }
-            if s.hide_sys_channel || s.hide_mic_channel {
-                v.button_styled("mix_show_all", "Show Hidden Channels", st_btn, StudioMsg.ShowAllChannels)
+            if s.open_channel_menu == 0 || s.open_channel_menu == 1 {
+                let mch: u32 = s.open_channel_menu.to_u32()
+                let mobj = if mch == 0 { s.config.system_audio } else { s.config.mic_audio }
+                let dev_name = if mch == 0 { s.default_render_name.clone() } else { s.default_capture_name.clone() }
+                let m_top: f32 = if mch == 0 || s.hide_sys_channel { 38.0 } else { 108.0 }
+                let st_pop = v.style(style_menu_popup())
+                let st_item = v.style(style_dropdown_item())
+                let st_item_on = v.style(style_dropdown_item_active())
+                let st_txt = v.style(style_text_primary())
+                let st_on = v.style(style_text_on_fill())
+                let st_sep = v.style(style_hairline())
+                v.col("mix_menu_overlay", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    v.on_click(StudioMsg.ToggleChannelMenu(mch))
+                    v.col("mix_menu_top", ui.Box { w: .Fill, h: .Fixed(m_top) }) { mut _v => }
+                    v.row("mix_menu_row", ui.Box { w: .Fill, justify: .Start }.with_pad_xy(14.0, 0.0)) { mut v =>
+                        v.col("mix_menu_card", ui.Box { w: .Fixed(240.0), gap: 2.0, style: st_pop }) { mut v =>
+                            v.row("mm_def", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center, style: if !mobj.muted { st_item_on } else { st_item } }) { mut v =>
+                                v.on_click(StudioMsg.ToggleChannelMenu(mch))
+                                v.text("mm_def_t", "Default", if !mobj.muted { st_on } else { st_txt })
+                            }
+                            v.row("mm_dis", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center, style: if mobj.muted { st_item_on } else { st_item } }) { mut v =>
+                                v.on_click(StudioMsg.ToggleMute(mch))
+                                v.text("mm_dis_t", "Disabled", if mobj.muted { st_on } else { st_txt })
+                            }
+                            v.rect("mm_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_sep })
+                            v.row("mm_dev", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center, style: st_item }) { mut v =>
+                                v.on_click(StudioMsg.ToggleChannelMenu(mch))
+                                v.text("mm_dev_t", dev_name, st_txt)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-fn draw_controls_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
+fn draw_controls_dock(s: StudioState, width: f32, mut v: ui.View<StudioMsg>) {
     let st_dock = v.style(style_dock())
     let st_hdr = v.style(style_dock_header())
     let st_line = v.style(style_hairline())
@@ -578,9 +665,10 @@ fn draw_controls_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
         bc_core.tr(s.lang, bc_core.UiKey.BtnStartRecording)
     }
 
-    v.col("dock_controls", ui.Box { w: .Fixed(275.0), h: .Fill, gap: 0.0, style: st_dock }) { mut v =>
+    v.col("dock_controls", ui.Box { w: .Fixed(width), h: .Fill, gap: 0.0, style: st_dock }) { mut v =>
         v.row("ctl_hdr", ui.Box { w: .Fill, style: st_hdr }) { mut v =>
-            v.text("ctl_t", bc_core.tr(s.lang, bc_core.UiKey.DockControls), st_sec)
+            let st_hdr_t = v.style(style_header_title())
+            v.text("ctl_t", bc_core.tr(s.lang, bc_core.UiKey.DockControls), st_hdr_t)
         }
         v.rect("ctl_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
         v.col("ctl_body", ui.Box { h: .Fill, gap: 6.0 }.with_pad_all(8.0)) { mut v =>
@@ -636,11 +724,12 @@ fn draw_controls_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
 }
 
 pub fn draw_bottom_docks(s: StudioState, mut v: ui.View<StudioMsg>) {
-    v.row("bottom_docks", ui.Box { h: .Fixed(242.0), gap: 6.0 }.with_pad_xy(6.0, 0.0)) { mut v =>
-        draw_scenes_dock(s, mut v)
-        draw_sources_dock(s, mut v)
-        draw_mixer_dock(s, mut v)
-        draw_controls_dock(s, mut v)
+    let (dock_h, scenes_w, sources_w, controls_w, mixer_w) = dock_layout(s.win_w, s.win_h)
+    v.row("bottom_docks", ui.Box { h: .Fixed(dock_h), gap: 6.0 }.with_pad_xy(6.0, 0.0)) { mut v =>
+        draw_scenes_dock(s, scenes_w, mut v)
+        draw_sources_dock(s, sources_w, mut v)
+        draw_mixer_dock(s, mixer_w, mut v)
+        draw_controls_dock(s, controls_w, mut v)
     }
 }
 

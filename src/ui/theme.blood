@@ -178,6 +178,26 @@ pub fn style_text_primary() -> ui.Style {
     ui.Style.plain().with_color(rgb(HEX_TEXT))
 }
 
+pub fn style_title_text() -> ui.Style {
+    let base = ui.Style.plain().with_color(rgb(HEX_TEXT))
+    ui.Style { font: ui.Font { scale: 1.06, face: ui.FACE_USER, explicit_face: true, line_height: 12.0, trim_line_height: true, letter_spacing: -0.35 }, ..base }
+}
+
+pub fn style_header_title() -> ui.Style {
+    let base = ui.Style.plain().with_color(rgb(HEX_TEXT_SECONDARY))
+    ui.Style { font: ui.Font { scale: 1.04, face: ui.FACE_USER, explicit_face: true, line_height: 12.0, trim_line_height: true, letter_spacing: -0.35 }, ..base }
+}
+
+pub fn style_modal_title() -> ui.Style {
+    let base = ui.Style.plain().with_color(rgb(HEX_TEXT))
+    ui.Style { font: ui.Font { scale: 1.18, face: ui.FACE_USER, explicit_face: true, line_height: 14.0, trim_line_height: true, letter_spacing: -0.45 }, ..base }
+}
+
+pub fn style_red_section_title() -> ui.Style {
+    let base = ui.Style.plain().with_color(rgb(HEX_ACCENT_RED_BRIGHT))
+    ui.Style { font: ui.Font { scale: 1.04, face: ui.FACE_USER, explicit_face: true, line_height: 12.0, trim_line_height: true, letter_spacing: -0.35 }, ..base }
+}
+
 pub fn style_text_on_fill() -> ui.Style {
     ui.Style.plain().with_color(rgb(HEX_ON_FILL))
 }
