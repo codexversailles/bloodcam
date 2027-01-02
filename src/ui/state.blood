@@ -260,6 +260,7 @@ pub struct StudioState {
     pub pending_pick_folder: bool,
     pub pending_export_profile: i32,
     pub pending_tiktok_login: i32,
+    pub pending_tiktok_room: i32,
     pub confirm_stop_stream: bool,
     pub auto_record_on_stream: bool,
     pub keep_rec_after_stream: bool,
@@ -417,6 +418,7 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         pending_pick_folder: false,
         pending_export_profile: -1,
         pending_tiktok_login: 0,
+        pending_tiktok_room: 0,
         confirm_stop_stream: true,
         auto_record_on_stream: false,
         keep_rec_after_stream: false,
@@ -1733,16 +1735,13 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         StudioMsg.TikTokToggleRoom => {
             if s.tiktok.state == bc_proto.TikTokAuthState.SignedIn {
                 s.tiktok.state = bc_proto.TikTokAuthState.Live
-                s.tiktok.active_room = .Some(bc_proto.TikTokRoom {
-                    room_id: "74910022",
-                    title: "vein Live",
-                    rtmp_url: "rtmps://push-rtmp.tiktokcdn.com/game",
-                    stream_key: "stream-74910022",
-                    share_url: "https://www.tiktok.com/@vein_studio/live",
-                })
+                s.pending_tiktok_room = 1
+                s.status_notice = "Creating TikTok LIVE room..."
             } else if s.tiktok.state == bc_proto.TikTokAuthState.Live {
                 s.tiktok.state = bc_proto.TikTokAuthState.SignedIn
                 s.tiktok.active_room = .None
+                s.pending_tiktok_room = 2
+                s.status_notice = "Ending TikTok LIVE room..."
             }
         }
         StudioMsg.TikTokSelectCategory(idx) => {

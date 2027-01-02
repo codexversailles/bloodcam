@@ -9,6 +9,8 @@ static volatile LONG g_tt_cancel = 0;
 static HANDLE g_tt_thread = NULL;
 static HANDLE g_tt_proc = NULL;
 static wchar_t g_tt_profile[512] = {0};
+static uint16_t g_tt_port = 0;
+static char g_tt_ws_path[256] = {0};
 static char g_tt_cookies[16384] = {0};
 static char g_tt_err[256] = {0};
 
@@ -91,17 +93,32 @@ static bool extract_json_string(const char *src, const char *key, char *out, siz
 
 static bool ws_send_text(SOCKET s, const char *msg) {
     size_t len = strlen(msg);
-    if (len > 125) return false;
-    uint8_t frame[256];
+    if (len > 65535) return false;
+    uint8_t hdr[10];
+    size_t hlen = 0;
     uint8_t mask[4] = { 0x37, 0xFA, 0x21, 0x3D };
-    frame[0] = 0x81;
-    frame[1] = (uint8_t)(0x80 | len);
-    memcpy(frame + 2, mask, 4);
-    for (size_t i = 0; i < len; i++) {
-        frame[6 + i] = (uint8_t)msg[i] ^ mask[i & 3];
+    hdr[0] = 0x81;
+    if (len <= 125) {
+        hdr[1] = (uint8_t)(0x80 | len);
+        hlen = 2;
+    } else {
+        hdr[1] = 0x80 | 126;
+        hdr[2] = (uint8_t)((len >> 8) & 0xFF);
+        hdr[3] = (uint8_t)(len & 0xFF);
+        hlen = 4;
     }
-    int total = (int)(6 + len);
-    return send(s, (const char *)frame, total, 0) == total;
+    memcpy(hdr + hlen, mask, 4);
+    hlen += 4;
+    uint8_t *frame = (uint8_t *)malloc(hlen + len);
+    if (!frame) return false;
+    memcpy(frame, hdr, hlen);
+    for (size_t i = 0; i < len; i++) {
+        frame[hlen + i] = (uint8_t)msg[i] ^ mask[i & 3];
+    }
+    int total = (int)(hlen + len);
+    bool ok = send(s, (const char *)frame, total, 0) == total;
+    free(frame);
+    return ok;
 }
 
 static bool recv_exact(SOCKET s, uint8_t *dst, size_t len) {
@@ -281,6 +298,8 @@ static DWORD WINAPI tiktok_login_worker(LPVOID unused) {
         if (n <= 0) break;
         if (extract_tiktok_session_cookies(msg_buf, ck_buf, sizeof(ck_buf))) {
             AcquireSRWLockExclusive(&g_tt_lock);
+            g_tt_port = port;
+            snprintf(g_tt_ws_path, sizeof(g_tt_ws_path), "%s", ws_path);
             snprintf(g_tt_cookies, sizeof(g_tt_cookies), "%s", ck_buf);
             g_tt_err[0] = '\0';
             ReleaseSRWLockExclusive(&g_tt_lock);
@@ -373,8 +392,152 @@ void bc_tiktok_login_cancel(void) {
         g_tt_proc = NULL;
     }
     AcquireSRWLockExclusive(&g_tt_lock);
+    g_tt_port = 0;
+    g_tt_ws_path[0] = '\0';
     g_tt_cookies[0] = '\0';
     g_tt_err[0] = '\0';
     ReleaseSRWLockExclusive(&g_tt_lock);
     InterlockedExchange(&g_tt_state, 0);
+}
+
+static bool tt_cdp_open(SOCKET *out_ws) {
+    uint16_t port = 0;
+    char ws_path[256] = {0};
+    AcquireSRWLockShared(&g_tt_lock);
+    port = g_tt_port;
+    snprintf(ws_path, sizeof(ws_path), "%s", g_tt_ws_path);
+    ReleaseSRWLockShared(&g_tt_lock);
+    if (port == 0 || ws_path[0] == '\0') return false;
+    SOCKET ws = INVALID_SOCKET;
+    if (!tcp_connect_local(port, &ws)) return false;
+    DWORD tv = 15000;
+    setsockopt(ws, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv, sizeof(tv));
+    char hs[1024];
+    int hs_len = snprintf(hs, sizeof(hs),
+        "GET %s HTTP/1.1\r\n"
+        "Host: 127.0.0.1:%u\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+        "Sec-WebSocket-Version: 13\r\n\r\n",
+        ws_path, (unsigned)port);
+    if (send(ws, hs, hs_len, 0) != hs_len) {
+        closesocket(ws);
+        return false;
+    }
+    char hs_resp[1024] = {0};
+    int hr = recv(ws, hs_resp, sizeof(hs_resp) - 1, 0);
+    if (hr <= 0 || !strstr(hs_resp, "101")) {
+        closesocket(ws);
+        return false;
+    }
+    *out_ws = ws;
+    return true;
+}
+
+static void split_push_url(const char *full, char *out_url, size_t url_cap, char *out_key, size_t key_cap) {
+    out_url[0] = '\0';
+    out_key[0] = '\0';
+    const char *q = strchr(full, '?');
+    const char *search_end = q ? q : (full + strlen(full));
+    const char *last_slash = NULL;
+    for (const char *p = full; p < search_end; p++) {
+        if (*p == '/') last_slash = p;
+    }
+    if (last_slash && last_slash > full + 8) {
+        size_t ulen = (size_t)(last_slash - full);
+        if (ulen >= url_cap) ulen = url_cap - 1;
+        memcpy(out_url, full, ulen);
+        out_url[ulen] = '\0';
+        snprintf(out_key, key_cap, "%s", last_slash + 1);
+    } else {
+        snprintf(out_url, url_cap, "%s", full);
+    }
+}
+
+bool bc_tiktok_room_create(
+    const uint8_t *title_ptr,
+    size_t title_len,
+    uint8_t *out_url,
+    size_t out_url_cap,
+    uint8_t *out_key,
+    size_t out_key_cap
+) {
+    if (!out_url || out_url_cap == 0 || !out_key || out_key_cap == 0) return false;
+    out_url[0] = '\0';
+    out_key[0] = '\0';
+    SOCKET ws = INVALID_SOCKET;
+    if (!tt_cdp_open(&ws)) return false;
+
+    char safe_title[128] = "Live";
+    if (title_ptr && title_len > 0) {
+        size_t j = 0;
+        for (size_t i = 0; i < title_len && j + 1 < sizeof(safe_title); i++) {
+            char ch = (char)title_ptr[i];
+            if (ch == '"' || ch == '\\' || ch == '\n' || ch == '\r') ch = ' ';
+            safe_title[j++] = ch;
+        }
+        safe_title[j] = '\0';
+    }
+
+    char cmd[2048];
+    snprintf(cmd, sizeof(cmd),
+        "{\"id\":1,\"method\":\"Runtime.evaluate\",\"params\":{\"awaitPromise\":true,\"returnByValue\":true,\"expression\":"
+        "\"(async()=>{if(location.origin!=='https://www.tiktok.com'){return JSON.stringify({err:'wrong_origin'});}"
+        "const b=new URLSearchParams({title:'%s'});"
+        "const r=await fetch('https://webcast.tiktok.com/webcast/room/create/?aid=8311&device_platform=web_pc&app_language=en-US&webcast_language=en-US&version_code=180800',"
+        "{method:'POST',credentials:'include',headers:{'content-type':'application/x-www-form-urlencoded'},body:b});"
+        "return await r.text();})()\"}}",
+        safe_title);
+
+    bool ok = false;
+    if (ws_send_text(ws, cmd)) {
+        static char resp[65536];
+        int n = ws_recv_text(ws, resp, sizeof(resp));
+        if (n > 0) {
+            char val[32768] = {0};
+            if (extract_json_string(resp, "\"value\"", val, sizeof(val))) {
+                char push[1024] = {0};
+                char key[1024] = {0};
+                if (!extract_json_string(val, "\"rtmp_push_url\"", push, sizeof(push))) {
+                    if (!extract_json_string(val, "\"push_url\"", push, sizeof(push))) {
+                        extract_json_string(val, "\"stream_url\"", push, sizeof(push));
+                    }
+                }
+                extract_json_string(val, "\"stream_key\"", key, sizeof(key));
+                if (push[0] != '\0') {
+                    char url_only[1024] = {0};
+                    char key_only[1024] = {0};
+                    if (key[0] == '\0') {
+                        split_push_url(push, url_only, sizeof(url_only), key_only, sizeof(key_only));
+                    } else {
+                        snprintf(url_only, sizeof(url_only), "%s", push);
+                        snprintf(key_only, sizeof(key_only), "%s", key);
+                    }
+                    snprintf((char *)out_url, out_url_cap, "%s", url_only);
+                    snprintf((char *)out_key, out_key_cap, "%s", key_only);
+                    ok = out_url[0] != '\0';
+                }
+            }
+        }
+    }
+    closesocket(ws);
+    return ok;
+}
+
+bool bc_tiktok_room_finish(void) {
+    SOCKET ws = INVALID_SOCKET;
+    if (!tt_cdp_open(&ws)) return false;
+    const char *cmd =
+        "{\"id\":1,\"method\":\"Runtime.evaluate\",\"params\":{\"awaitPromise\":true,\"returnByValue\":true,\"expression\":"
+        "\"(async()=>{const r=await fetch('https://webcast.tiktok.com/webcast/room/finish_abnormal/?aid=8311&app_name=tiktok_live_studio&channel=studio&device_platform=windows&live_mode=6',"
+        "{method:'POST',credentials:'include'});return await r.text();})()\"}}";
+    bool ok = false;
+    if (ws_send_text(ws, cmd)) {
+        static char resp[16384];
+        int n = ws_recv_text(ws, resp, sizeof(resp));
+        ok = n > 0;
+    }
+    closesocket(ws);
+    return ok;
 }

@@ -1402,6 +1402,45 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             bc_ffi.BcNative.tiktok_login_cancel()
         }
 
+        if state.pending_tiktok_room == 1 {
+            state.pending_tiktok_room = 0
+            let tb = std.bytes.of_str("vein Live")
+            let ubuf: Vec<u8> = []
+            let kbuf: Vec<u8> = []
+            for _ in 0..1024 { ubuf.push(0); kbuf.push(0) }
+            if bc_ffi.BcNative.tiktok_room_create(tb.view_of(), mut ubuf.items.slice_mut(0, 1024), mut kbuf.items.slice_mut(0, 1024)) {
+                let u_end: u64 = 0
+                while u_end < 1024 && ubuf[u_end] != 0 { u_end += 1 }
+                let k_end: u64 = 0
+                while k_end < 1024 && kbuf[k_end] != 0 { k_end += 1 }
+                let rurl = query_utf8_buf(u_end.to_u32(), ubuf)
+                let rkey = query_utf8_buf(k_end.to_u32(), kbuf)
+                state.config.stream.primary.service = bc_core.StreamService.TikTok
+                state.config.stream.primary.url = rurl.clone()
+                state.stream_key = rkey.clone()
+                state.tiktok.active_room = .Some(bc_proto.TikTokRoom {
+                    room_id: "live",
+                    title: "vein Live",
+                    rtmp_url: rurl,
+                    stream_key: rkey,
+                    share_url: "https://www.tiktok.com/live",
+                })
+                state.settings_dirty = true
+                state.status_notice = "TikTok LIVE room created"
+                maybe_notify(state, "TikTok LIVE", "Room created — ready to stream", false)
+            } else {
+                state.tiktok.state = bc_proto.TikTokAuthState.SignedIn
+                state.status_notice = "Could not create TikTok LIVE room (check Edge sign-in)"
+                maybe_notify(state, "TikTok LIVE", "Room create failed", true)
+            }
+            r.invalidate(ui.app.MAIN)
+        } else if state.pending_tiktok_room == 2 {
+            state.pending_tiktok_room = 0
+            let _ = bc_ffi.BcNative.tiktok_room_finish()
+            state.status_notice = "TikTok LIVE room ended"
+            r.invalidate(ui.app.MAIN)
+        }
+
         if state.tiktok.state == bc_proto.TikTokAuthState.AwaitingBrowserLogin && state.tick_count % 20 == 0 {
             let tt_st: u32 = 0
             let tt_buf: Vec<u8> = []

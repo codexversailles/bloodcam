@@ -177,6 +177,8 @@ pub shareable extern service BcNative {
     fn tiktok_login_start(profile: [u8]) -> bool = "bc_tiktok_login_start";
     fn tiktok_login_poll(mut out_state: u32, mut out_buf: [u8]) -> u32 = "bc_tiktok_login_poll";
     fn tiktok_login_cancel() = "bc_tiktok_login_cancel";
+    fn tiktok_room_create(title: [u8], mut out_url: [u8], mut out_key: [u8]) -> bool = "bc_tiktok_room_create";
+    fn tiktok_room_finish() -> bool = "bc_tiktok_room_finish";
     fn shell_set_capture_excluded(excluded: bool) -> bool = "bc_shell_set_capture_excluded";
     fn dpapi_protect(input: [u8], mut out: [u8]) -> i32 = "bc_dpapi_protect";
     fn dpapi_unprotect(input: [u8], mut out: [u8]) -> i32 = "bc_dpapi_unprotect";
