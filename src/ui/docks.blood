@@ -216,7 +216,7 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
                         let ctx = ui.canvas.Ctx.new(ui.Rect { x: 0.0, y: 0.0, w: pv_w, h: pv_h }, 0)
                         ctx.begin()
                         ctx.clear_clip()
-                        if s.active_scene < s.scenes.len() && s.selected_source < s.scenes[s.active_scene].items.len() {
+                        if s.show_gizmo && s.active_scene < s.scenes.len() && s.selected_source < s.scenes[s.active_scene].items.len() {
                             let it = s.scenes[s.active_scene].items[s.selected_source]
                             if it.visible {
                                 let sx = pv_w / 1920.0

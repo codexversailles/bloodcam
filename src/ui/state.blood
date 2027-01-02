@@ -120,6 +120,7 @@ pub struct StudioState {
     pub scenes: Vec<bc_core.Scene>,
     pub active_scene: u64,
     pub selected_source: u64,
+    pub show_gizmo: bool,
     pub next_item_id: u64,
     pub transition: bc_core.TransitionKind,
     pub is_recording: bool,
@@ -234,6 +235,7 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         scenes: [move main_scene],
         active_scene: 0,
         selected_source: 0,
+        show_gizmo: false,
         next_item_id: 2,
         transition: bc_core.TransitionKind.Fade,
         is_recording: false,
@@ -550,6 +552,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             if idx < s.scenes.len() {
                 s.active_scene = idx
                 s.selected_source = 0
+                s.show_gizmo = false
                 s.scene_dirty = true
                 s.transition_dirty = true
                 s.config.active_scene = s.scenes[idx].name.clone()
@@ -581,6 +584,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         StudioMsg.SelectSource(idx) => {
             if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
                 s.selected_source = idx
+                s.show_gizmo = true
             }
         }
         StudioMsg.AddSource(kind) => {
@@ -627,6 +631,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 }
                 s.scenes[s.active_scene].items.push(move item)
                 s.selected_source = s.scenes[s.active_scene].items.len() - 1
+                s.show_gizmo = true
                 s.scene_dirty = true
                 s.pending_sources_refresh = true
                 s.modal = StudioModal.SourceProperties(s.selected_source)
@@ -904,6 +909,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                             if !it.visible || it.locked { continue }
                             if cx >= it.transform.x && cx <= it.transform.x + it.transform.width && cy >= it.transform.y && cy <= it.transform.y + it.transform.height {
                                 s.selected_source = i
+                                s.show_gizmo = true
                                 s.drag_active = true
                                 s.drag_handle = 8
                                 s.drag_start_rect = bc_core.RectF { x: it.transform.x, y: it.transform.y, w: it.transform.width, h: it.transform.height }
@@ -911,6 +917,9 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                                 break
                             }
                         }
+                    }
+                    if !s.drag_active {
+                        s.show_gizmo = false
                     }
                 },
                 ui.DragKind.Move => {
