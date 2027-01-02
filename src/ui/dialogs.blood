@@ -45,7 +45,7 @@ fn draw_check_row(mut v: ui.View<StudioMsg>, key: str, row_label: str, label: st
     let st_of = v.style(style_text_on_fill())
 
     v.row(key, ui.Box { w: .Fill, h: .Fixed(26.0), gap: 12.0, align: .Center }) { mut v =>
-        v.col("${key}_lbl_c", ui.Box { w: .Fixed(118.0) }) { mut v =>
+        v.col("${key}_lbl_c", ui.Box { w: .Fixed(132.0) }) { mut v =>
             v.text("${key}_lbl", row_label, st_sec)
         }
         v.row("${key}_hit", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
@@ -60,16 +60,41 @@ fn draw_check_row(mut v: ui.View<StudioMsg>, key: str, row_label: str, label: st
     }
 }
 
+fn draw_check_row_dim(mut v: ui.View<StudioMsg>, key: str, row_label: str, label: str, checked: bool, enabled: bool, move msg: StudioMsg) {
+    let st_sec = v.style(style_text_secondary())
+    let st_txt = v.style(if enabled { style_text_primary() } else { style_text_faint() })
+    let st_on = v.style(style_button_primary())
+    let st_off = v.style(style_input_box())
+    let st_of = v.style(style_text_on_fill())
+
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(26.0), gap: 12.0, align: .Center }) { mut v =>
+        v.col("${key}_lbl_c", ui.Box { w: .Fixed(132.0) }) { mut v =>
+            v.text("${key}_lbl", row_label, st_sec)
+        }
+        v.row("${key}_hit", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            if enabled {
+                v.on_click(move msg)
+            }
+            v.row("${key}_box", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), justify: .Center, align: .Center, style: if checked && enabled { st_on } else { st_off } }) { mut v =>
+                if checked && enabled {
+                    v.text("${key}_chk", "✓", st_of)
+                }
+            }
+            v.text("${key}_txt", label, st_txt)
+        }
+    }
+}
+
 fn draw_dropdown_row(mut v: ui.View<StudioMsg>, key: str, row_label: str, value: str, move msg: StudioMsg) {
     let st_sec = v.style(style_text_secondary())
     let st_txt = v.style(style_text_primary())
     let st_dd = v.style(style_dropdown())
 
     v.row(key, ui.Box { w: .Fill, h: .Fixed(30.0), gap: 12.0, align: .Center }) { mut v =>
-        v.col("${key}_lbl_c", ui.Box { w: .Fixed(118.0) }) { mut v =>
+        v.col("${key}_lbl_c", ui.Box { w: .Fixed(132.0) }) { mut v =>
             v.text("${key}_lbl", row_label, st_sec)
         }
-        v.row("${key}_dd", ui.Box { w: .Fixed(248.0), h: .Fixed(28.0), justify: .SpaceBetween, align: .Center, style: st_dd }) { mut v =>
+        v.row("${key}_dd", ui.Box { w: .Fixed(340.0), h: .Fixed(28.0), justify: .SpaceBetween, align: .Center, style: st_dd }) { mut v =>
             v.on_click(move msg)
             v.text("${key}_val", value, st_txt)
             v.text("${key}_arr", "▾", st_sec)
@@ -78,32 +103,27 @@ fn draw_dropdown_row(mut v: ui.View<StudioMsg>, key: str, row_label: str, value:
 }
 
 fn draw_hotkey_row(s: StudioState, mut v: ui.View<StudioMsg>, key: str, label: str, base_slot: i32, b: bc_core.DualBinding) {
-    let st_sec = v.style(style_text_secondary())
     let st_txt = v.style(style_text_primary())
-    let st_kbd = v.style(style_kbd())
+    let st_sec = v.style(style_text_secondary())
+    let st_kbd = v.style(style_input_box())
     let st_pri = v.style(style_button_primary())
     let st_btn = v.style(style_button_secondary())
     let st_on = v.style(style_text_on_fill())
     let cap1 = s.hotkey_capture_slot == base_slot
-    let cap2 = s.hotkey_capture_slot == base_slot + 1
-    let lbl1 = if cap1 { "Press key..." } else { bc_core.format_dual_slot(b.primary) }
-    let lbl2 = if cap2 { "Press key..." } else { bc_core.format_dual_slot(b.secondary) }
+    let raw1 = bc_core.format_dual_slot(b.primary)
+    let lbl1 = if cap1 { "Press key..." } else if raw1 == "—" || raw1.len() == 0 { "( none )" } else { raw1 }
 
-    v.row(key, ui.Box { w: .Fill, h: .Fixed(26.0), justify: .SpaceBetween, align: .Center, gap: 6.0 }) { mut v =>
-        v.col("${key}_lc", ui.Box { w: .Fixed(190.0) }) { mut v =>
-            v.text("${key}_l", label, st_sec)
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(30.0), align: .Center, gap: 10.0 }) { mut v =>
+        v.col("${key}_lc", ui.Box { w: .Fixed(200.0) }) { mut v =>
+            v.text("${key}_l", label, st_txt)
         }
-        v.row("${key}_btns", ui.Box { gap: 4.0, align: .Center }) { mut v =>
-            v.row("${key}_b1", ui.Box { w: .Fixed(128.0), h: .Fixed(24.0), justify: .Center, align: .Center, style: if cap1 { st_pri } else { st_kbd } }) { mut v =>
-                v.on_click(StudioMsg.BeginCaptureHotkey(base_slot))
-                v.text("${key}_v1", lbl1, if cap1 { st_on } else { st_txt })
-            }
-            v.button_styled("${key}_x1", "×", st_btn, StudioMsg.ClearHotkey(base_slot))
-            v.row("${key}_b2", ui.Box { w: .Fixed(128.0), h: .Fixed(24.0), justify: .Center, align: .Center, style: if cap2 { st_pri } else { st_kbd } }) { mut v =>
-                v.on_click(StudioMsg.BeginCaptureHotkey(base_slot + 1))
-                v.text("${key}_v2", lbl2, if cap2 { st_on } else { st_txt })
-            }
-            v.button_styled("${key}_x2", "×", st_btn, StudioMsg.ClearHotkey(base_slot + 1))
+        v.row("${key}_b1", ui.Box { w: .Fixed(280.0), h: .Fixed(28.0), justify: .Center, align: .Center, style: if cap1 { st_pri } else { st_kbd } }) { mut v =>
+            v.on_click(StudioMsg.BeginCaptureHotkey(base_slot))
+            v.text("${key}_v1", lbl1, if cap1 { st_on } else if lbl1 == "( none )" { st_sec } else { st_txt })
+        }
+        v.row("${key}_x1", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), justify: .Center, align: .Center, style: st_btn }) { mut v =>
+            v.on_click(StudioMsg.ClearHotkey(base_slot))
+            v.text("${key}_x1_t", "×", st_sec)
         }
     }
 }
@@ -140,22 +160,17 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
             v.col("set_pane", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }.with_pad_xy(20.0, 6.0)) { mut v =>
                 match tab {
                     SettingsTab.General => {
-                        v.text("gen_head", bc_core.tr(s.lang, bc_core.UiKey.TabGeneral), st_sec)
+                        draw_section_title(mut v, "gen_head", bc_core.tr(s.lang, bc_core.UiKey.TabGeneral))
                         draw_dropdown_row(mut v, "gen_lang", "Language", "Automatic (${bc_core.language_code(s.lang)})", StudioMsg.CycleLanguage)
-                        v.row("gen_dir_row", ui.Box { w: .Fill, h: .Fixed(30.0), gap: 12.0, align: .Center }) { mut v =>
-                            v.col("gen_dir_lc", ui.Box { w: .Fixed(118.0) }) { mut v =>
-                                v.text("gen_dir_l", "Recordings", st_sec)
-                            }
-                            v.row("gen_dir_box", ui.Box { w: .Fill, h: .Fixed(28.0), justify: .SpaceBetween, align: .Center, style: st_in }) { mut v =>
-                                v.text("gen_dir_v", s.recordings_dir, st_txt)
-                                v.button_styled("gen_dir_open", "Open", st_btn, StudioMsg.OpenRecordingsFolder)
-                            }
-                        }
                         draw_check_row(mut v, "gen_tray", "System Tray", "Minimize to the system tray", s.hotkeys.minimize_to_tray, StudioMsg.ToggleMinimizeToTray)
                         draw_check_row(mut v, "gen_notif", "Notifications", "Show notifications", s.hotkeys.notifications_enabled, StudioMsg.ToggleNotifications)
                         draw_check_row(mut v, "gen_ask_str", "Stream", "Ask before starting the stream", s.config.stream.confirm_stream, StudioMsg.ToggleConfirmStream)
-                        draw_check_row(mut v, "gen_rep_boot", "Output", "Enable replay buffer", s.replay_active, StudioMsg.ToggleReplay)
-                        draw_check_row(mut v, "gen_prev_on", "Preview", "Enable live studio preview", s.preview_enabled, StudioMsg.TogglePreviewEnabled)
+                        draw_check_row(mut v, "gen_ask_stp", "", "Ask before stopping the stream", s.confirm_stop_stream, StudioMsg.ToggleConfirmStopStream)
+                        draw_check_row(mut v, "gen_aut_rec", "Output", "Automatically record when streaming", s.auto_record_on_stream, StudioMsg.ToggleAutoRecOnStream)
+                        draw_check_row_dim(mut v, "gen_keep_rec", "", "Keep recording when the stream stops", s.keep_rec_after_stream, s.auto_record_on_stream, StudioMsg.ToggleKeepRecAfterStream)
+                        draw_check_row(mut v, "gen_rep_boot", "", "Start the replay buffer at launch", s.replay_at_launch, StudioMsg.ToggleReplayAtLaunch)
+                        draw_check_row(mut v, "gen_upd", "Updates", "Check for new versions at startup", s.check_updates_at_startup, StudioMsg.ToggleCheckUpdatesAtStartup)
+                        draw_check_row(mut v, "gen_hide_cap", "Capture", "Hide vein from screen capture", s.hide_from_capture, StudioMsg.ToggleHideFromCapture)
                     }
                     SettingsTab.Stream => {
                         draw_section_title(mut v, "sec_svc", "Destination Service")
@@ -308,59 +323,44 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                         v.text("out_fmt_t", "Fragmented MP4 (crash-safe ISO-BMFF, 1–4 AAC tracks)", st_sec)
                     }
                     SettingsTab.Audio => {
-                        draw_section_title(mut v, "sec_aud_dev", "WASAPI Devices & Loopback")
-                        v.row("aud_dev_out", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("ad_o_l", "Desktop Output", st_sec)
-                            v.text("ad_o_v", s.default_render_name, st_txt)
-                        }
-                        v.row("aud_dev_in", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("ad_i_l", "Microphone", st_sec)
-                            v.text("ad_i_v", s.default_capture_name, st_txt)
-                        }
-                        v.row("aud_lp_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("ad_lp_l", "Loopback Target", st_sec)
-                            v.row("ad_lp_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-                                v.button_styled("ad_lp_btn", s.loopback_label, st_btn, StudioMsg.CycleProcessLoopback)
-                                if s.loopback_pid > 0 {
-                                    v.button_styled("ad_lp_ex", if s.loopback_include_tree { "Only App" } else { "Exclude App" }, st_btn, StudioMsg.ToggleProcessExclude)
+                        draw_section_title(mut v, "sec_aud_dev", "Global Audio Devices")
+                        draw_dropdown_row(mut v, "aud_dev_out", "Desktop Audio", s.loopback_label, StudioMsg.CycleProcessLoopback)
+                        draw_dropdown_row(mut v, "aud_dev_in", "Mic/Auxiliary Audio", s.default_capture_name, StudioMsg.CycleMonitor(1))
+                        draw_check_row(mut v, "aud_rn", "", "Microphone noise suppression (RNNoise)", s.config.mic_audio.filters.rnnoise, StudioMsg.ToggleRnnoise(1))
+                        draw_section_title(mut v, "sec_aud_adv", "Advanced")
+                        draw_dropdown_row(mut v, "aud_mon_dev", "Monitoring Device", "${s.default_render_name} (${monitor_label(s.config.system_audio.monitor)})", StudioMsg.CycleMonitor(0))
+                        draw_check_row(mut v, "aud_tr_chk", "Audio Tracks", "Record multiple audio tracks", s.config.output.audio_tracks > 1, StudioMsg.ToggleMultiAudioTracks)
+                        if s.config.output.audio_tracks > 1 {
+                            v.row("aud_tr_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                                v.col("aud_tr_lc", ui.Box { w: .Fixed(132.0) }) { mut v =>
+                                    v.text("aud_tr_l", "Track Count", st_sec)
+                                }
+                                v.row("aud_tracks", ui.Box { gap: 6.0 }) { mut v =>
+                                    draw_choice_pill(mut v, "at_2", "2 Tracks", s.config.output.audio_tracks == 2, StudioMsg.SetAudioTracks(2))
+                                    draw_choice_pill(mut v, "at_4", "4 Tracks", s.config.output.audio_tracks == 4, StudioMsg.SetAudioTracks(4))
                                 }
                             }
-                        }
-                        draw_section_title(mut v, "sec_aud_tr", "Multi-Track Recording")
-                        v.row("aud_tr_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("aud_tr_l", "AAC Audio Tracks", st_sec)
-                            v.row("aud_tracks", ui.Box { gap: 6.0 }) { mut v =>
-                                draw_choice_pill(mut v, "at_1", "1 Track", s.config.output.audio_tracks == 1, StudioMsg.SetAudioTracks(1))
-                                draw_choice_pill(mut v, "at_2", "2 Tracks", s.config.output.audio_tracks == 2, StudioMsg.SetAudioTracks(2))
-                                draw_choice_pill(mut v, "at_4", "4 Tracks", s.config.output.audio_tracks == 4, StudioMsg.SetAudioTracks(4))
+                            v.row("aud_rt_sys", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                                v.col("art_s_lc", ui.Box { w: .Fixed(132.0) }) { mut v =>
+                                    v.text("art_s_l", "Desktop Tracks", st_sec)
+                                }
+                                v.row("art_s_b", ui.Box { gap: 4.0 }) { mut v =>
+                                    draw_choice_pill(mut v, "rts_1", "T1", (s.config.system_audio.track_mask & 1) != 0, StudioMsg.ToggleChannelTrack(0, 1))
+                                    draw_choice_pill(mut v, "rts_2", "T2", (s.config.system_audio.track_mask & 2) != 0, StudioMsg.ToggleChannelTrack(0, 2))
+                                    draw_choice_pill(mut v, "rts_3", "T3", (s.config.system_audio.track_mask & 4) != 0, StudioMsg.ToggleChannelTrack(0, 4))
+                                    draw_choice_pill(mut v, "rts_4", "T4", (s.config.system_audio.track_mask & 8) != 0, StudioMsg.ToggleChannelTrack(0, 8))
+                                }
                             }
-                        }
-                        draw_section_title(mut v, "sec_aud_mon", "Audio Monitoring")
-                        v.row("aud_mon_sys", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("am_s_l", "Desktop Audio", st_sec)
-                            v.button_styled("mon_sys", monitor_label(s.config.system_audio.monitor), st_btn, StudioMsg.CycleMonitor(0))
-                        }
-                        v.row("aud_mon_mic", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("am_m_l", "Mic/Aux", st_sec)
-                            v.button_styled("mon_mic", monitor_label(s.config.mic_audio.monitor), st_btn, StudioMsg.CycleMonitor(1))
-                        }
-                        draw_section_title(mut v, "sec_aud_rt", "Track Routing")
-                        v.row("aud_rt_sys", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("art_s_l", "Desktop Audio", st_sec)
-                            v.row("art_s_b", ui.Box { gap: 4.0 }) { mut v =>
-                                draw_choice_pill(mut v, "rts_1", "T1", (s.config.system_audio.track_mask & 1) != 0, StudioMsg.ToggleChannelTrack(0, 1))
-                                draw_choice_pill(mut v, "rts_2", "T2", (s.config.system_audio.track_mask & 2) != 0, StudioMsg.ToggleChannelTrack(0, 2))
-                                draw_choice_pill(mut v, "rts_3", "T3", (s.config.system_audio.track_mask & 4) != 0, StudioMsg.ToggleChannelTrack(0, 4))
-                                draw_choice_pill(mut v, "rts_4", "T4", (s.config.system_audio.track_mask & 8) != 0, StudioMsg.ToggleChannelTrack(0, 8))
-                            }
-                        }
-                        v.row("aud_rt_mic", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("art_m_l", "Mic/Aux", st_sec)
-                            v.row("art_m_b", ui.Box { gap: 4.0 }) { mut v =>
-                                draw_choice_pill(mut v, "rtm_1", "T1", (s.config.mic_audio.track_mask & 1) != 0, StudioMsg.ToggleChannelTrack(1, 1))
-                                draw_choice_pill(mut v, "rtm_2", "T2", (s.config.mic_audio.track_mask & 2) != 0, StudioMsg.ToggleChannelTrack(1, 2))
-                                draw_choice_pill(mut v, "rtm_3", "T3", (s.config.mic_audio.track_mask & 4) != 0, StudioMsg.ToggleChannelTrack(1, 4))
-                                draw_choice_pill(mut v, "rtm_4", "T4", (s.config.mic_audio.track_mask & 8) != 0, StudioMsg.ToggleChannelTrack(1, 8))
+                            v.row("aud_rt_mic", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                                v.col("art_m_lc", ui.Box { w: .Fixed(132.0) }) { mut v =>
+                                    v.text("art_m_l", "Mic/Aux Tracks", st_sec)
+                                }
+                                v.row("art_m_b", ui.Box { gap: 4.0 }) { mut v =>
+                                    draw_choice_pill(mut v, "rtm_1", "T1", (s.config.mic_audio.track_mask & 1) != 0, StudioMsg.ToggleChannelTrack(1, 1))
+                                    draw_choice_pill(mut v, "rtm_2", "T2", (s.config.mic_audio.track_mask & 2) != 0, StudioMsg.ToggleChannelTrack(1, 2))
+                                    draw_choice_pill(mut v, "rtm_3", "T3", (s.config.mic_audio.track_mask & 4) != 0, StudioMsg.ToggleChannelTrack(1, 4))
+                                    draw_choice_pill(mut v, "rtm_4", "T4", (s.config.mic_audio.track_mask & 8) != 0, StudioMsg.ToggleChannelTrack(1, 8))
+                                }
                             }
                         }
                     }
@@ -389,26 +389,19 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                         }
                     }
                     SettingsTab.Hotkeys => {
-                        v.row("hk_hdr", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("hk_ht", "Global Shortcuts (click to rebind)", st_sec)
-                            v.button_styled("hk_rst", "Reset Defaults", st_btn, StudioMsg.ResetHotkeys)
-                        }
-                        v.col("hk_card", ui.Box { w: .Fill, gap: 6.0, style: st_grp }) { mut v =>
+                        v.col("hk_list", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
                             draw_hotkey_row(s, mut v, "hk_rec", "Start / Stop Recording", 0, s.hotkeys.record)
-                            v.rect("hk_s1", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
                             draw_hotkey_row(s, mut v, "hk_pau", "Pause / Resume Recording", 2, s.hotkeys.pause)
-                            v.rect("hk_s2", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+                            draw_hotkey_row(s, mut v, "hk_sho", "Take Screenshot", 8, s.hotkeys.screenshot)
+                            draw_hotkey_row(s, mut v, "hk_mmc", "Mute / Unmute Mic/Aux", 12, s.hotkeys.mute_mic)
+                            draw_hotkey_row(s, mut v, "hk_ptt", "Push-to-Talk Mic/Aux", 14, s.hotkeys.ptt_mic)
                             draw_hotkey_row(s, mut v, "hk_str", "Start / Stop Streaming", 4, s.hotkeys.stream)
-                            v.rect("hk_s3", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
                             draw_hotkey_row(s, mut v, "hk_rep", "Save Replay Clip", 6, s.hotkeys.save_replay)
-                            v.rect("hk_s4", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-                            draw_hotkey_row(s, mut v, "hk_sho", "Take Screenshot (PNG)", 8, s.hotkeys.screenshot)
-                            v.rect("hk_s5", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
                             draw_hotkey_row(s, mut v, "hk_msy", "Mute Desktop Audio", 10, s.hotkeys.mute_system)
-                            v.rect("hk_s6", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-                            draw_hotkey_row(s, mut v, "hk_mmc", "Mute Mic/Aux", 12, s.hotkeys.mute_mic)
-                            v.rect("hk_s7", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-                            draw_hotkey_row(s, mut v, "hk_ptt", "Push-to-Talk (Mic)", 14, s.hotkeys.ptt_mic)
+                            v.row("hk_foot", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                                v.text("hk_note", "They work even when vein is minimized or in the background.", st_sec)
+                                v.button_styled("hk_rst", "Reset Defaults", st_btn, StudioMsg.ResetHotkeys)
+                            }
                         }
                     }
                 }

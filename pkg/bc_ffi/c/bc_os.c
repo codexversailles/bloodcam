@@ -316,6 +316,12 @@ bool bc_shell_set_window_rect(int32_t x, int32_t y, uint32_t w, uint32_t h, bool
     return true;
 }
 
+bool bc_shell_set_capture_excluded(bool excluded) {
+    HWND hwnd = find_process_main_window();
+    if (!hwnd) return false;
+    return SetWindowDisplayAffinity(hwnd, excluded ? 0x00000011u : 0x00000000u) != 0;
+}
+
 #define BC_TRAY_CB_MSG (WM_APP + 20)
 #define BC_TRAY_MSG_NOTIFY (WM_APP + 21)
 #define BC_TRAY_MSG_QUIT (WM_APP + 22)

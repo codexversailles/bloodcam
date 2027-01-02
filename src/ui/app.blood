@@ -1279,6 +1279,11 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             }
         }
 
+        if state.capture_excl_dirty {
+            state.capture_excl_dirty = false
+            let _ = bc_ffi.BcNative.shell_set_capture_excluded(state.hide_from_capture)
+        }
+
         if state.pending_pick_folder {
             state.pending_pick_folder = false
             let fbuf: Vec<u8> = []

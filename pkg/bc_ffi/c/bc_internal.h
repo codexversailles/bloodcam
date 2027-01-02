@@ -266,5 +266,6 @@ uint32_t bc_os_pick_folder(uint8_t *out_ptr, size_t out_cap);
 bool bc_tiktok_login_start(const uint8_t *profile_ptr, size_t profile_len);
 uint32_t bc_tiktok_login_poll(uint32_t *out_state, uint8_t *out_buf, size_t out_cap);
 void bc_tiktok_login_cancel(void);
+bool bc_shell_set_capture_excluded(bool excluded);
 
 #endif
