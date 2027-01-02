@@ -10,6 +10,7 @@ Package {
                 "c/bc_os.c",
                 "c/bc_hotkeys.c",
                 "c/bc_tiktok.c",
+                "c/bc_browser.c",
                 "c/bc_capture.c",
                 "c/bc_camera.c",
                 "c/bc_compositor.c",
@@ -51,6 +52,7 @@ Package {
                 "advapi32",
                 "pdh",
                 "psapi",
+                "windowscodecs",
             ]
         }
     } }

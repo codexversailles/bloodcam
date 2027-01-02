@@ -268,6 +268,9 @@ uint32_t bc_tiktok_login_poll(uint32_t *out_state, uint8_t *out_buf, size_t out_
 void bc_tiktok_login_cancel(void);
 bool bc_tiktok_room_create(const uint8_t *title_ptr, size_t title_len, uint8_t *out_url, size_t out_url_cap, uint8_t *out_key, size_t out_key_cap);
 bool bc_tiktok_room_finish(void);
+bool bc_browser_set_target(const uint8_t *url_ptr, size_t url_len, uint32_t width, uint32_t height);
+void bc_browser_stop(void);
+bool bc_browser_copy_bgra(uint8_t **out_buf, size_t *out_cap, uint32_t *out_w, uint32_t *out_h);
 bool bc_shell_set_capture_excluded(bool excluded);
 
 #endif

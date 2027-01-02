@@ -43,6 +43,7 @@ pub enum SourceAddKind {
     Webcam,
     Image,
     Text,
+    Browser,
 }
 
 @derive(Eq)
@@ -880,6 +881,16 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                         },
                         transform: bc_core.Transform { x: cw * 0.04, y: ch * 0.06, width: std.f32.min(420.0, cw * 0.6), height: 110.0, rotation_deg: 0.0, opacity: 1.0 },
                     },
+                    SourceAddKind.Browser => bc_core.SceneItem {
+                        id,
+                        name: "Browser Source ${id}",
+                        kind: bc_core.LayerKind.Browser {
+                            url: "https://example.com",
+                            width: cw_u,
+                            height: ch_u,
+                        },
+                        transform: bc_core.Transform { x: 0.0, y: 0.0, width: cw, height: ch, rotation_deg: 0.0, opacity: 1.0 },
+                    },
                 }
                 s.scenes[s.active_scene].items.push(move item)
                 s.selected_source = s.scenes[s.active_scene].items.len() - 1
@@ -1052,6 +1063,10 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                     },
                     bc_core.LayerKind.Image { .. } => {
                         s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.Image { path: move text }
+                        s.scene_dirty = true
+                    },
+                    bc_core.LayerKind.Browser { width, height, .. } => {
+                        s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.Browser { url: move text, width, height }
                         s.scene_dirty = true
                     },
                     _ => {}

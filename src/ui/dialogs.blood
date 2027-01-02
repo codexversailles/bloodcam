@@ -928,6 +928,7 @@ fn draw_add_source_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
             v.button_styled("as_cam", "Webcam (${s.cameras.len()} cameras)", st_btn, StudioMsg.AddSource(SourceAddKind.Webcam))
             v.button_styled("as_img", "Image Overlay", st_btn, StudioMsg.AddSource(SourceAddKind.Image))
             v.button_styled("as_txt", "Text Overlay", st_btn, StudioMsg.AddSource(SourceAddKind.Text))
+            v.button_styled("as_brw", "Browser Source (URL)", st_btn, StudioMsg.AddSource(SourceAddKind.Browser))
         }
     }
 }
@@ -1001,6 +1002,12 @@ fn draw_source_properties_modal(s: StudioState, idx: u64, mut v: ui.View<StudioM
                     v.text("sp_img_l", "Image Path", st_sec)
                     v.field("sp_img_f", "Image Path", path, ui.FieldSpec { h: .Fixed(28.0), style: st_in }, { move nv => StudioMsg.SetSourceText(idx, move nv) })
                     v.button_styled("sp_img_b", "Browse Image...", st_btn, StudioMsg.PickSourceImage(idx))
+                },
+                bc_core.LayerKind.Browser { url, width, height } => {
+                    let st_in = v.style(style_input_box())
+                    v.text("sp_brw_l", "URL (headless Edge)", st_sec)
+                    v.field("sp_brw_f", "https://...", url, ui.FieldSpec { h: .Fixed(28.0), style: st_in }, { move nv => StudioMsg.SetSourceText(idx, move nv) })
+                    v.text("sp_brw_sz", "Viewport: ${width}×${height}", st_sec)
                 },
                 bc_core.LayerKind.Text { content, font_size_px, color_rgba, .. } => {
                     let st_in = v.style(style_input_box())

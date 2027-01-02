@@ -155,6 +155,14 @@ fn sync_scene_layers(s: StudioState) needs { bc_ffi.BcNative } {
                 col = color_rgba
                 txt = content
             },
+            bc_core.LayerKind.Browser { url, width, height } => {
+                kind_u32 = 5
+                txt = url
+                let ub = std.bytes.of_str(url)
+                if it.visible && url.len() > 0 {
+                    let _ = bc_ffi.BcNative.browser_set_target(ub.view_of(), width, height)
+                }
+            },
             _ => {
                 kind_u32 = 99
             },
@@ -731,6 +739,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
     sync_global_hotkeys(state.hotkeys)
     state.hotkeys_dirty = false
     defer {
+        bc_ffi.BcNative.browser_stop()
         bc_ffi.BcNative.hotkeys_shutdown()
         bc_ffi.BcNative.tray_shutdown()
         let wx: i32 = 0

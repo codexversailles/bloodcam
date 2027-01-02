@@ -505,6 +505,11 @@ static DWORD WINAPI session_worker(LPVOID param) {
                             if (bc_render_text_bgra((const char *)l->text, l->font_size, l->color_rgba, &tbuf, &tcap, &tw, &th)) {
                                 bc_comp_draw_bgra(comp, tbuf, tw, th, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
                             }
+                        } else if (l->kind == 5) {
+                            uint32_t bw = 0, bh = 0;
+                            if (bc_browser_copy_bgra(&tbuf, &tcap, &bw, &bh)) {
+                                bc_comp_draw_bgra(comp, tbuf, bw, bh, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
+                            }
                         }
                     }
                     float tt = in_trans ? ((float)(now_ms - tr_start) / (float)tr_ms) : 1.0f;
