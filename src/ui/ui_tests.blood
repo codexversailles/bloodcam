@@ -58,7 +58,9 @@ test "studio state reducer handles recording streaming scenes sources mixer and 
     assert s.config.mic_audio.filters.rnnoise
 
     studio_reduce(mut s, StudioMsg.TikTokToggleAuth)
-    assert s.tiktok.state == bc_proto.TikTokAuthState.SignedIn
+    assert s.tiktok.state == bc_proto.TikTokAuthState.AwaitingBrowserLogin
+    assert s.pending_tiktok_login == 1
+    s.tiktok.state = bc_proto.TikTokAuthState.SignedIn
     studio_reduce(mut s, StudioMsg.TikTokToggleRoom)
     assert s.tiktok.state == bc_proto.TikTokAuthState.Live
 }

@@ -245,6 +245,7 @@ pub struct StudioState {
     pub hide_mic_channel: bool,
     pub pending_pick_folder: bool,
     pub pending_export_profile: i32,
+    pub pending_tiktok_login: i32,
     pub bitrate_history: Vec<u32>,
 }
 
@@ -392,6 +393,7 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         hide_mic_channel: false,
         pending_pick_folder: false,
         pending_export_profile: -1,
+        pending_tiktok_login: 0,
         bitrate_history: [],
     }
 }
@@ -1466,12 +1468,17 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         }
         StudioMsg.TikTokToggleAuth => {
             if s.tiktok.state == bc_proto.TikTokAuthState.SignedOut {
-                s.tiktok.state = bc_proto.TikTokAuthState.SignedIn
-                s.tiktok.user_handle = "@vein_studio"
+                s.tiktok.state = bc_proto.TikTokAuthState.AwaitingBrowserLogin
+                s.tiktok.user_handle = ""
+                s.pending_tiktok_login = 1
+                s.status_notice = "Opening Microsoft Edge for TikTok login..."
             } else {
                 s.tiktok.state = bc_proto.TikTokAuthState.SignedOut
                 s.tiktok.user_handle = ""
+                s.tiktok.cookie_header = ""
                 s.tiktok.active_room = .None
+                s.pending_tiktok_login = 2
+                s.status_notice = "Signed out of TikTok LIVE"
             }
         }
         StudioMsg.TikTokToggleRoom => {

@@ -1311,6 +1311,44 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             }
         }
 
+        if state.pending_tiktok_login == 1 {
+            state.pending_tiktok_login = 0
+            let abuf: Vec<u8> = []
+            for _ in 0..512 { abuf.push(0) }
+            let an = bc_ffi.BcNative.os_appdata_dir(mut abuf.items.slice_mut(0, 512))
+            let appdata = query_utf8_buf(an, abuf)
+            let pdir = if appdata.len() > 0 { "${appdata}\\vein\\tiktok-edge" } else { "${state.recordings_dir}\\tiktok-edge" }
+            let pdb = std.bytes.of_str(pdir)
+            if !bc_ffi.BcNative.tiktok_login_start(pdb.view_of()) {
+                state.tiktok.state = bc_proto.TikTokAuthState.SignedOut
+                state.status_notice = "Could not start Microsoft Edge for TikTok login"
+            }
+        } else if state.pending_tiktok_login == 2 {
+            state.pending_tiktok_login = 0
+            bc_ffi.BcNative.tiktok_login_cancel()
+        }
+
+        if state.tiktok.state == bc_proto.TikTokAuthState.AwaitingBrowserLogin && state.tick_count % 20 == 0 {
+            let tt_st: u32 = 0
+            let tt_buf: Vec<u8> = []
+            for _ in 0..8192 { tt_buf.push(0) }
+            let tt_n = bc_ffi.BcNative.tiktok_login_poll(mut tt_st, mut tt_buf.items.slice_mut(0, 8192))
+            if tt_st == 2 {
+                state.tiktok.cookie_header = query_utf8_buf(tt_n, tt_buf)
+                state.tiktok.user_handle = "TikTok Account"
+                state.tiktok.state = bc_proto.TikTokAuthState.SignedIn
+                state.status_notice = "Signed in to TikTok LIVE"
+                maybe_notify(state, "TikTok LIVE", "Signed in via Microsoft Edge", false)
+                r.invalidate(ui.app.MAIN)
+            } else if tt_st == 3 {
+                let err = query_utf8_buf(tt_n, tt_buf)
+                state.tiktok.state = bc_proto.TikTokAuthState.SignedOut
+                state.status_notice = "TikTok login failed: ${err}"
+                maybe_notify(state, "TikTok Login Failed", err, true)
+                r.invalidate(ui.app.MAIN)
+            }
+        }
+
         if state.tick_count % 60 == 0 {
             if state.is_streaming {
                 state.bitrate_history.push(state.stream_kbps)
