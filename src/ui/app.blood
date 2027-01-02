@@ -281,6 +281,14 @@ fn parse_lang_code(code: str) -> bc_core.Language {
     else { bc_core.Language.En }
 }
 
+fn profiles_path_for(settings_path: str) -> str {
+    if settings_path.ends_with("settings.json") && settings_path.len() > 13 {
+        let base = settings_path[0..(settings_path.len() - 13)]
+        return "${base}profiles.json"
+    }
+    "${settings_path}.profiles.json"
+}
+
 fn load_persisted_settings(mut s: StudioState) needs { bc_ffi.BcNative, std.sys.Fs } {
     let buf: Vec<u8> = []
     for _ in 0..512 {
@@ -296,6 +304,22 @@ fn load_persisted_settings(mut s: StudioState) needs { bc_ffi.BcNative, std.sys.
     let portable_exists = exe_dir.len() > 0 && bc_ffi.BcNative.os_file_exists(pb.view_of())
     let spath = bc_core.resolve_settings_path(exe_dir, portable_exists, appdata_dir)
     s.settings_path = spath.clone()
+
+    let prof_path = profiles_path_for(spath)
+    let prof_b = std.bytes.of_str(prof_path)
+    if bc_ffi.BcNative.os_file_exists(prof_b.view_of()) {
+        try {
+            let praw = std.sys.Fs.read(prof_path)?
+            let ptext = std.text.from_utf8(praw) ?? ""
+            let store = std.json.decode<bc_core.ProfileStore>(ptext)?
+            if store.profiles.len() > 0 {
+                s.profiles = move store
+            }
+        } catch {
+            std.sys.IoError { .. } => {}
+            std.json.Bad { .. } => {}
+        }
+    }
 
     let sb = std.bytes.of_str(spath)
     if !bc_ffi.BcNative.os_file_exists(sb.view_of()) {
@@ -348,6 +372,10 @@ fn save_persisted_settings(mut s: StudioState) needs { bc_ffi.BcNative } {
     let pb = std.bytes.of_str(s.settings_path)
     let jb = std.bytes.of_str(json)
     let _ = bc_ffi.BcNative.os_write_atomic(pb.view_of(), jb.view_of())
+    let pjson = std.json.encode_pretty(s.profiles)
+    let ppb = std.bytes.of_str(profiles_path_for(s.settings_path))
+    let pjb = std.bytes.of_str(pjson)
+    let _ = bc_ffi.BcNative.os_write_atomic(ppb.view_of(), pjb.view_of())
     s.settings_dirty = false
 }
 
@@ -513,12 +541,14 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                     last_a_dts = 0
                     let ts = r.now_ns() / 1_000_000
                     let out_path = "${state.recordings_dir}/vein-${ts}.mp4"
-                    router = bc_proto.router_new(bc_proto.Mp4Config {
-                        codec: state.config.output.codec,
-                        width: rw,
-                        height: rh,
-                        audio_tracks: state.config.output.audio_tracks,
-                    })
+                    if !(state.replay_active && router.has_replay) {
+                        router = bc_proto.router_new(bc_proto.Mp4Config {
+                            codec: state.config.output.codec,
+                            width: rw,
+                            height: rh,
+                            audio_tracks: state.config.output.audio_tracks,
+                        })
+                    }
                     bc_proto.router_start_file(mut router, out_path.clone())
                     rec_file_h = 0
                     rec_bytes_written = 0

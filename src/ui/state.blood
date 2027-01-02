@@ -610,6 +610,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 s.config.mic_audio.muted = !s.config.mic_audio.muted
             }
             s.audio_dirty = true
+            s.settings_dirty = true
         }
         StudioMsg.SetGainTenths(ch, v) => {
             if ch == 0 {
@@ -620,6 +621,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 s.config.mic_audio.muted = false
             }
             s.audio_dirty = true
+            s.settings_dirty = true
         }
         StudioMsg.AdjustGain(ch, delta) => {
             if ch == 0 {
@@ -628,6 +630,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 s.config.mic_audio.volume_tenths_db = clamp_gain_tenths(s.config.mic_audio.volume_tenths_db + delta)
             }
             s.audio_dirty = true
+            s.settings_dirty = true
         }
         StudioMsg.ToggleRnnoise(ch) => {
             if ch == 0 {
@@ -636,6 +639,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 s.config.mic_audio.filters.rnnoise = !s.config.mic_audio.filters.rnnoise
             }
             s.audio_dirty = true
+            s.settings_dirty = true
         }
         StudioMsg.ToggleGate(ch) => {
             if ch == 0 {
@@ -644,6 +648,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 s.config.mic_audio.filters.gate.enabled = !s.config.mic_audio.filters.gate.enabled
             }
             s.audio_dirty = true
+            s.settings_dirty = true
         }
         StudioMsg.ToggleCompressor(ch) => {
             if ch == 0 {
@@ -652,6 +657,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 s.config.mic_audio.filters.compressor.enabled = !s.config.mic_audio.filters.compressor.enabled
             }
             s.audio_dirty = true
+            s.settings_dirty = true
         }
         StudioMsg.ToggleDucking(ch) => {
             if ch == 0 {
@@ -660,6 +666,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 s.config.mic_audio.filters.ducking.enabled = !s.config.mic_audio.filters.ducking.enabled
             }
             s.audio_dirty = true
+            s.settings_dirty = true
         }
         StudioMsg.CycleMonitor(ch) => {
             if ch == 0 {
@@ -668,6 +675,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 s.config.mic_audio.monitor = cycle_monitor_mode(s.config.mic_audio.monitor)
             }
             s.audio_dirty = true
+            s.settings_dirty = true
         }
         StudioMsg.CycleProcessLoopback => {
             let max_slots = if s.windows_count > 8 { 8 } else { s.windows_count }
@@ -680,10 +688,12 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             }
             s.pending_loopback_refresh = true
             s.audio_dirty = true
+            s.settings_dirty = true
         }
         StudioMsg.ToggleProcessExclude => {
             s.loopback_include_tree = !s.loopback_include_tree
             s.audio_dirty = true
+            s.settings_dirty = true
         }
         StudioMsg.OpenModal(m) => {
             s.open_menu = TopMenu.None
