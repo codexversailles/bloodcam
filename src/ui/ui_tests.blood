@@ -25,7 +25,11 @@ test "studio state reducer handles recording streaming scenes sources mixer and 
     assert s.is_streaming
     assert s.modal == StudioModal.None
     studio_reduce(mut s, StudioMsg.ToggleStream)
+    assert s.is_streaming
+    assert s.modal == StudioModal.ConfirmStopStream
+    studio_reduce(mut s, StudioMsg.ConfirmStopStream)
     assert !s.is_streaming
+    assert s.modal == StudioModal.None
 
     studio_reduce(mut s, StudioMsg.AddScene)
     assert s.scenes.len() == 2
@@ -78,7 +82,7 @@ test "headless studio ui renders all 12 languages at 900x620 and all modals clea
     }
 
     s.preview_ready = true
-    let modals: [StudioModal; 13] = [
+    let modals: [StudioModal; 14] = [
         StudioModal.Settings(SettingsTab.General),
         StudioModal.Settings(SettingsTab.Output),
         StudioModal.Settings(SettingsTab.Video),
@@ -90,6 +94,7 @@ test "headless studio ui renders all 12 languages at 900x620 and all modals clea
         StudioModal.Profiles,
         StudioModal.TikTok,
         StudioModal.ConfirmStream,
+        StudioModal.ConfirmStopStream,
         StudioModal.AddSource,
         StudioModal.SourceProperties(0),
     ]

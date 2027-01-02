@@ -754,6 +754,39 @@ fn draw_confirm_stream_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
     }
 }
 
+fn draw_confirm_stop_stream_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
+    let st_card = v.style(style_modal_card())
+    let st_hdr = v.style(style_dock_header())
+    let st_line = v.style(style_hairline())
+    let st_txt = v.style(style_text_primary())
+    let st_sec = v.style(style_text_secondary())
+    let st_btn = v.style(style_button_secondary())
+    let st_pri = v.style(style_button_primary())
+
+    let ask_lbl = if s.confirm_stop_stream {
+        "☑ Ask before stopping the stream"
+    } else {
+        "☐ Ask before stopping the stream"
+    }
+
+    v.col("modal_confirm_stop", ui.Box { w: .Fixed(400.0), gap: 0.0, style: st_card }) { mut v =>
+        v.row("cst_hdr", ui.Box { w: .Fill, h: .Fixed(32.0), justify: .SpaceBetween, align: .Center, style: st_hdr }) { mut v =>
+            v.text("cst_t", "Confirm Stop Stream", st_txt)
+            v.button_styled("cst_close", "✕", st_btn, StudioMsg.CloseModal)
+        }
+        v.rect("cst_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+        v.col("cst_body", ui.Box { gap: 8.0 }.with_pad_all(14.0)) { mut v =>
+            v.text("cst_msg", "Stop streaming to ${service_label(s.config.stream.primary.service)}?", st_txt)
+            v.text("cst_dur", "Live duration: ${format_hms(s.stream_seconds)}", st_sec)
+            v.button_styled("cst_ask", ask_lbl, st_btn, StudioMsg.ToggleConfirmStopStream)
+            v.row("cst_actions", ui.Box { w: .Fill, justify: .End, gap: 8.0 }.with_pad_xy(0.0, 4.0)) { mut v =>
+                v.button_styled("cst_cancel", "Keep Streaming", st_btn, StudioMsg.CloseModal)
+                v.button_styled("cst_go", "Stop Stream", st_pri, StudioMsg.ConfirmStopStream)
+            }
+        }
+    }
+}
+
 fn fit_label(f: bc_core.Fit) -> str {
     match f {
         bc_core.Fit.Contain => "Contain",
@@ -1096,6 +1129,7 @@ pub fn draw_active_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
         StudioModal.Profiles => draw_profiles_modal(s, mut v),
         StudioModal.TikTok => draw_tiktok_modal(s, mut v),
         StudioModal.ConfirmStream => draw_confirm_stream_modal(s, mut v),
+        StudioModal.ConfirmStopStream => draw_confirm_stop_stream_modal(s, mut v),
         StudioModal.AddSource => draw_add_source_modal(s, mut v),
         StudioModal.SourceProperties(idx) => draw_source_properties_modal(s, idx, mut v),
         StudioModal.FontBrowser => draw_font_browser_modal(mut v),

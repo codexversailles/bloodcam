@@ -542,6 +542,13 @@ fn load_persisted_settings(mut s: StudioState) needs { bc_ffi.BcNative, std.sys.
         if cfg.output.directory.len() > 0 {
             s.recordings_dir = cfg.output.directory.clone()
         }
+        s.confirm_stop_stream = cfg.general.confirm_stop_stream
+        s.auto_record_on_stream = cfg.general.auto_record_on_stream
+        s.keep_rec_after_stream = cfg.general.keep_rec_after_stream
+        s.replay_at_launch = cfg.general.replay_at_launch
+        s.check_updates_at_startup = cfg.general.check_updates_at_startup
+        s.hide_from_capture = cfg.general.hide_from_capture
+        s.capture_excl_dirty = cfg.general.hide_from_capture
         s.config = move cfg
         s.settings_dirty = false
     } catch {
@@ -582,6 +589,14 @@ fn save_persisted_settings(mut s: StudioState) needs { bc_ffi.BcNative } {
         } else {
             s.config.stream.extras[ei].key_dpapi_b64 = ""
         }
+    }
+    s.config.general = bc_core.GeneralConfig {
+        confirm_stop_stream: s.confirm_stop_stream,
+        auto_record_on_stream: s.auto_record_on_stream,
+        keep_rec_after_stream: s.keep_rec_after_stream,
+        replay_at_launch: s.replay_at_launch,
+        check_updates_at_startup: s.check_updates_at_startup,
+        hide_from_capture: s.hide_from_capture,
     }
     let json = bc_core.encode_config(s.config)
     let pb = std.bytes.of_str(s.settings_path)
@@ -675,6 +690,11 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
     repair_recordings_on_startup(mut state)
 
     start_preview_session(mut state)
+    if state.replay_at_launch {
+        state.replay_active = true
+        state.config.output.replay_enabled = true
+        state.pending_replay_toggle = true
+    }
     let _ = bc_ffi.BcNative.tray_init()
     sync_global_hotkeys(state.hotkeys)
     state.hotkeys_dirty = false
@@ -1001,6 +1021,12 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                                 }
                             }
                         }
+                        if state.auto_record_on_stream && !state.is_recording {
+                            state.is_recording = true
+                            state.is_paused = false
+                            state.pending_rec_toggle = true
+                            state.rec_seconds = 0
+                        }
                     } else {
                         state.is_streaming = false
                         state.status_notice = "Stream failed: ${query_last_error()}"
@@ -1034,6 +1060,11 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                 }
                 state.extra_rtmp_handles = []
                 state.status_notice = "Stream ended"
+                if state.auto_record_on_stream && !state.keep_rec_after_stream && state.is_recording {
+                    state.is_recording = false
+                    state.is_paused = false
+                    state.pending_rec_toggle = true
+                }
                 if !is_rec_session && !state.replay_active {
                     is_encode_session = false
                     start_preview_session(mut state)

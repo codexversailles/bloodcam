@@ -27,6 +27,7 @@ pub enum StudioModal {
     Profiles,
     TikTok,
     ConfirmStream,
+    ConfirmStopStream,
     AddSource,
     SourceProperties(u64),
     FontBrowser,
@@ -50,6 +51,7 @@ pub enum StudioMsg {
     TogglePause,
     ToggleStream,
     ConfirmStartStream,
+    ConfirmStopStream,
     ToggleConfirmStream,
     ToggleReplay,
     SaveReplay,
@@ -582,6 +584,8 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 s.status_notice = "Enter a Stream Key in Settings → Stream"
             } else if !s.is_streaming && s.config.stream.confirm_stream && s.modal != StudioModal.ConfirmStream {
                 s.modal = StudioModal.ConfirmStream
+            } else if s.is_streaming && s.confirm_stop_stream && s.modal != StudioModal.ConfirmStopStream {
+                s.modal = StudioModal.ConfirmStopStream
             } else {
                 s.modal = StudioModal.None
                 s.is_streaming = !s.is_streaming
@@ -606,6 +610,15 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 s.stream_kbps = 0
                 s.dropped_frames = 0
                 s.status_notice = "Connecting to ${service_label(s.config.stream.primary.service)}..."
+            }
+        }
+        StudioMsg.ConfirmStopStream => {
+            s.modal = StudioModal.None
+            if s.is_streaming {
+                s.is_streaming = false
+                s.pending_stream_toggle = true
+                s.stream_kbps = 0
+                s.status_notice = "Stopping stream..."
             }
         }
         StudioMsg.ToggleConfirmStream => {
@@ -1556,16 +1569,19 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         }
         StudioMsg.ToggleConfirmStopStream => {
             s.confirm_stop_stream = !s.confirm_stop_stream
+            s.settings_dirty = true
         }
         StudioMsg.ToggleAutoRecOnStream => {
             s.auto_record_on_stream = !s.auto_record_on_stream
             if !s.auto_record_on_stream {
                 s.keep_rec_after_stream = false
             }
+            s.settings_dirty = true
         }
         StudioMsg.ToggleKeepRecAfterStream => {
             if s.auto_record_on_stream {
                 s.keep_rec_after_stream = !s.keep_rec_after_stream
+                s.settings_dirty = true
             }
         }
         StudioMsg.ToggleReplayAtLaunch => {
@@ -1575,10 +1591,12 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         }
         StudioMsg.ToggleCheckUpdatesAtStartup => {
             s.check_updates_at_startup = !s.check_updates_at_startup
+            s.settings_dirty = true
         }
         StudioMsg.ToggleHideFromCapture => {
             s.hide_from_capture = !s.hide_from_capture
             s.capture_excl_dirty = true
+            s.settings_dirty = true
         }
         StudioMsg.ToggleMultiAudioTracks => {
             s.config.output.audio_tracks = if s.config.output.audio_tracks > 1 { 1 } else { 2 }

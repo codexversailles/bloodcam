@@ -171,6 +171,16 @@ pub struct OutputConfig {
     pub split: SplitMode = SplitMode.None,
 }
 
+@derive(Copy, Eq, std.Json)
+pub struct GeneralConfig {
+    pub confirm_stop_stream: bool = true,
+    pub auto_record_on_stream: bool = false,
+    pub keep_rec_after_stream: bool = false,
+    pub replay_at_launch: bool = false,
+    pub check_updates_at_startup: bool = false,
+    pub hide_from_capture: bool = false,
+}
+
 @derive(Eq, std.Json)
 pub struct Config {
     pub version: u32 = CONFIG_SCHEMA_VERSION,
@@ -178,6 +188,7 @@ pub struct Config {
     pub active_profile: str = "Default",
     pub active_scene: str = "Scene",
     pub window: Option<WindowPlacement> = .None,
+    pub general: GeneralConfig = GeneralConfig {},
     pub output: OutputConfig = OutputConfig {},
     pub stream: StreamConfig = StreamConfig {},
     pub system_audio: ChannelSettings = ChannelSettings {},
