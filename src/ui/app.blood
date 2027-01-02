@@ -500,7 +500,12 @@ fn load_persisted_settings(mut s: StudioState) needs { bc_ffi.BcNative, std.sys.
     let en = bc_ffi.BcNative.os_exe_dir(mut buf.items.slice_mut(0, 512))
     let exe_dir = query_utf8_buf(en, buf.clone())
     let an = bc_ffi.BcNative.os_appdata_dir(mut buf.items.slice_mut(0, 512))
-    let appdata_dir = query_utf8_buf(an, buf)
+    let appdata_dir = query_utf8_buf(an, buf.clone())
+    let vn = bc_ffi.BcNative.os_videos_dir(mut buf.items.slice_mut(0, 512))
+    let videos_dir = query_utf8_buf(vn, buf)
+    if videos_dir.len() > 0 {
+        s.recordings_dir = videos_dir
+    }
 
     let portable_path = "${exe_dir}\\settings.json"
     let pb = std.bytes.of_str(portable_path)
@@ -589,6 +594,7 @@ fn load_persisted_settings(mut s: StudioState) needs { bc_ffi.BcNative, std.sys.
         s.check_updates_at_startup = cfg.general.check_updates_at_startup
         s.hide_from_capture = cfg.general.hide_from_capture
         s.capture_excl_dirty = cfg.general.hide_from_capture
+        cfg.mic_audio.monitor = bc_core.MonitorMode.Off
         s.config = move cfg
         s.settings_dirty = false
     } catch {
@@ -796,6 +802,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
     let quit_from_tray = false
 
     let r = ui.app.Runner.open<ui.app.Main, StudioMsg>()
+    r.font(ui.FACE_USER, "Palatino Linotype", 0u8)
     defer r.close()
 
     while r.next(

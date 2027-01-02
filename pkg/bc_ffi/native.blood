@@ -189,6 +189,7 @@ pub shareable extern service BcNative {
     fn shell_open_folder(path: [u8]) -> bool = "bc_shell_open_folder";
     fn os_exe_dir(mut out: [u8]) -> u32 = "bc_os_exe_dir";
     fn os_appdata_dir(mut out: [u8]) -> u32 = "bc_os_appdata_dir";
+    fn os_videos_dir(mut out: [u8]) -> u32 = "bc_os_videos_dir";
     fn os_file_exists(path: [u8]) -> bool = "bc_os_file_exists";
     fn os_write_atomic(path: [u8], data: [u8]) -> bool = "bc_os_write_atomic";
     fn os_list_mp4(dir: [u8], mut out: [u8]) -> u32 = "bc_os_list_mp4";

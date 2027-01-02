@@ -263,6 +263,7 @@ bool bc_mf_aac_encode_i16(BcAacEncoder *enc, uint32_t track_id, const int16_t *p
 bool bc_mf_aac_flush(BcAacEncoder *enc, uint32_t track_id, BcPacketEmitFn emit, void *ctx);
 
 uint32_t bc_os_pick_folder(uint8_t *out_ptr, size_t out_cap);
+uint32_t bc_os_videos_dir(uint8_t *out_ptr, size_t out_cap);
 bool bc_tiktok_login_start(const uint8_t *profile_ptr, size_t profile_len);
 uint32_t bc_tiktok_login_poll(uint32_t *out_state, uint8_t *out_buf, size_t out_cap);
 void bc_tiktok_login_cancel(void);

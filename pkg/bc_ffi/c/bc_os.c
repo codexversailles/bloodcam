@@ -1,6 +1,7 @@
 #include "bc_internal.h"
 #include <wincrypt.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <security.h>
 #include <schannel.h>
 
@@ -155,6 +156,21 @@ uint32_t bc_os_appdata_dir(uint8_t *out_ptr, size_t out_cap) {
     wchar_t wpath[MAX_PATH];
     DWORD len = GetEnvironmentVariableW(L"APPDATA", wpath, MAX_PATH);
     if (len == 0 || len >= MAX_PATH) return 0;
+    return wide_to_utf8_buf(wpath, out_ptr, out_cap);
+}
+
+uint32_t bc_os_videos_dir(uint8_t *out_ptr, size_t out_cap) {
+    if (!out_ptr || out_cap == 0) return 0;
+    PWSTR wptr = NULL;
+    if (SUCCEEDED(SHGetKnownFolderPath(&FOLDERID_Videos, 0, NULL, &wptr)) && wptr) {
+        uint32_t n = wide_to_utf8_buf(wptr, out_ptr, out_cap);
+        CoTaskMemFree(wptr);
+        if (n > 0) return n;
+    }
+    wchar_t wpath[MAX_PATH];
+    DWORD len = GetEnvironmentVariableW(L"USERPROFILE", wpath, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH - 8) return 0;
+    wcscat_s(wpath, MAX_PATH, L"\\Videos");
     return wide_to_utf8_buf(wpath, out_ptr, out_cap);
 }
 
@@ -668,11 +684,15 @@ static uint32_t sample_gpu_tenths(void) {
     return g_last_gpu_tenths;
 }
 
-int32_t bc_query_telemetry(BcTelemetry *out) {
-    if (!out) return BC_ERR_NULL;
+static SRWLOCK g_tel_lock = SRWLOCK_INIT;
+static BcTelemetry g_tel_snap = {0};
+static volatile LONG g_tel_started = 0;
+
+static void sample_telemetry_once(void) {
+    BcTelemetry snap = {0};
     ULARGE_INTEGER free_avail = {0};
     GetDiskFreeSpaceExW(NULL, &free_avail, NULL, NULL);
-    out->disk_free_mb = free_avail.QuadPart / (1024ULL * 1024ULL);
+    snap.disk_free_mb = free_avail.QuadPart / (1024ULL * 1024ULL);
 
     uint32_t cpu_tenths = 0;
     FILETIME create_ft, exit_ft, kern_ft, user_ft, now_ft;
@@ -680,15 +700,18 @@ int32_t bc_query_telemetry(BcTelemetry *out) {
         GetSystemTimeAsFileTime(&now_ft);
         uint64_t proc_u = ft_to_u64(kern_ft) + ft_to_u64(user_ft);
         uint64_t wall_u = ft_to_u64(now_ft);
-        SYSTEM_INFO si;
-        GetSystemInfo(&si);
-        uint64_t cpus = si.dwNumberOfProcessors > 0 ? (uint64_t)si.dwNumberOfProcessors : 1ULL;
+        static uint64_t s_cpus = 0;
+        if (s_cpus == 0) {
+            SYSTEM_INFO si;
+            GetSystemInfo(&si);
+            s_cpus = si.dwNumberOfProcessors > 0 ? (uint64_t)si.dwNumberOfProcessors : 1ULL;
+        }
         AcquireSRWLockExclusive(&g_cpu_lock);
         if (g_cpu_has_prev && wall_u > g_prev_wall) {
             uint64_t d_wall = wall_u - g_prev_wall;
             if (d_wall >= 2000000ULL) {
                 uint64_t d_proc = proc_u >= g_prev_proc ? (proc_u - g_prev_proc) : 0;
-                uint64_t denom = d_wall * cpus;
+                uint64_t denom = d_wall * s_cpus;
                 uint64_t pct = denom > 0 ? (d_proc * 1000ULL) / denom : 0;
                 g_last_cpu_tenths = (uint32_t)(pct > 1000ULL ? 1000ULL : pct);
                 g_prev_proc = proc_u;
@@ -703,15 +726,41 @@ int32_t bc_query_telemetry(BcTelemetry *out) {
         }
         ReleaseSRWLockExclusive(&g_cpu_lock);
     }
-    out->cpu_tenths_pct = cpu_tenths;
-    out->gpu_tenths_pct = sample_gpu_tenths();
+    snap.cpu_tenths_pct = cpu_tenths;
+    snap.gpu_tenths_pct = sample_gpu_tenths();
     PROCESS_MEMORY_COUNTERS pmc = {0};
     pmc.cb = sizeof(pmc);
     if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
-        out->ram_mb = (uint32_t)(pmc.WorkingSetSize / (1024ULL * 1024ULL));
-    } else {
-        out->ram_mb = 0;
+        snap.ram_mb = (uint32_t)(pmc.WorkingSetSize / (1024ULL * 1024ULL));
     }
+    AcquireSRWLockExclusive(&g_tel_lock);
+    g_tel_snap = snap;
+    ReleaseSRWLockExclusive(&g_tel_lock);
+}
+
+static DWORD WINAPI telemetry_worker(LPVOID param) {
+    (void)param;
+    for (;;) {
+        sample_telemetry_once();
+        Sleep(1000);
+    }
+    return 0;
+}
+
+int32_t bc_query_telemetry(BcTelemetry *out) {
+    if (!out) return BC_ERR_NULL;
+    if (InterlockedCompareExchange(&g_tel_started, 1, 0) == 0) {
+        ULARGE_INTEGER free_avail = {0};
+        GetDiskFreeSpaceExW(NULL, &free_avail, NULL, NULL);
+        AcquireSRWLockExclusive(&g_tel_lock);
+        g_tel_snap.disk_free_mb = free_avail.QuadPart / (1024ULL * 1024ULL);
+        ReleaseSRWLockExclusive(&g_tel_lock);
+        HANDLE th = CreateThread(NULL, 0, telemetry_worker, NULL, 0, NULL);
+        if (th) CloseHandle(th);
+    }
+    AcquireSRWLockShared(&g_tel_lock);
+    *out = g_tel_snap;
+    ReleaseSRWLockShared(&g_tel_lock);
     return 0;
 }
 
