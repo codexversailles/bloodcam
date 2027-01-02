@@ -390,14 +390,14 @@ static DWORD WINAPI rtmp_worker(LPVOID param) {
         InterlockedExchange(&p->state, 3);
         return 0;
     }
-    InterlockedExchange(&p->state, 2);
-
     ByteBuf flv = {0};
     ByteBuf wire = {0};
     bool sent_v_seq = false;
     bool sent_a_seq = false;
     bool sent_first_key = false;
     bool has_base_ts = false;
+    bool promoted_live = false;
+    DWORD live_verify_t0 = 0;
     uint32_t base_ts = 0;
     uint32_t poll_ctr = 0;
     DWORD win_t0 = GetTickCount();
@@ -511,6 +511,14 @@ static DWORD WINAPI rtmp_worker(LPVOID param) {
         if (wrote) {
             InterlockedAdd64(&p->bytes_sent, (LONGLONG)wire.len);
             win_bytes += wire.len;
+            if (!promoted_live && sent_v_seq && sent_a_seq && sent_first_key) {
+                if (live_verify_t0 == 0) {
+                    live_verify_t0 = GetTickCount();
+                } else if ((GetTickCount() - live_verify_t0) >= 1500u) {
+                    promoted_live = true;
+                    InterlockedExchange(&p->state, 2);
+                }
+            }
         }
         DWORD dt = GetTickCount() - win_t0;
         if (dt >= 1000) {
