@@ -2,20 +2,29 @@
 
 <h1 align="center"><img src="assets/vein-wordmark.svg" alt="vein" height="64"></h1>
 
-<p align="center">A fast, lightweight (~2.3 MB) Windows screen recorder and livestream studio written in <a href="https://github.com/anomalyco/blood">Blood</a> and C — no FFmpeg, Qt, Electron, or external plugins required.</p>
+<p align="center">A lightweight, native Windows screen recorder and livestream studio written in <a href="https://github.com/anomalyco/blood">Blood</a> and C23 — no FFmpeg, Qt, Electron, or external plugins required.</p>
 
-## Features
+<p align="center"><img src="assets/screenshot.jpg" alt="vein studio UI" width="900"></p>
 
-- **GPU-Accelerated Capture:** Captures your screen and scales it directly on your graphics card with minimal CPU usage. Automatically detects your monitor's native resolution and falls back cleanly if hardware capture isn't available.
-- **Hardware Video & Multi-Track Audio:** Records and streams using your GPU's built-in H.264, HEVC, or AV1 encoder (with a software fallback) tuned for low-latency live video. Supports up to 4 separate audio tracks (Full Mix, Desktop, Mic, and Backup Mix) for easier editing.
-- **Crash-Safe Recording & Instant Replay:** Writes MP4 recordings straight to disk so memory stays flat even during hours-long sessions. If your PC crashes or loses power, incomplete recordings are automatically repaired the next time you open the app. Includes pause/resume, instant **Replay Buffer** saving, and PNG screenshots.
-- **Live Streaming & Built-In Security:** Stream directly to Twitch, YouTube, Facebook Live, Kick, TikTok LIVE, or any custom RTMP/RTMPS server—on its own or while recording at the same time. Recovers cleanly from dropped frames, displays live bitrate and drop stats, offers an optional go-live confirmation prompt, and encrypts saved stream keys using your Windows account.
-- **Real-Time Audio Mixer:** Captures desktop audio (automatically following your default output device), microphone input, and per-app audio—letting you record a single app or exclude specific apps (like Discord or music) from your mix. Includes live audio monitoring, noise suppression, noise gate, compressor, ducking, and smooth peak-hold meters.
-- **Native Studio Interface:** Clean red-and-black Windows studio layout with a crisp `1280×720` 16:9 live preview (`30 fps` low-CPU standby, `20 fps` while active), unclipped 8-handle drag/resize/Alt-crop gizmo, magnetic snap guides, **Add Source** picker & per-kind **Source Properties** (Display, Window, Webcam, Image, Text), draggable volume sliders, Scenes / Sources / Audio Mixer / Controls panels, 4-section **Stats** dashboard (CPU, 3D GPU, RAM, disk, video/capture, recording, and stream), remembered window position, and 12 interface languages.
+## What It Is
+
+**vein** is an experimental, single-binary (~2.3 MB) Windows 10/11 desktop recorder and livestream studio built on Blood `0.0.29` and a small C23 native layer (`DXGI`, `D3D11`, `Media Foundation`, `WASAPI`, `WinSock2` / `Schannel`). It is inspired by Tinycorder and RustKam and is actively being built toward full studio parity.
+
+## Features (Working Today)
+
+- **Screen, Window & Camera Capture:** Display capture via DXGI Desktop Duplication, window capture via `PrintWindow`, webcam capture via Media Foundation (with horizontal flip), image overlays, and text overlays (`DrawTextW`).
+- **16:9 & 9:16 Vertical Canvas:** Switch between Landscape (`Native`, `1440p`, `1080p`, `720p`) and Vertical 9:16 (`720×1280`, `1080×1920`) in **Settings → Video**. On 9:16, choose **Fit + Blur Background** (3-pass 1/10th-res tent blur), **Fit (Black Bars)**, or **Fill / Crop**. Sources automatically fit the active canvas.
+- **D3D11 Compositor & Transitions:** Multi-layer HLSL shader compositor with `Cut`, `Fade`, and `Slide` scene transitions and an interactive 8-handle drag/resize/Alt-crop gizmo with magnetic snap guides.
+- **Hardware Video & Multi-Track Audio:** GPU H.264, HEVC, and AV1 encoding via Media Foundation (with software fallback), CBR/VBR rate control, configurable keyframe interval, and 1–4 AAC audio tracks.
+- **Crash-Safe MP4 & Replay Buffer:** Streams fragmented MP4 straight to disk with startup repair for incomplete recordings, pause/resume, configurable Replay Buffer (`15s`–`120s`), and PNG screenshots.
+- **Live Streaming & Multistream:** RTMP/RTMPS streaming to Twitch, YouTube, Facebook Live, Kick, TikTok LIVE, or custom servers (up to 4 simultaneous targets) with optional stream delay (`0–60 s`), live status reporting (`Connecting`, `Live`, `Failed`), bitrate history sparkline, and Windows DPAPI-encrypted stream keys.
+- **TikTok LIVE Integration:** Launches an isolated Microsoft Edge window via CDP for sign-in and executes `room/create` and `room/finish` over the authenticated session.
+- **Audio Mixer & Filters:** Desktop loopback, microphone, and per-app audio with stereo peak-hold meters, draggable volume sliders, channel hiding, monitoring cycle, noise gate, compressor, and sidechain ducking.
+- **Studio UI & OS Integration:** Pure red-and-black native UI with floating Settings dropdowns, persistent General/Output/Video/Audio/Stream/Hotkey settings, profiles (`Dup`, `Export`, `Del`), global 2-key hotkeys (`Alt+<Key>`), system tray icon with toast notifications, confirm start/stop stream dialogs, auto-record on stream, replay at launch, and **Hide vein from screen capture** (`WDA_EXCLUDEFROMCAPTURE`).
 
 ## Performance
 
-Measured with the built-in 10-second hardware self-test (live screen capture, GPU encoding, live preview, and multi-track audio written straight to MP4):
+Measured with the built-in 10-second hardware self-test on the reference Windows test machine (live capture, GPU encoding, preview, and multi-track audio written straight to MP4). High-resolution presets dip below a locked 60 fps depending on GPU and encoder load:
 
 | Preset | Codec & Bitrate | Audio Tracks | Sustained Speed |
 |---|---|---|---|
@@ -24,6 +33,16 @@ Measured with the built-in 10-second hardware self-test (live screen capture, GP
 | 1440p60 | HEVC @ 16 Mbps | 2 | ~53 fps |
 | 4K60 | H.264 @ 35 Mbps | 1 | ~51 fps |
 
+## Known Limitations / Still In Progress
+
+To be upfront about what is scaffolded or not finished yet:
+
+- **Browser Source & Phone Mirroring:** The Phone Companion QR modal exists, but live headless Edge screencast layers and USB/Wi-Fi phone stream decoding are not wired yet.
+- **Audio Device Picker & RNNoise DSP:** The audio device dropdowns currently show the default device with `"No other option"` (full WASAPI device enumeration and switching are pending). The RNNoise checkbox persists state, but the RNNoise DSP filter itself is not wired into capture yet.
+- **Companion Tool Runtimes:** **Font Browser**, **Post-Record Upscaler**, and **Check for Updates** have working UI/models/command builders, but background `ffmpeg.exe` execution, runtime `.ttf` downloads, and live HTTPS auto-updating are not wired yet.
+- **Localization:** All 12 language codes are selectable and tested in layout rendering, but most UI labels are still English.
+- **Windows Only:** Tested on 64-bit Windows 10/11 only; no Linux or macOS backend.
+
 ## Requirements
 
 - Windows 10 or Windows 11 (64-bit)
@@ -31,17 +50,53 @@ Measured with the built-in 10-second hardware self-test (live screen capture, GP
 - LLVM / Clang 23 (`clang.exe`, `lld-link.exe`)
 - Visual C++ runtime (`VCRUNTIME140.dll`)
 
-## Build
+## Build from Source
 
-```powershell
-$env:PATH = "$HOME\.blood\0.0.29\bin;$HOME\.llvm\LLVM\bin;$env:PATH"
-$env:BLOOD_CC = "$HOME\.llvm\LLVM\bin\clang.exe"
+1. **Clone the repository**
 
-blood check
-blood test
-New-Item -ItemType Directory -Force -Path dist | Out-Null
-blood build vein.main --release --lto=thin -o dist/vein.exe
-```
+   ```powershell
+   git clone https://github.com/codexversailles/vein.git
+   cd vein
+   ```
+
+2. **Point your PowerShell session at Blood `0.0.29` and Clang 23**
+
+   ```powershell
+   $env:PATH = "$HOME\.blood\0.0.29\bin;$HOME\.llvm\LLVM\bin;$env:PATH"
+   $env:BLOOD_CC = "$HOME\.llvm\LLVM\bin\clang.exe"
+   ```
+
+3. **Type-check and run the test suite**
+
+   ```powershell
+   blood check
+   blood test
+   ```
+
+4. **Build the release executable**
+
+   ```powershell
+   New-Item -ItemType Directory -Force -Path dist | Out-Null
+   blood build vein.main --release --lto=thin -o dist/vein.exe
+   ```
+
+5. **Patch the PE subsystem to GUI (hides the console window on launch)**
+
+   ```powershell
+   $exe = (Resolve-Path "dist\vein.exe").Path
+   $bytes = [System.IO.File]::ReadAllBytes($exe)
+   $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+   $subOff = $pe + 24 + 68
+   $bytes[$subOff] = 2
+   $bytes[$subOff + 1] = 0
+   [System.IO.File]::WriteAllBytes($exe, $bytes)
+   ```
+
+6. **Run**
+
+   ```powershell
+   .\dist\vein.exe
+   ```
 
 ## Usage
 
@@ -51,43 +106,31 @@ blood build vein.main --release --lto=thin -o dist/vein.exe
 .\dist\vein.exe --selftest 3 dist/test.mp4 preview=10 shot tracks=2
 ```
 
-- **Going live:** Open **Settings → Stream**, pick a platform, paste your server URL and stream key, then click **Start Streaming**.
-- **Where files go:** Settings are saved to `%APPDATA%\vein\settings.json`, or next to `vein.exe` if you prefer portable mode. Recordings save to `recordings/vein-<timestamp>.mp4` and instant replays to `recordings/replay-<timestamp>.mp4`.
+- **Going live:** Open **Settings → Stream**, choose a platform, enter your server URL and stream key, then click **Start Streaming**.
+- **Where files go:** Settings are stored in `%APPDATA%\vein\settings.json` (or next to `vein.exe` for portable mode). Recordings default to `recordings/vein-<timestamp>.mp4` and replays to `recordings/replay-<timestamp>.mp4`.
 - **Self-test flags (`--selftest`):** `<seconds> <out.mp4>`, `pause`, `720`, `1080`, `1440`, `4k`, `native`, `60`, `br=<mbps>`, `replay`, `preview[=N]`, `shot`, `region`, `webcam`, `tracks=1..4`, `codec=h264|hevc|av1`.
-
-- **Capture Sources:** Supports **Display Capture** (DXGI Desktop Duplication), **Window Capture** (`PrintWindow` with fallback), **Webcam** (Media Foundation background reader), **Image Overlay** (native file picker), and **Text Overlay** (`DrawTextW`). Default single-display scenes stay on the zero-copy GPU fast path.
 
 ## Project Layout
 
 | Path | What's inside |
 |---|---|
-| `src/main.blood` | App startup, command-line options, and built-in self-test |
-| `src/ui/` | Studio window, theme, docks, dialogs, and controls |
-| `pkg/bc_core/` | Core app logic: settings, profiles, scenes, hotkeys, QR codes, and 12 languages |
-| `pkg/bc_proto/` | MP4 recording & repair, replay buffer, streaming protocols, local ingest, and overlays |
-| `pkg/bc_ffi/` | Native Windows C engine for screen capture, GPU encoding, audio, networking, and OS tools |
+| `src/main.blood` | App startup, CLI options, and self-test harness |
+| `src/ui/` | Studio window, theme, docks, floating dropdowns, and dialogs |
+| `pkg/bc_core/` | Domain logic: config, profiles, scenes, hotkeys, QR encoder, and i18n keys |
+| `pkg/bc_proto/` | MP4 writer/repair, replay buffer, RTMP/ingest, TikTok, font/upscale/update/phone modules |
+| `pkg/bc_ffi/` | C23 Windows engine (`DXGI`, `D3D11`, `MF`, `WASAPI`, `WinSock2`/`Schannel`, Edge CDP) |
+| `installer/` | WiX v6 MSI manifest and VC++ runtime check scripts |
 
 ## Status
 
-In active development (all 34 automated tests passing). Recently completed:
-
-- Milestone 1: persistent DPAPI-encrypted settings & profiles, live Replay Buffer, startup MP4 repair, go-live confirm modal, embedded icon, and window position memory
-- Milestone 2: Webcam (`bc_camera.c`), Window, Image, and Text sources, interactive 8-handle preview drag/resize/Alt-crop, Source Properties modal, `"No source"` empty state, low-CPU `1280×720` preview, and 4-section Stats dashboard (CPU, 3D GPU, RAM, disk, recording, and stream)
-
-Coming next:
-
-- D3D11 multi-layer shader compositor & live scene transitions (`Cut`, `Fade`, `Slide`)
-- Global hotkeys & system tray icon
-- Multistreaming & TikTok LIVE studio controls
-- Browser overlays & phone camera sources
-- Windows installer (MSI)
+Active development — **38/38** automated tests passing.
 
 ## Credits
 
 **vein** builds on the design and engineering foundation of these open-source MIT-licensed projects:
 
 - **[Tinycorder](https://github.com/25Dark25/Tinycorder)** by **Darkk** ([@25Dark25](https://github.com/25Dark25)) — lightweight screen recorder foundation (hardware H.264 to MP4, desktop audio and mic, replay buffer, and global hotkeys).
-- **[RustKam](https://github.com/IbnkbarProject/RustKam)** by **ibnkbar_** ([@IbnkbarProject](https://github.com/IbnkbarProject)) — lightweight native screen recorder and livestream studio foundation (multi-scene studio workflow, GPU capture pipeline, hardware encoding, audio mixer, and live streaming).
+- **[RustKam](https://github.com/IbnkbarProject/RustKam)** by **ibnkbar_** ([@IbnkbarProject](https://github.com/IbnkbarProject)) — lightweight native screen recorder and livestream studio foundation (multi-scene studio workflow, GPU capture pipeline, 3-pass tent blur fill, hardware encoding, audio mixer, and live streaming).
 
 ## License
 
