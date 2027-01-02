@@ -102,6 +102,42 @@ fn draw_dropdown_row(mut v: ui.View<StudioMsg>, key: str, row_label: str, value:
     }
 }
 
+fn draw_dropdown_opt(mut v: ui.View<StudioMsg>, key: str, label: str, active: bool, move msg: StudioMsg) {
+    let st_item = v.style(if active { style_dropdown_item_active() } else { style_dropdown_item() })
+    let st_txt = v.style(if active { style_text_on_fill() } else { style_text_primary() })
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center, style: st_item }) { mut v =>
+        v.on_click(move msg)
+        v.text("${key}_t", label, st_txt)
+    }
+}
+
+fn draw_dropdown_empty(mut v: ui.View<StudioMsg>, key: str, label: str) {
+    let st_faint = v.style(style_text_faint())
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(26.0), align: .Center }.with_pad_xy(10.0, 0.0)) { mut v =>
+        v.text("${key}_t", label, st_faint)
+    }
+}
+
+fn draw_dd_header(mut v: ui.View<StudioMsg>, key: str, row_label: str, value: str, is_open: bool, enabled: bool, dd_id: i32) {
+    let st_sec = v.style(style_text_secondary())
+    let st_faint = v.style(style_text_faint())
+    let st_txt = v.style(if enabled { style_text_primary() } else { style_text_faint() })
+    let st_dd = v.style(style_dropdown())
+    let arr = if is_open { "▴" } else { "▾" }
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(30.0), gap: 12.0, align: .Center }) { mut v =>
+        v.col("${key}_lc", ui.Box { w: .Fixed(158.0) }) { mut v =>
+            v.text("${key}_l", row_label, if enabled { st_sec } else { st_faint })
+        }
+        v.row("${key}_b", ui.Box { w: .Fixed(340.0), h: .Fixed(28.0), justify: .SpaceBetween, align: .Center, style: st_dd }) { mut v =>
+            if enabled {
+                v.on_click(StudioMsg.ToggleSettingsDropdown(dd_id))
+            }
+            v.text("${key}_v", value, st_txt)
+            v.text("${key}_a", arr, if enabled { st_sec } else { st_faint })
+        }
+    }
+}
+
 fn draw_hotkey_row(s: StudioState, mut v: ui.View<StudioMsg>, key: str, label: str, base_slot: i32, b: bc_core.DualBinding) {
     let st_txt = v.style(style_text_primary())
     let st_sec = v.style(style_text_secondary())
@@ -157,11 +193,12 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
             }
             v.rect("set_vsep", ui.Box { w: .Fixed(1.0), h: .Fill, style: st_line })
 
+            v.stack("set_pane_stack", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("set_pane", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }.with_pad_xy(20.0, 6.0)) { mut v =>
                 match tab {
                     SettingsTab.General => {
                         draw_section_title(mut v, "gen_head", bc_core.tr(s.lang, bc_core.UiKey.TabGeneral))
-                        draw_dropdown_row(mut v, "gen_lang", "Language", "Automatic (${bc_core.language_code(s.lang)})", StudioMsg.CycleLanguage)
+                        draw_dd_header(mut v, "gen_lang", "Language", "Automatic (${bc_core.language_code(s.lang)})", s.open_settings_dropdown == 30, true, 30)
                         draw_check_row(mut v, "gen_tray", "System Tray", "Minimize to the system tray", s.hotkeys.minimize_to_tray, StudioMsg.ToggleMinimizeToTray)
                         draw_check_row(mut v, "gen_notif", "Notifications", "Show notifications", s.hotkeys.notifications_enabled, StudioMsg.ToggleNotifications)
                         draw_check_row(mut v, "gen_ask_str", "Stream", "Ask before starting the stream", s.config.stream.confirm_stream, StudioMsg.ToggleConfirmStream)
@@ -174,16 +211,8 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                     }
                     SettingsTab.Stream => {
                         draw_section_title(mut v, "sec_svc", "Destination Service")
-                        v.row("str_svcs_1", ui.Box { gap: 6.0 }) { mut v =>
-                            draw_choice_pill(mut v, "sv_tw", "Twitch", s.config.stream.primary.service == bc_core.StreamService.Twitch, StudioMsg.SetStreamService(bc_core.StreamService.Twitch))
-                            draw_choice_pill(mut v, "sv_yt", "YouTube", s.config.stream.primary.service == bc_core.StreamService.YouTube, StudioMsg.SetStreamService(bc_core.StreamService.YouTube))
-                            draw_choice_pill(mut v, "sv_fb", "Facebook Live", s.config.stream.primary.service == bc_core.StreamService.Facebook, StudioMsg.SetStreamService(bc_core.StreamService.Facebook))
-                        }
-                        v.row("str_svcs_2", ui.Box { gap: 6.0 }) { mut v =>
-                            draw_choice_pill(mut v, "sv_kk", "Kick", s.config.stream.primary.service == bc_core.StreamService.Kick, StudioMsg.SetStreamService(bc_core.StreamService.Kick))
-                            draw_choice_pill(mut v, "sv_tt", "TikTok LIVE", s.config.stream.primary.service == bc_core.StreamService.TikTok, StudioMsg.SetStreamService(bc_core.StreamService.TikTok))
-                            draw_choice_pill(mut v, "sv_cu", "Custom RTMP", s.config.stream.primary.service == bc_core.StreamService.Custom, StudioMsg.SetStreamService(bc_core.StreamService.Custom))
-                        }
+                        let cur_svc = s.config.stream.primary.service
+                        draw_dd_header(mut v, "str_svc_dd", "Service", service_label(cur_svc), s.open_settings_dropdown == 10, true, 10)
                         draw_section_title(mut v, "sec_srv", "Ingest Server & Stream Key")
                         let url_shown = if s.config.stream.primary.url.len() > 0 { s.config.stream.primary.url } else { service_default_url(s.config.stream.primary.service) }
                         v.field("str_url_in", "Server URL", url_shown, ui.FieldSpec { h: .Fixed(28.0), style: st_in }, { move txt => StudioMsg.SetStreamUrl(move txt) })
@@ -242,26 +271,8 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                     }
                     SettingsTab.Output => {
                         draw_section_title(mut v, "sec_enc", "Recording Encoder")
-                        v.row("out_codec_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
-                            v.col("out_c_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
-                                v.text("out_c_l", "Video Codec", st_sec)
-                            }
-                            v.row("out_codecs", ui.Box { gap: 6.0 }) { mut v =>
-                                draw_choice_pill(mut v, "c_h264", "H.264", s.config.output.codec == bc_core.VideoCodec.H264, StudioMsg.SetCodec(bc_core.VideoCodec.H264))
-                                draw_choice_pill(mut v, "c_hevc", "HEVC", s.config.output.codec == bc_core.VideoCodec.Hevc, StudioMsg.SetCodec(bc_core.VideoCodec.Hevc))
-                                draw_choice_pill(mut v, "c_av1", "AV1", s.config.output.codec == bc_core.VideoCodec.Av1, StudioMsg.SetCodec(bc_core.VideoCodec.Av1))
-                            }
-                        }
-                        v.row("out_q_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
-                            v.col("out_q_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
-                                v.text("out_q_l", "Quality Preset", st_sec)
-                            }
-                            v.row("out_q", ui.Box { gap: 6.0 }) { mut v =>
-                                draw_choice_pill(mut v, "q_lo", "Low", s.config.output.quality == bc_core.Quality.Low, StudioMsg.SetQuality(bc_core.Quality.Low))
-                                draw_choice_pill(mut v, "q_med", "Medium", s.config.output.quality == bc_core.Quality.Medium, StudioMsg.SetQuality(bc_core.Quality.Medium))
-                                draw_choice_pill(mut v, "q_hi", "High", s.config.output.quality == bc_core.Quality.High, StudioMsg.SetQuality(bc_core.Quality.High))
-                            }
-                        }
+                        draw_dd_header(mut v, "out_codec_dd", "Video Codec", codec_label(s.config.output.codec), s.open_settings_dropdown == 20, true, 20)
+                        draw_dd_header(mut v, "out_q_dd", "Quality Preset", quality_label(s.config.output.quality), s.open_settings_dropdown == 21, true, 21)
                         let enc_lbl = if s.selected_encoder == 0 {
                             "Auto (GPU preferred)".clone()
                         } else if (s.selected_encoder - 1).to_u64() < s.encoders.len() {
@@ -269,48 +280,13 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                         } else {
                             "Auto (GPU preferred)".clone()
                         }
-                        v.row("out_enc_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
-                            v.col("out_enc_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
-                                v.text("out_enc_l", "Encoder Device", st_sec)
-                            }
-                            v.row("out_enc_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-                                v.button_styled("out_enc_p", "◀", st_btn, StudioMsg.CycleEncoder(-1))
-                                v.text("out_enc_v", enc_lbl, st_txt)
-                                v.button_styled("out_enc_n", "▶", st_btn, StudioMsg.CycleEncoder(1))
-                            }
-                        }
-                        v.row("out_rc_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
-                            v.col("out_rc_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
-                                v.text("out_rc_l", "Rate Control", st_sec)
-                            }
-                            v.row("out_rc", ui.Box { gap: 6.0 }) { mut v =>
-                                draw_choice_pill(mut v, "rc_cbr", "CBR", s.config.stream.rate_control == bc_core.RateControl.Cbr, StudioMsg.SetRateControl(bc_core.RateControl.Cbr))
-                                draw_choice_pill(mut v, "rc_vbr", "VBR", s.config.stream.rate_control == bc_core.RateControl.Vbr, StudioMsg.SetRateControl(bc_core.RateControl.Vbr))
-                            }
-                        }
-                        v.row("out_kf_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
-                            v.col("out_kf_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
-                                v.text("out_kf_l", "Keyframe Interval", st_sec)
-                            }
-                            v.row("out_kf", ui.Box { gap: 6.0 }) { mut v =>
-                                draw_choice_pill(mut v, "kf_1", "1s", s.config.stream.keyframe_secs == 1, StudioMsg.SetKeyframeSecs(1))
-                                draw_choice_pill(mut v, "kf_2", "2s", s.config.stream.keyframe_secs == 2, StudioMsg.SetKeyframeSecs(2))
-                                draw_choice_pill(mut v, "kf_4", "4s", s.config.stream.keyframe_secs == 4, StudioMsg.SetKeyframeSecs(4))
-                            }
-                        }
-                        v.row("out_rep_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
-                            v.col("out_rep_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
-                                v.text("out_rep_l", "Replay Duration", st_sec)
-                            }
-                            v.row("out_rep", ui.Box { gap: 6.0 }) { mut v =>
-                                draw_choice_pill(mut v, "rep_15", "15s", s.config.output.replay_seconds == 15, StudioMsg.SetReplaySeconds(15))
-                                draw_choice_pill(mut v, "rep_30", "30s", s.config.output.replay_seconds == 30, StudioMsg.SetReplaySeconds(30))
-                                draw_choice_pill(mut v, "rep_60", "60s", s.config.output.replay_seconds == 60, StudioMsg.SetReplaySeconds(60))
-                                draw_choice_pill(mut v, "rep_120", "120s", s.config.output.replay_seconds == 120, StudioMsg.SetReplaySeconds(120))
-                            }
-                        }
+                        draw_dd_header(mut v, "out_enc_dd", "Encoder Device", enc_lbl, s.open_settings_dropdown == 25, true, 25)
+                        let rc_lbl = if s.config.stream.rate_control == bc_core.RateControl.Cbr { "CBR" } else { "VBR" }
+                        draw_dd_header(mut v, "out_rc_dd", "Rate Control", rc_lbl, s.open_settings_dropdown == 22, true, 22)
+                        draw_dd_header(mut v, "out_kf_dd", "Keyframe Interval", "${s.config.stream.keyframe_secs}s", s.open_settings_dropdown == 23, true, 23)
+                        draw_dd_header(mut v, "out_rep_dd", "Replay Duration", "${s.config.output.replay_seconds}s", s.open_settings_dropdown == 24, true, 24)
                         v.row("out_dir_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
-                            v.col("out_dir_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
+                            v.col("out_dir_lc", ui.Box { w: .Fixed(158.0) }) { mut v =>
                                 v.text("out_dir_l", "Recording Folder", st_sec)
                             }
                             v.row("out_dir_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
@@ -324,11 +300,11 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                     }
                     SettingsTab.Audio => {
                         draw_section_title(mut v, "sec_aud_dev", "Global Audio Devices")
-                        draw_dropdown_row(mut v, "aud_dev_out", "Desktop Audio", s.loopback_label, StudioMsg.CycleProcessLoopback)
-                        draw_dropdown_row(mut v, "aud_dev_in", "Mic/Auxiliary Audio", s.default_capture_name, StudioMsg.CycleMonitor(1))
+                        draw_dd_header(mut v, "aud_dev_out", "Desktop Audio", s.loopback_label, s.open_settings_dropdown == 40, true, 40)
+                        draw_dd_header(mut v, "aud_dev_in", "Mic/Auxiliary Audio", s.default_capture_name, s.open_settings_dropdown == 41, true, 41)
                         draw_check_row(mut v, "aud_rn", "", "Microphone noise suppression (RNNoise)", s.config.mic_audio.filters.rnnoise, StudioMsg.ToggleRnnoise(1))
                         draw_section_title(mut v, "sec_aud_adv", "Advanced")
-                        draw_dropdown_row(mut v, "aud_mon_dev", "Monitoring Device", "${s.default_render_name} (${monitor_label(s.config.system_audio.monitor)})", StudioMsg.CycleMonitor(0))
+                        draw_dd_header(mut v, "aud_mon_dev", "Monitoring Device", "${s.default_render_name} (${monitor_label(s.config.system_audio.monitor)})", s.open_settings_dropdown == 42, true, 42)
                         draw_check_row(mut v, "aud_tr_chk", "Audio Tracks", "Record multiple audio tracks", s.config.output.audio_tracks > 1, StudioMsg.ToggleMultiAudioTracks)
                         if s.config.output.audio_tracks > 1 {
                             v.row("aud_tr_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
@@ -365,37 +341,38 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                         }
                     }
                     SettingsTab.Video => {
-                        draw_section_title(mut v, "sec_vid", "Canvas & Output")
-                        v.row("vid_res_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
-                            v.col("vid_r_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
-                                v.text("vid_r_l", "Resolution", st_sec)
-                            }
-                            v.row("vid_res", ui.Box { gap: 6.0 }) { mut v =>
-                                draw_choice_pill(mut v, "r_nat", "Native", s.config.output.resolution == bc_core.Resolution.Native, StudioMsg.SetResolutionPreset(0))
-                                draw_choice_pill(mut v, "r_1440", "1440p", s.config.output.resolution == bc_core.Resolution.P1440, StudioMsg.SetResolutionPreset(1))
-                                draw_choice_pill(mut v, "r_1080", "1080p", s.config.output.resolution == bc_core.Resolution.P1080, StudioMsg.SetResolutionPreset(2))
-                                draw_choice_pill(mut v, "r_720", "720p", s.config.output.resolution == bc_core.Resolution.P720, StudioMsg.SetResolutionPreset(4))
-                            }
+                        let st_faint = v.style(style_text_faint())
+                        let is_port = is_portrait_res(s.config.output.resolution)
+                        let (out_w, out_h) = canvas_dims(s.config.output.resolution)
+                        let canvas_lbl = if s.config.output.resolution == (bc_core.Resolution.Custom { width: 720, height: 1280 }) {
+                            "Vertical 9:16 · 720×1280"
+                        } else if s.config.output.resolution == (bc_core.Resolution.Custom { width: 1080, height: 1920 }) {
+                            "Vertical 9:16 · 1080×1920"
+                        } else {
+                            "Landscape (16:9)"
                         }
-                        v.row("vid_port_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
-                            v.col("vid_p_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
-                                v.text("vid_p_l", "Vertical (9:16)", st_sec)
-                            }
-                            v.row("vid_port", ui.Box { gap: 6.0 }) { mut v =>
-                                draw_choice_pill(mut v, "r_916_1080", "1080×1920", s.config.output.resolution == bc_core.Resolution.Custom { width: 1080, height: 1920 }, StudioMsg.SetResolutionPreset(6))
-                                draw_choice_pill(mut v, "r_916_720", "720×1280", s.config.output.resolution == bc_core.Resolution.Custom { width: 720, height: 1280 }, StudioMsg.SetResolutionPreset(7))
-                            }
+                        let res_lbl = match s.config.output.resolution {
+                            bc_core.Resolution.Native => "Native",
+                            bc_core.Resolution.P1440 => "1440p",
+                            bc_core.Resolution.P1080 => "1080p",
+                            bc_core.Resolution.P720 => "720p",
+                            _ => "Native",
                         }
-                        v.row("vid_fps_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
-                            v.col("vid_f_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
-                                v.text("vid_f_l", "Framerate", st_sec)
-                            }
-                            v.row("vid_fps", ui.Box { gap: 6.0 }) { mut v =>
-                                draw_choice_pill(mut v, "fps_30", "30 FPS", s.config.output.fps == 30, StudioMsg.SetFps(30))
-                                draw_choice_pill(mut v, "fps_60", "60 FPS", s.config.output.fps == 60, StudioMsg.SetFps(60))
-                                draw_choice_pill(mut v, "fps_120", "120 FPS", s.config.output.fps == 120, StudioMsg.SetFps(120))
-                            }
+                        let pfps_val: u32 = if s.config.output.preview_fps >= 60 { 60 } else { 30 }
+
+                        draw_section_title(mut v, "sec_vid", "Video")
+                        draw_dd_header(mut v, "vid_canv_dd", "Canvas", canvas_lbl, s.open_settings_dropdown == 1, true, 1)
+                        if is_port {
+                            let cur_vl = s.config.output.vertical_layout
+                            draw_dd_header(mut v, "vid_vl_dd", "Vertical Layout", vertical_layout_label(cur_vl), s.open_settings_dropdown == 2, true, 2)
                         }
+                        draw_dd_header(mut v, "vid_res_dd", "Output (Scaled) Resolution", res_lbl, s.open_settings_dropdown == 3 && !is_port, !is_port, 3)
+                        v.row("vid_act_r", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+                            v.col("vid_act_sp", ui.Box { w: .Fixed(158.0) }) { mut _v => }
+                            v.text("vid_act_t", "Actual output: ${out_w}×${out_h}", st_faint)
+                        }
+                        draw_dd_header(mut v, "vid_fps_dd", "Common FPS Values", "${s.config.output.fps}", s.open_settings_dropdown == 4, true, 4)
+                        draw_dd_header(mut v, "vid_pfps_dd", "Preview FPS", "${pfps_val}", s.open_settings_dropdown == 5, true, 5)
                     }
                     SettingsTab.Hotkeys => {
                         v.col("hk_list", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
@@ -414,6 +391,116 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                         }
                     }
                 }
+            }
+            if s.open_settings_dropdown >= 0 {
+                let dd = s.open_settings_dropdown
+                let is_port = is_portrait_res(s.config.output.resolution)
+                let top_y: f32 = match dd {
+                    1 => 70.0,
+                    2 => 110.0,
+                    3 => 110.0,
+                    4 => if is_port { 216.0 } else { 176.0 },
+                    5 => if is_port { 256.0 } else { 216.0 },
+                    10 => 70.0,
+                    20 => 70.0,
+                    21 => 110.0,
+                    25 => 150.0,
+                    22 => 190.0,
+                    23 => 230.0,
+                    24 => 270.0,
+                    30 => 70.0,
+                    40 => 70.0,
+                    41 => 110.0,
+                    42 => 208.0,
+                    _ => 70.0,
+                }
+                let st_pop = v.style(style_menu_popup())
+                v.col("set_dd_overlay", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    v.on_click(StudioMsg.ToggleSettingsDropdown(-1))
+                    v.col("set_dd_top", ui.Box { w: .Fill, h: .Fixed(top_y) }) { mut _v => }
+                    v.row("set_dd_r", ui.Box { w: .Fill }) { mut v =>
+                        v.col("set_dd_sp", ui.Box { w: .Fixed(190.0) }) { mut _v => }
+                        v.col("set_dd_pop", ui.Box { w: .Fixed(340.0), gap: 2.0, style: st_pop }) { mut v =>
+                        if dd == 1 {
+                            draw_dropdown_opt(mut v, "cv_land", "Landscape (16:9)", !is_port, StudioMsg.SetResolutionPreset(0))
+                            draw_dropdown_opt(mut v, "cv_720", "Vertical 9:16 · 720×1280", s.config.output.resolution == (bc_core.Resolution.Custom { width: 720, height: 1280 }), StudioMsg.SetResolutionPreset(7))
+                            draw_dropdown_opt(mut v, "cv_1080", "Vertical 9:16 · 1080×1920", s.config.output.resolution == (bc_core.Resolution.Custom { width: 1080, height: 1920 }), StudioMsg.SetResolutionPreset(6))
+                        } else if dd == 2 {
+                            let cur_vl = s.config.output.vertical_layout
+                            draw_dropdown_opt(mut v, "vl_blur", "Fit + Blur Background", cur_vl == bc_core.PortraitLayout.BlurFill, StudioMsg.SetPortraitLayout(bc_core.PortraitLayout.BlurFill))
+                            draw_dropdown_opt(mut v, "vl_blk", "Fit (Black Bars)", cur_vl == bc_core.PortraitLayout.FitBlack, StudioMsg.SetPortraitLayout(bc_core.PortraitLayout.FitBlack))
+                            draw_dropdown_opt(mut v, "vl_crop", "Fill / Crop", cur_vl == bc_core.PortraitLayout.FillCrop, StudioMsg.SetPortraitLayout(bc_core.PortraitLayout.FillCrop))
+                        } else if dd == 3 {
+                            draw_dropdown_opt(mut v, "r_nat", "Native", s.config.output.resolution == bc_core.Resolution.Native, StudioMsg.SetResolutionPreset(0))
+                            draw_dropdown_opt(mut v, "r_1440", "1440p", s.config.output.resolution == bc_core.Resolution.P1440, StudioMsg.SetResolutionPreset(1))
+                            draw_dropdown_opt(mut v, "r_1080", "1080p", s.config.output.resolution == bc_core.Resolution.P1080, StudioMsg.SetResolutionPreset(2))
+                            draw_dropdown_opt(mut v, "r_720", "720p", s.config.output.resolution == bc_core.Resolution.P720, StudioMsg.SetResolutionPreset(4))
+                        } else if dd == 4 {
+                            draw_dropdown_opt(mut v, "fps_30", "30", s.config.output.fps == 30, StudioMsg.SetFps(30))
+                            draw_dropdown_opt(mut v, "fps_60", "60", s.config.output.fps == 60, StudioMsg.SetFps(60))
+                            draw_dropdown_opt(mut v, "fps_120", "120", s.config.output.fps == 120, StudioMsg.SetFps(120))
+                        } else if dd == 5 {
+                            let pfps_v: u32 = if s.config.output.preview_fps >= 60 { 60 } else { 30 }
+                            draw_dropdown_opt(mut v, "pfps_30", "30", pfps_v == 30, StudioMsg.SetPreviewFps(30))
+                            draw_dropdown_opt(mut v, "pfps_60", "60", pfps_v == 60, StudioMsg.SetPreviewFps(60))
+                        } else if dd == 10 {
+                            let cur_svc = s.config.stream.primary.service
+                            draw_dropdown_opt(mut v, "sv_tw", "Twitch", cur_svc == bc_core.StreamService.Twitch, StudioMsg.SetStreamService(bc_core.StreamService.Twitch))
+                            draw_dropdown_opt(mut v, "sv_yt", "YouTube", cur_svc == bc_core.StreamService.YouTube, StudioMsg.SetStreamService(bc_core.StreamService.YouTube))
+                            draw_dropdown_opt(mut v, "sv_fb", "Facebook Live", cur_svc == bc_core.StreamService.Facebook, StudioMsg.SetStreamService(bc_core.StreamService.Facebook))
+                            draw_dropdown_opt(mut v, "sv_kk", "Kick", cur_svc == bc_core.StreamService.Kick, StudioMsg.SetStreamService(bc_core.StreamService.Kick))
+                            draw_dropdown_opt(mut v, "sv_tt", "TikTok LIVE", cur_svc == bc_core.StreamService.TikTok, StudioMsg.SetStreamService(bc_core.StreamService.TikTok))
+                            draw_dropdown_opt(mut v, "sv_cu", "Custom RTMP", cur_svc == bc_core.StreamService.Custom, StudioMsg.SetStreamService(bc_core.StreamService.Custom))
+                        } else if dd == 20 {
+                            draw_dropdown_opt(mut v, "c_h264", "H.264", s.config.output.codec == bc_core.VideoCodec.H264, StudioMsg.SetCodec(bc_core.VideoCodec.H264))
+                            draw_dropdown_opt(mut v, "c_hevc", "HEVC", s.config.output.codec == bc_core.VideoCodec.Hevc, StudioMsg.SetCodec(bc_core.VideoCodec.Hevc))
+                            draw_dropdown_opt(mut v, "c_av1", "AV1", s.config.output.codec == bc_core.VideoCodec.Av1, StudioMsg.SetCodec(bc_core.VideoCodec.Av1))
+                        } else if dd == 21 {
+                            draw_dropdown_opt(mut v, "q_lo", "Low", s.config.output.quality == bc_core.Quality.Low, StudioMsg.SetQuality(bc_core.Quality.Low))
+                            draw_dropdown_opt(mut v, "q_med", "Medium", s.config.output.quality == bc_core.Quality.Medium, StudioMsg.SetQuality(bc_core.Quality.Medium))
+                            draw_dropdown_opt(mut v, "q_hi", "High", s.config.output.quality == bc_core.Quality.High, StudioMsg.SetQuality(bc_core.Quality.High))
+                        } else if dd == 22 {
+                            draw_dropdown_opt(mut v, "rc_cbr", "CBR", s.config.stream.rate_control == bc_core.RateControl.Cbr, StudioMsg.SetRateControl(bc_core.RateControl.Cbr))
+                            draw_dropdown_opt(mut v, "rc_vbr", "VBR", s.config.stream.rate_control == bc_core.RateControl.Vbr, StudioMsg.SetRateControl(bc_core.RateControl.Vbr))
+                        } else if dd == 23 {
+                            draw_dropdown_opt(mut v, "kf_1", "1s", s.config.stream.keyframe_secs == 1, StudioMsg.SetKeyframeSecs(1))
+                            draw_dropdown_opt(mut v, "kf_2", "2s", s.config.stream.keyframe_secs == 2, StudioMsg.SetKeyframeSecs(2))
+                            draw_dropdown_opt(mut v, "kf_4", "4s", s.config.stream.keyframe_secs == 4, StudioMsg.SetKeyframeSecs(4))
+                        } else if dd == 24 {
+                            draw_dropdown_opt(mut v, "rep_15", "15s", s.config.output.replay_seconds == 15, StudioMsg.SetReplaySeconds(15))
+                            draw_dropdown_opt(mut v, "rep_30", "30s", s.config.output.replay_seconds == 30, StudioMsg.SetReplaySeconds(30))
+                            draw_dropdown_opt(mut v, "rep_60", "60s", s.config.output.replay_seconds == 60, StudioMsg.SetReplaySeconds(60))
+                            draw_dropdown_opt(mut v, "rep_120", "120s", s.config.output.replay_seconds == 120, StudioMsg.SetReplaySeconds(120))
+                        } else if dd == 25 {
+                            draw_dropdown_opt(mut v, "enc_auto", "Auto (GPU preferred)", s.selected_encoder == 0, StudioMsg.SetEncoderIndex(0))
+                            if s.encoders.len() == 0 {
+                                draw_dropdown_empty(mut v, "enc_none", "No other option")
+                            } else {
+                                for ei in 0..s.encoders.len() {
+                                    let idx_u = (ei + 1).to_u32()
+                                    draw_dropdown_opt(mut v, "enc_${ei}", s.encoders[ei], s.selected_encoder == idx_u, StudioMsg.SetEncoderIndex(idx_u))
+                                }
+                            }
+                        } else if dd == 30 {
+                            let langs = bc_core.all_languages()
+                            for li in 0..langs.len() {
+                                let lg = langs[li]
+                                draw_dropdown_opt(mut v, "lg_${li}", bc_core.language_code(lg), s.lang == lg, StudioMsg.SetLanguage(lg))
+                            }
+                        } else if dd == 40 {
+                            draw_dropdown_opt(mut v, "aud_o_cur", s.loopback_label, true, StudioMsg.ToggleSettingsDropdown(-1))
+                            draw_dropdown_empty(mut v, "aud_o_none", "No other option")
+                        } else if dd == 41 {
+                            draw_dropdown_opt(mut v, "aud_i_cur", s.default_capture_name, true, StudioMsg.ToggleSettingsDropdown(-1))
+                            draw_dropdown_empty(mut v, "aud_i_none", "No other option")
+                        } else if dd == 42 {
+                            draw_dropdown_opt(mut v, "aud_m_cur", "${s.default_render_name} (${monitor_label(s.config.system_audio.monitor)})", true, StudioMsg.CycleMonitor(0))
+                            draw_dropdown_empty(mut v, "aud_m_none", "No other option")
+                        }
+                        }
+                    }
+                }
+            }
             }
         }
 

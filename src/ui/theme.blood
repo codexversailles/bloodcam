@@ -68,6 +68,25 @@ pub fn style_accent_bar() -> ui.Style {
     ui.Style.plain().with_bg(rgb(HEX_ACCENT_RED)).with_radius(1.0)
 }
 
+pub fn style_dropdown_item() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_SURFACE))
+        .with_hover_bg(rgb(HEX_RAISED))
+        .with_pressed_bg(rgb(HEX_SELECTED))
+        .with_radius(4.0)
+        .with_color(rgb(HEX_TEXT))
+        .with_pad_xy(10.0, 0.0)
+}
+
+pub fn style_dropdown_item_active() -> ui.Style {
+    ui.Style.plain()
+        .with_bg(rgb(HEX_SELECTED))
+        .with_hover_bg(rgb(HEX_SELECTED))
+        .with_radius(4.0)
+        .with_color(rgb(HEX_TEXT))
+        .with_pad_xy(10.0, 0.0)
+}
+
 pub fn style_row() -> ui.Style {
     ui.Style.plain()
         .with_bg(rgb(HEX_SURFACE))

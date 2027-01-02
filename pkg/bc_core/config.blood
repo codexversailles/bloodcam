@@ -153,12 +153,21 @@ pub struct StreamConfig {
     pub confirm_stream: bool = true,
 }
 
+@derive(Copy, Eq, std.Json)
+pub enum PortraitLayout {
+    BlurFill,
+    FitBlack,
+    FillCrop,
+}
+
 @derive(Eq, std.Json)
 pub struct OutputConfig {
     pub directory: str = "",
     pub quality: Quality = Quality.Medium,
     pub resolution: Resolution = Resolution.Native,
+    pub vertical_layout: PortraitLayout = PortraitLayout.BlurFill,
     pub fps: u32 = 60,
+    pub preview_fps: u32 = 30,
     pub codec: VideoCodec = VideoCodec.H264,
     pub encoder: EncoderPreference = EncoderPreference.Auto,
     pub custom_bitrate_kbps: u32 = 0,

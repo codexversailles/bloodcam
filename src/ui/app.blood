@@ -348,9 +348,10 @@ fn start_preview_session(mut s: StudioState) needs { bc_ffi.BcNative } {
     let (cw_u, ch_u) = canvas_dims(s.config.output.resolution)
     let pw: u32 = if ch_u > cw_u { 720 } else { 1280 }
     let ph: u32 = if ch_u > cw_u { 1280 } else { 720 }
+    let pfps = if s.config.output.preview_fps >= 60 { 60 } else { 30 }
     let cfg = bc_ffi.BcSessionConfig {
         display_index: 0,
-        fps: 60,
+        fps: pfps,
         out_width: pw,
         out_height: ph,
         crop_x: 0,
@@ -360,7 +361,7 @@ fn start_preview_session(mut s: StudioState) needs { bc_ffi.BcNative } {
         codec: 0,
         bitrate_bps: 4_000_000,
         audio_tracks: 1,
-        preview_fps: 60,
+        preview_fps: pfps,
         webcam_overlay: false,
         preview_only: true,
     }
