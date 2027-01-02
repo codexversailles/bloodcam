@@ -32,18 +32,15 @@ static const char *g_ps_layer =
     "  float blur = params.y;"
     "  float4 col = tex0.Sample(samp0, uv);"
     "  if (blur > 1.5) {"
-    "    float st = blur * 0.0042;"
-    "    float4 acc = float4(0.0, 0.0, 0.0, 0.0);"
-    "    float wsum = 0.0;"
-    "    [unroll] for (int yi = -3; yi <= 3; yi++) {"
-    "      [unroll] for (int xi = -3; xi <= 3; xi++) {"
-    "        float w = exp(-0.18 * (float)(xi * xi + yi * yi));"
-    "        acc += tex0.Sample(samp0, saturate(uv + float2((float)xi * st, (float)yi * st))) * w;"
-    "        wsum += w;"
-    "      }"
-    "    }"
-    "    col = acc / wsum;"
-    "    col.rgb *= 0.62;"
+    "    float2 s = params.zw;"
+    "    col = tex0.Sample(samp0, uv) * 0.25"
+    "      + (tex0.Sample(samp0, uv + float2(s.x, 0.0)) + tex0.Sample(samp0, uv - float2(s.x, 0.0))"
+    "      +  tex0.Sample(samp0, uv + float2(0.0, s.y)) + tex0.Sample(samp0, uv - float2(0.0, s.y))) * 0.125"
+    "      + (tex0.Sample(samp0, uv + s) + tex0.Sample(samp0, uv - s)"
+    "      +  tex0.Sample(samp0, uv + float2(s.x, -s.y)) + tex0.Sample(samp0, uv + float2(-s.x, s.y))) * 0.0625;"
+    "    col.rgb *= params.x;"
+    "    col.a = 1.0;"
+    "    return col;"
     "  } else if (blur > 0.001) {"
     "    float dx = blur * 0.0025;"
     "    col = col * 0.50 + tex0.Sample(samp0, uv + float2(dx, 0.0)) * 0.25 + tex0.Sample(samp0, uv - float2(dx, 0.0)) * 0.25;"
@@ -86,6 +83,12 @@ struct BcCompositor {
     ID3D11Texture2D *canvas[3];
     ID3D11RenderTargetView *rtv[3];
     ID3D11ShaderResourceView *srv[3];
+    ID3D11Texture2D *blur_tex[2];
+    ID3D11RenderTargetView *blur_rtv[2];
+    ID3D11ShaderResourceView *blur_srv[2];
+    uint32_t blur_w;
+    uint32_t blur_h;
+    uint32_t active_slot;
     ID3D11Texture2D *staging;
     ID3D11Texture2D *upload_tex;
     ID3D11ShaderResourceView *upload_srv;
@@ -213,6 +216,11 @@ void bc_comp_destroy(BcCompositor *c) {
     if (c->upload_srv) ID3D11ShaderResourceView_Release(c->upload_srv);
     if (c->upload_tex) ID3D11Texture2D_Release(c->upload_tex);
     if (c->staging) ID3D11Texture2D_Release(c->staging);
+    for (int i = 0; i < 2; i++) {
+        if (c->blur_srv[i]) ID3D11ShaderResourceView_Release(c->blur_srv[i]);
+        if (c->blur_rtv[i]) ID3D11RenderTargetView_Release(c->blur_rtv[i]);
+        if (c->blur_tex[i]) ID3D11Texture2D_Release(c->blur_tex[i]);
+    }
     for (int i = 0; i < 3; i++) {
         if (c->srv[i]) ID3D11ShaderResourceView_Release(c->srv[i]);
         if (c->rtv[i]) ID3D11RenderTargetView_Release(c->rtv[i]);
@@ -225,6 +233,7 @@ void bc_comp_destroy(BcCompositor *c) {
 
 void bc_comp_begin(BcCompositor *c, uint32_t slot) {
     if (!c || !c->ready || slot >= 3) return;
+    c->active_slot = slot;
     const float clear_col[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
     D3D11_VIEWPORT vp = { 0.0f, 0.0f, (float)c->width, (float)c->height, 0.0f, 1.0f };
     ID3D11DeviceContext_OMSetRenderTargets(c->ctx, 1, &c->rtv[slot], NULL);
@@ -258,6 +267,76 @@ static bool ensure_upload(BcCompositor *c, uint32_t w, uint32_t h) {
     return true;
 }
 
+static bool ensure_blur_targets(BcCompositor *c) {
+    uint32_t sw = c->width / 10;
+    uint32_t sh = c->height / 10;
+    if (sw < 2) sw = 2;
+    if (sh < 2) sh = 2;
+    if (c->blur_tex[0] && c->blur_tex[1] && c->blur_w == sw && c->blur_h == sh) return true;
+    for (int i = 0; i < 2; i++) {
+        if (c->blur_srv[i]) { ID3D11ShaderResourceView_Release(c->blur_srv[i]); c->blur_srv[i] = NULL; }
+        if (c->blur_rtv[i]) { ID3D11RenderTargetView_Release(c->blur_rtv[i]); c->blur_rtv[i] = NULL; }
+        if (c->blur_tex[i]) { ID3D11Texture2D_Release(c->blur_tex[i]); c->blur_tex[i] = NULL; }
+    }
+    D3D11_TEXTURE2D_DESC td = {0};
+    td.Width = sw;
+    td.Height = sh;
+    td.MipLevels = 1;
+    td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    for (int i = 0; i < 2; i++) {
+        if (FAILED(ID3D11Device_CreateTexture2D(c->dev, &td, NULL, &c->blur_tex[i]))) return false;
+        if (FAILED(ID3D11Device_CreateRenderTargetView(c->dev, (ID3D11Resource *)c->blur_tex[i], NULL, &c->blur_rtv[i]))) return false;
+        if (FAILED(ID3D11Device_CreateShaderResourceView(c->dev, (ID3D11Resource *)c->blur_tex[i], NULL, &c->blur_srv[i]))) return false;
+    }
+    c->blur_w = sw;
+    c->blur_h = sh;
+    return true;
+}
+
+static void draw_blur_pass(
+    BcCompositor *c,
+    ID3D11RenderTargetView *rtv,
+    uint32_t vp_w,
+    uint32_t vp_h,
+    ID3D11ShaderResourceView *srv,
+    float u0, float v0, float us, float vs,
+    float sx, float sy,
+    float tint
+) {
+    D3D11_VIEWPORT vp = { 0.0f, 0.0f, (float)vp_w, (float)vp_h, 0.0f, 1.0f };
+    ID3D11DeviceContext_OMSetRenderTargets(c->ctx, 1, &rtv, NULL);
+    ID3D11DeviceContext_RSSetViewports(c->ctx, 1, &vp);
+    D3D11_MAPPED_SUBRESOURCE cm = {0};
+    if (SUCCEEDED(ID3D11DeviceContext_Map(c->ctx, (ID3D11Resource *)c->cb_layer, 0, D3D11_MAP_WRITE_DISCARD, 0, &cm))) {
+        CompLayerCB *cb_data = (CompLayerCB *)cm.pData;
+        cb_data->dst_rect[0] = 0.0f;
+        cb_data->dst_rect[1] = 0.0f;
+        cb_data->dst_rect[2] = 1.0f;
+        cb_data->dst_rect[3] = 1.0f;
+        cb_data->uv_rect[0] = u0;
+        cb_data->uv_rect[1] = v0;
+        cb_data->uv_rect[2] = us;
+        cb_data->uv_rect[3] = vs;
+        cb_data->params[0] = tint;
+        cb_data->params[1] = 2.0f;
+        cb_data->params[2] = sx;
+        cb_data->params[3] = sy;
+        ID3D11DeviceContext_Unmap(c->ctx, (ID3D11Resource *)c->cb_layer, 0);
+    }
+    ID3D11DeviceContext_VSSetShader(c->ctx, c->vs_quad, NULL, 0);
+    ID3D11DeviceContext_PSSetShader(c->ctx, c->ps_layer, NULL, 0);
+    ID3D11DeviceContext_VSSetConstantBuffers(c->ctx, 0, 1, &c->cb_layer);
+    ID3D11DeviceContext_PSSetConstantBuffers(c->ctx, 0, 1, &c->cb_layer);
+    ID3D11DeviceContext_PSSetShaderResources(c->ctx, 0, 1, &srv);
+    ID3D11DeviceContext_Draw(c->ctx, 4, 0);
+    ID3D11ShaderResourceView *null_srv = NULL;
+    ID3D11DeviceContext_PSSetShaderResources(c->ctx, 0, 1, &null_srv);
+}
+
 void bc_comp_draw_bgra(
     BcCompositor *c,
     const uint8_t *bgra,
@@ -283,6 +362,21 @@ void bc_comp_draw_bgra(
         }
     }
     ID3D11DeviceContext_Unmap(c->ctx, (ID3D11Resource *)c->upload_tex, 0);
+
+    if (blur_strength > 1.5f && ensure_blur_targets(c)) {
+        float u_span = (1.0f - cl - cr) > 0.01f ? (1.0f - cl - cr) : 0.01f;
+        float v_span = (1.0f - ct - cb) > 0.01f ? (1.0f - ct - cb) : 0.01f;
+        float u0 = flip_h ? (cl + u_span) : cl;
+        float us = flip_h ? -u_span : u_span;
+        float sx0 = u_span / (float)c->blur_w;
+        float sy0 = v_span / (float)c->blur_h;
+        float tx = 1.5f / (float)c->blur_w;
+        float ty = 1.5f / (float)c->blur_h;
+        draw_blur_pass(c, c->blur_rtv[0], c->blur_w, c->blur_h, c->upload_srv, u0, ct, us, v_span, sx0, sy0, 1.0f);
+        draw_blur_pass(c, c->blur_rtv[1], c->blur_w, c->blur_h, c->blur_srv[0], 0.0f, 0.0f, 1.0f, 1.0f, tx, ty, 1.0f);
+        draw_blur_pass(c, c->rtv[c->active_slot], c->width, c->height, c->blur_srv[1], 0.0f, 0.0f, 1.0f, 1.0f, tx, ty, 0.70f);
+        return;
+    }
 
     D3D11_MAPPED_SUBRESOURCE cm = {0};
     if (SUCCEEDED(ID3D11DeviceContext_Map(c->ctx, (ID3D11Resource *)c->cb_layer, 0, D3D11_MAP_WRITE_DISCARD, 0, &cm))) {
