@@ -264,6 +264,46 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                                 v.button_styled("out_enc_n", "▶", st_btn, StudioMsg.CycleEncoder(1))
                             }
                         }
+                        v.row("out_rc_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                            v.col("out_rc_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
+                                v.text("out_rc_l", "Rate Control", st_sec)
+                            }
+                            v.row("out_rc", ui.Box { gap: 6.0 }) { mut v =>
+                                draw_choice_pill(mut v, "rc_cbr", "CBR", s.config.stream.rate_control == bc_core.RateControl.Cbr, StudioMsg.SetRateControl(bc_core.RateControl.Cbr))
+                                draw_choice_pill(mut v, "rc_vbr", "VBR", s.config.stream.rate_control == bc_core.RateControl.Vbr, StudioMsg.SetRateControl(bc_core.RateControl.Vbr))
+                            }
+                        }
+                        v.row("out_kf_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                            v.col("out_kf_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
+                                v.text("out_kf_l", "Keyframe Interval", st_sec)
+                            }
+                            v.row("out_kf", ui.Box { gap: 6.0 }) { mut v =>
+                                draw_choice_pill(mut v, "kf_1", "1s", s.config.stream.keyframe_secs == 1, StudioMsg.SetKeyframeSecs(1))
+                                draw_choice_pill(mut v, "kf_2", "2s", s.config.stream.keyframe_secs == 2, StudioMsg.SetKeyframeSecs(2))
+                                draw_choice_pill(mut v, "kf_4", "4s", s.config.stream.keyframe_secs == 4, StudioMsg.SetKeyframeSecs(4))
+                            }
+                        }
+                        v.row("out_rep_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                            v.col("out_rep_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
+                                v.text("out_rep_l", "Replay Duration", st_sec)
+                            }
+                            v.row("out_rep", ui.Box { gap: 6.0 }) { mut v =>
+                                draw_choice_pill(mut v, "rep_15", "15s", s.config.output.replay_seconds == 15, StudioMsg.SetReplaySeconds(15))
+                                draw_choice_pill(mut v, "rep_30", "30s", s.config.output.replay_seconds == 30, StudioMsg.SetReplaySeconds(30))
+                                draw_choice_pill(mut v, "rep_60", "60s", s.config.output.replay_seconds == 60, StudioMsg.SetReplaySeconds(60))
+                                draw_choice_pill(mut v, "rep_120", "120s", s.config.output.replay_seconds == 120, StudioMsg.SetReplaySeconds(120))
+                            }
+                        }
+                        v.row("out_dir_r", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                            v.col("out_dir_lc", ui.Box { w: .Fixed(148.0) }) { mut v =>
+                                v.text("out_dir_l", "Recording Folder", st_sec)
+                            }
+                            v.row("out_dir_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                                let dir_lbl = if s.config.output.directory.len() > 0 { s.config.output.directory.clone() } else { s.recordings_dir.clone() }
+                                v.text("out_dir_v", dir_lbl, st_txt)
+                                v.button_styled("out_dir_b", "Browse...", st_btn, StudioMsg.PickOutputDir)
+                            }
+                        }
                         draw_section_title(mut v, "sec_fmt", "Container")
                         v.text("out_fmt_t", "Fragmented MP4 (crash-safe ISO-BMFF, 1–4 AAC tracks)", st_sec)
                     }
@@ -303,6 +343,25 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                         v.row("aud_mon_mic", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
                             v.text("am_m_l", "Mic/Aux", st_sec)
                             v.button_styled("mon_mic", monitor_label(s.config.mic_audio.monitor), st_btn, StudioMsg.CycleMonitor(1))
+                        }
+                        draw_section_title(mut v, "sec_aud_rt", "Track Routing")
+                        v.row("aud_rt_sys", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                            v.text("art_s_l", "Desktop Audio", st_sec)
+                            v.row("art_s_b", ui.Box { gap: 4.0 }) { mut v =>
+                                draw_choice_pill(mut v, "rts_1", "T1", (s.config.system_audio.track_mask & 1) != 0, StudioMsg.ToggleChannelTrack(0, 1))
+                                draw_choice_pill(mut v, "rts_2", "T2", (s.config.system_audio.track_mask & 2) != 0, StudioMsg.ToggleChannelTrack(0, 2))
+                                draw_choice_pill(mut v, "rts_3", "T3", (s.config.system_audio.track_mask & 4) != 0, StudioMsg.ToggleChannelTrack(0, 4))
+                                draw_choice_pill(mut v, "rts_4", "T4", (s.config.system_audio.track_mask & 8) != 0, StudioMsg.ToggleChannelTrack(0, 8))
+                            }
+                        }
+                        v.row("aud_rt_mic", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                            v.text("art_m_l", "Mic/Aux", st_sec)
+                            v.row("art_m_b", ui.Box { gap: 4.0 }) { mut v =>
+                                draw_choice_pill(mut v, "rtm_1", "T1", (s.config.mic_audio.track_mask & 1) != 0, StudioMsg.ToggleChannelTrack(1, 1))
+                                draw_choice_pill(mut v, "rtm_2", "T2", (s.config.mic_audio.track_mask & 2) != 0, StudioMsg.ToggleChannelTrack(1, 2))
+                                draw_choice_pill(mut v, "rtm_3", "T3", (s.config.mic_audio.track_mask & 4) != 0, StudioMsg.ToggleChannelTrack(1, 4))
+                                draw_choice_pill(mut v, "rtm_4", "T4", (s.config.mic_audio.track_mask & 8) != 0, StudioMsg.ToggleChannelTrack(1, 8))
+                            }
                         }
                     }
                     SettingsTab.Video => {
@@ -392,9 +451,63 @@ fn draw_filters_modal(s: StudioState, ch_idx: u32, mut v: ui.View<StudioMsg>) {
         v.rect("flt_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
         v.col("flt_body", ui.Box { gap: 8.0 }.with_pad_all(14.0)) { mut v =>
             draw_choice_pill(mut v, "flt_rn", if ch.filters.rnnoise { "RNNoise Suppression: ON" } else { "RNNoise Suppression: OFF" }, ch.filters.rnnoise, StudioMsg.ToggleRnnoise(ch_idx))
+            v.rect("flt_s1", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
             draw_choice_pill(mut v, "flt_gt", if ch.filters.gate.enabled { "Noise Gate: ON" } else { "Noise Gate: OFF" }, ch.filters.gate.enabled, StudioMsg.ToggleGate(ch_idx))
+            v.row("flt_gt_o", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("flt_go_l", "Open Threshold", st_sec)
+                v.row("flt_go_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                    v.button_styled("flt_go_m", "−", st_btn, StudioMsg.SetGateOpenDb(ch_idx, ch.filters.gate.open_threshold_db - 2))
+                    v.text("flt_go_v", "${ch.filters.gate.open_threshold_db} dB", st_txt)
+                    v.button_styled("flt_go_p", "+", st_btn, StudioMsg.SetGateOpenDb(ch_idx, ch.filters.gate.open_threshold_db + 2))
+                }
+            }
+            v.row("flt_gt_c", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("flt_gc_l", "Close Threshold", st_sec)
+                v.row("flt_gc_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                    v.button_styled("flt_gc_m", "−", st_btn, StudioMsg.SetGateCloseDb(ch_idx, ch.filters.gate.close_threshold_db - 2))
+                    v.text("flt_gc_v", "${ch.filters.gate.close_threshold_db} dB", st_txt)
+                    v.button_styled("flt_gc_p", "+", st_btn, StudioMsg.SetGateCloseDb(ch_idx, ch.filters.gate.close_threshold_db + 2))
+                }
+            }
+            v.rect("flt_s2", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
             draw_choice_pill(mut v, "flt_cp", if ch.filters.compressor.enabled { "Compressor: ON" } else { "Compressor: OFF" }, ch.filters.compressor.enabled, StudioMsg.ToggleCompressor(ch_idx))
+            v.row("flt_cp_t", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("flt_ct_l", "Threshold", st_sec)
+                v.row("flt_ct_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                    v.button_styled("flt_ct_m", "−", st_btn, StudioMsg.SetCompThresholdDb(ch_idx, ch.filters.compressor.threshold_db - 2))
+                    v.text("flt_ct_v", "${ch.filters.compressor.threshold_db} dB", st_txt)
+                    v.button_styled("flt_ct_p", "+", st_btn, StudioMsg.SetCompThresholdDb(ch_idx, ch.filters.compressor.threshold_db + 2))
+                }
+            }
+            let ratio_w = ch.filters.compressor.ratio_tenths / 10
+            let ratio_f = ch.filters.compressor.ratio_tenths % 10
+            v.row("flt_cp_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("flt_cr_l", "Ratio", st_sec)
+                v.row("flt_cr_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                    v.button_styled("flt_cr_m", "−", st_btn, StudioMsg.SetCompRatioTenths(ch_idx, ch.filters.compressor.ratio_tenths.to_i32() - 5))
+                    v.text("flt_cr_v", "${ratio_w}.${ratio_f}:1", st_txt)
+                    v.button_styled("flt_cr_p", "+", st_btn, StudioMsg.SetCompRatioTenths(ch_idx, ch.filters.compressor.ratio_tenths.to_i32() + 5))
+                }
+            }
+            v.row("flt_cp_m", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("flt_cm_l", "Makeup Gain", st_sec)
+                v.row("flt_cm_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                    v.button_styled("flt_cm_m", "−", st_btn, StudioMsg.SetCompMakeupDb(ch_idx, ch.filters.compressor.makeup_db - 1))
+                    v.text("flt_cm_v", "+${ch.filters.compressor.makeup_db} dB", st_txt)
+                    v.button_styled("flt_cm_p", "+", st_btn, StudioMsg.SetCompMakeupDb(ch_idx, ch.filters.compressor.makeup_db + 1))
+                }
+            }
+            v.rect("flt_s3", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
             draw_choice_pill(mut v, "flt_dk", if ch.filters.ducking.enabled { "Sidechain Ducking: ON" } else { "Sidechain Ducking: OFF" }, ch.filters.ducking.enabled, StudioMsg.ToggleDucking(ch_idx))
+            v.row("flt_dk_d", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("flt_dd_l", "Ducking Depth", st_sec)
+                v.row("flt_dd_c", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                    v.button_styled("flt_dd_m", "−", st_btn, StudioMsg.SetDuckingReductionDb(ch_idx, ch.filters.ducking.reduction_db - 2))
+                    v.text("flt_dd_v", "-${ch.filters.ducking.reduction_db} dB", st_txt)
+                    v.button_styled("flt_dd_p", "+", st_btn, StudioMsg.SetDuckingReductionDb(ch_idx, ch.filters.ducking.reduction_db + 2))
+                }
+            }
+            v.rect("flt_s4", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
             v.text("flt_live", "Gate: ${if gate_open { "OPEN" } else { "CLOSED" }}  ·  Compressor GR: -${comp_gr_i} dB", st_sec)
         }
     }
@@ -466,6 +579,16 @@ fn draw_stats_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
             stat_row(mut v, "st_pipe", "Capture Pipeline", if s.has_d3d11 { "DXGI D3D11" } else { "GDI Fallback" }, st_sec, st_txt)
             stat_row(mut v, "st_res", "Output Format", "${resolution_label(s.config.output.resolution)} @ ${s.config.output.fps} fps", st_sec, st_txt)
             stat_row(mut v, "st_cod", "Video Codec", codec_label(s.config.output.codec), st_sec, st_txt)
+            let enc_name = if s.selected_encoder == 0 {
+                "Auto (GPU preferred)".clone()
+            } else if (s.selected_encoder - 1).to_u64() < s.encoders.len() {
+                s.encoders[(s.selected_encoder - 1).to_u64()].clone()
+            } else {
+                "Auto (GPU preferred)".clone()
+            }
+            stat_row(mut v, "st_enc", "Encoder", enc_name, st_sec, st_txt)
+            let rc_lbl = if s.config.stream.rate_control == bc_core.RateControl.Cbr { "CBR" } else { "VBR" }
+            stat_row(mut v, "st_rc", "Rate / Keyframe", "${rc_lbl} · ${s.config.stream.keyframe_secs}s GOP", st_sec, st_txt)
             stat_row(mut v, "st_src", "Sources Detected", "${s.displays.len()} displays  |  ${s.windows_count} windows  |  ${s.cameras.len()} cams", st_sec, st_txt)
 
             v.rect("st_d2", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
@@ -484,6 +607,19 @@ fn draw_stats_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
             stat_row(mut v, "st_str_svc", "Service", service_label(s.config.stream.primary.service), st_sec, st_txt)
             stat_row(mut v, "st_str_t", "Stream Time", format_hms(s.stream_seconds), st_sec, st_txt)
             stat_row(mut v, "st_str_br", "Bitrate", "${s.stream_kbps} / ${s.config.stream.bitrate_kbps} kbps", st_sec, st_txt)
+            if s.bitrate_history.len() > 0 {
+                let st_trk = v.style(style_meter_track())
+                let st_bar = v.style(style_accent_bar())
+                let max_br = if s.config.stream.bitrate_kbps > 500 { s.config.stream.bitrate_kbps.to_f32() } else { 6000.0 }
+                v.row("st_br_spk", ui.Box { w: .Fill, h: .Fixed(28.0), gap: 2.0, align: .End, style: st_trk }) { mut v =>
+                    for bi in 0..s.bitrate_history.len() {
+                        let frac = s.bitrate_history[bi].to_f32() / max_br
+                        let clamped = if frac < 0.05 { 0.05 } else if frac > 1.0 { 1.0 } else { frac }
+                        let bh = clamped * 24.0
+                        v.rect("st_brk_${bi}", ui.Box { w: .Fill, h: .Fixed(bh), style: st_bar })
+                    }
+                }
+            }
             stat_row(mut v, "st_str_drp", "Dropped Frames", "${s.dropped_frames}", st_sec, st_txt)
         }
     }
@@ -511,12 +647,21 @@ fn draw_profiles_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
             for i in 0..s.profiles.profiles.len() {
                 let p = s.profiles.profiles[i]
                 let is_cur = p.name == s.config.active_profile
-                v.row("pr_${i}", ui.Box { w: .Fill, h: .Fixed(28.0), gap: 8.0, align: .Center, style: if is_cur { st_sel } else { st_row } }) { mut v =>
-                    v.on_click(StudioMsg.SelectProfile(i))
-                    if is_cur {
-                        v.rect("pr_b_${i}", ui.Box { w: .Fixed(3.0), h: .Fill, style: st_bar })
+                v.row("pr_${i}", ui.Box { w: .Fill, h: .Fixed(30.0), gap: 6.0, align: .Center, justify: .SpaceBetween, style: if is_cur { st_sel } else { st_row } }) { mut v =>
+                    v.row("pr_l_${i}", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                        v.on_click(StudioMsg.SelectProfile(i))
+                        if is_cur {
+                            v.rect("pr_b_${i}", ui.Box { w: .Fixed(3.0), h: .Fill, style: st_bar })
+                        }
+                        v.text("pr_t_${i}", p.name, st_txt)
                     }
-                    v.text("pr_t_${i}", p.name, st_txt)
+                    v.row("pr_a_${i}", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                        v.button_styled("pr_dup_${i}", "Dup", st_btn, StudioMsg.DuplicateProfile(i))
+                        v.button_styled("pr_exp_${i}", "Export", st_btn, StudioMsg.ExportProfile(i))
+                        if s.profiles.profiles.len() > 1 {
+                            v.button_styled("pr_del_${i}", "Del", st_btn, StudioMsg.DeleteProfile(i))
+                        }
+                    }
                 }
             }
             v.row("pr_new", ui.Box { w: .Fill, h: .Fixed(30.0), justify: .Center, align: .Center, style: st_pri }) { mut v =>
@@ -827,6 +972,128 @@ fn draw_source_properties_modal(s: StudioState, idx: u64, mut v: ui.View<StudioM
     }
 }
 
+fn draw_font_browser_modal(mut v: ui.View<StudioMsg>) {
+    let st_card = v.style(style_modal_card())
+    let st_hdr = v.style(style_dock_header())
+    let st_line = v.style(style_hairline())
+    let st_txt = v.style(style_text_primary())
+    let st_sec = v.style(style_text_secondary())
+    let st_btn = v.style(style_button_secondary())
+    let st_row = v.style(style_row())
+    let cat = bc_proto.default_font_catalog()
+
+    v.col("modal_fonts", ui.Box { w: .Fixed(460.0), gap: 0.0, style: st_card }) { mut v =>
+        v.row("fb_hdr", ui.Box { w: .Fill, h: .Fixed(32.0), justify: .SpaceBetween, align: .Center, style: st_hdr }) { mut v =>
+            v.text("fb_t", "Font Browser", st_txt)
+            v.button_styled("fb_close", "✕", st_btn, StudioMsg.CloseModal)
+        }
+        v.rect("fb_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+        v.col("fb_body", ui.Box { gap: 6.0 }.with_pad_all(14.0)) { mut v =>
+            v.text("fb_sub", "Cache dir: %APPDATA%\\vein\\fonts\\", st_sec)
+            for i in 0..cat.len() {
+                let f = cat[i]
+                v.row("fb_r_${i}", ui.Box { w: .Fill, h: .Fixed(28.0), justify: .SpaceBetween, align: .Center, style: st_row }) { mut v =>
+                    v.text("fb_f_${i}", "${f.family} · ${f.style}", st_txt)
+                    v.text("fb_n_${i}", f.file_name, st_sec)
+                }
+            }
+        }
+    }
+}
+
+fn draw_phone_pair_modal(mut v: ui.View<StudioMsg>) {
+    let st_card = v.style(style_modal_card())
+    let st_hdr = v.style(style_dock_header())
+    let st_line = v.style(style_hairline())
+    let st_txt = v.style(style_text_primary())
+    let st_sec = v.style(style_text_secondary())
+    let st_btn = v.style(style_button_secondary())
+    let st_red = v.style(style_accent_bar())
+    let st_blk = v.style(style_meter_track())
+    let info = bc_proto.default_phone_pairing()
+    let url = bc_proto.build_pairing_url(info.clone())
+    let qr_opt = bc_proto.build_pairing_qr(info)
+
+    v.col("modal_phone", ui.Box { w: .Fixed(400.0), gap: 0.0, style: st_card }) { mut v =>
+        v.row("ph_hdr", ui.Box { w: .Fill, h: .Fixed(32.0), justify: .SpaceBetween, align: .Center, style: st_hdr }) { mut v =>
+            v.text("ph_t", "Phone Companion", st_txt)
+            v.button_styled("ph_close", "✕", st_btn, StudioMsg.CloseModal)
+        }
+        v.rect("ph_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+        v.col("ph_body", ui.Box { gap: 10.0, align: .Center }.with_pad_all(14.0)) { mut v =>
+            v.text("ph_sub", "Scan with vein companion app to pair", st_sec)
+            match qr_opt {
+                .Some(m) => {
+                    let cell: f32 = 6.0
+                    v.col("ph_qr", ui.Box { gap: 0.0 }.with_pad_all(6.0)) { mut v =>
+                        for y in 0..m.size {
+                            v.row("ph_qy_${y}", ui.Box { gap: 0.0 }) { mut v =>
+                                for x in 0..m.size {
+                                    let on = bc_core.qr_get(m, x, y)
+                                    v.rect("ph_q_${x}_${y}", ui.Box { w: .Fixed(cell), h: .Fixed(cell), style: if on { st_red } else { st_blk } })
+                                }
+                            }
+                        }
+                    }
+                }
+                .None => {
+                    v.text("ph_qerr", "QR unavailable", st_sec)
+                }
+            }
+            v.text("ph_url", url, st_sec)
+        }
+    }
+}
+
+fn draw_upscale_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
+    let st_card = v.style(style_modal_card())
+    let st_hdr = v.style(style_dock_header())
+    let st_line = v.style(style_hairline())
+    let st_txt = v.style(style_text_primary())
+    let st_sec = v.style(style_text_secondary())
+    let st_btn = v.style(style_button_secondary())
+    let src = if s.last_saved_file.len() > 0 { s.last_saved_file.clone() } else { "${s.recordings_dir}\\recording.mp4" }
+    let cmd_1440 = bc_proto.build_upscale_command(bc_proto.UpscaleJob { input_path: src.clone(), target: bc_proto.UpscaleTarget.P1440, sharpen_tenths: 4 })
+    let cmd_4k = bc_proto.build_upscale_command(bc_proto.UpscaleJob { input_path: src, target: bc_proto.UpscaleTarget.P4K, sharpen_tenths: 4 })
+
+    v.col("modal_upscale", ui.Box { w: .Fixed(560.0), gap: 0.0, style: st_card }) { mut v =>
+        v.row("up_hdr", ui.Box { w: .Fill, h: .Fixed(32.0), justify: .SpaceBetween, align: .Center, style: st_hdr }) { mut v =>
+            v.text("up_t", "Post-Record Upscaler (FFmpeg Lanczos + CAS)", st_txt)
+            v.button_styled("up_close", "✕", st_btn, StudioMsg.CloseModal)
+        }
+        v.rect("up_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+        v.col("up_body", ui.Box { gap: 8.0 }.with_pad_all(14.0)) { mut v =>
+            v.text("up_l1", "1440p Command:", st_txt)
+            v.text("up_c1", cmd_1440, st_sec)
+            v.rect("up_d1", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+            v.text("up_l2", "4K Command:", st_txt)
+            v.text("up_c2", cmd_4k, st_sec)
+        }
+    }
+}
+
+fn draw_update_check_modal(mut v: ui.View<StudioMsg>) {
+    let st_card = v.style(style_modal_card())
+    let st_hdr = v.style(style_dock_header())
+    let st_line = v.style(style_hairline())
+    let st_txt = v.style(style_text_primary())
+    let st_sec = v.style(style_text_secondary())
+    let st_btn = v.style(style_button_secondary())
+
+    v.col("modal_update", ui.Box { w: .Fixed(460.0), gap: 0.0, style: st_card }) { mut v =>
+        v.row("ud_hdr", ui.Box { w: .Fill, h: .Fixed(32.0), justify: .SpaceBetween, align: .Center, style: st_hdr }) { mut v =>
+            v.text("ud_t", "Updates · vein", st_txt)
+            v.button_styled("ud_close", "✕", st_btn, StudioMsg.CloseModal)
+        }
+        v.rect("ud_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+        v.col("ud_body", ui.Box { gap: 8.0 }.with_pad_all(14.0)) { mut v =>
+            v.text("ud_cur", "Current version: v${bc_proto.VEIN_CURRENT_VERSION}", st_txt)
+            v.text("ud_api", "Feed: ${bc_proto.GITHUB_RELEASES_API}", st_sec)
+            v.text("ud_note", "SHA-256 verification and semver checks are built in.", st_sec)
+        }
+    }
+}
+
 pub fn draw_active_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
     match s.modal {
         StudioModal.None => {}
@@ -838,5 +1105,9 @@ pub fn draw_active_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
         StudioModal.ConfirmStream => draw_confirm_stream_modal(s, mut v),
         StudioModal.AddSource => draw_add_source_modal(s, mut v),
         StudioModal.SourceProperties(idx) => draw_source_properties_modal(s, idx, mut v),
+        StudioModal.FontBrowser => draw_font_browser_modal(mut v),
+        StudioModal.PhonePair => draw_phone_pair_modal(mut v),
+        StudioModal.Upscale => draw_upscale_modal(s, mut v),
+        StudioModal.UpdateCheck => draw_update_check_modal(mut v),
     }
 }

@@ -105,6 +105,23 @@ pub fn draw_menu_popup(s: StudioState, mut v: ui.View<StudioMsg>) {
                             v.on_click(StudioMsg.ToggleWindowVisibility)
                             v.text("mv_tray_t", "Minimize to Tray", st_txt)
                         }
+                        v.rect("mv_sep2", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+                        v.row("mv_fonts", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                            v.on_click(StudioMsg.OpenModal(StudioModal.FontBrowser))
+                            v.text("mv_fonts_t", "Font Browser...", st_txt)
+                        }
+                        v.row("mv_phone", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                            v.on_click(StudioMsg.OpenModal(StudioModal.PhonePair))
+                            v.text("mv_phone_t", "Phone Companion...", st_txt)
+                        }
+                        v.row("mv_up", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                            v.on_click(StudioMsg.OpenModal(StudioModal.Upscale))
+                            v.text("mv_up_t", "Upscale Recording...", st_txt)
+                        }
+                        v.row("mv_upd", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                            v.on_click(StudioMsg.OpenModal(StudioModal.UpdateCheck))
+                            v.text("mv_upd_t", "Check for Updates...", st_txt)
+                        }
                     }
                 }
                 TopMenu.Profile => {
@@ -432,13 +449,14 @@ fn draw_sources_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
     }
 }
 
-fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32, ch: bc_core.ChannelSettings, peak_l: f32, peak_r: f32, hold_l: f32, hold_r: f32) {
+fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32, ch: bc_core.ChannelSettings, peak_l: f32, peak_r: f32, hold_l: f32, hold_r: f32, menu_open: bool) {
     let st_txt = v.style(style_text_primary())
     let st_sec = v.style(style_text_secondary())
     let st_faint = v.style(style_text_faint())
     let st_ico = v.style(style_icon_btn())
     let st_live = v.style(style_button_live())
     let st_track = v.style(style_meter_track())
+    let st_btn = v.style(style_button_secondary())
 
     let db_str = format_db_tenths(ch.volume_tenths_db, ch.muted)
 
@@ -446,9 +464,18 @@ fn draw_mixer_strip(mut v: ui.View<StudioMsg>, key: str, title: str, ch_idx: u32
         v.row("${key}_top", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
             v.row("${key}_left", ui.Box { gap: 6.0, align: .Center }) { mut v =>
                 v.text("${key}_lbl", title, st_txt)
-                v.button_styled("${key}_more", "Filters", st_ico, StudioMsg.OpenModal(StudioModal.AudioFilters(ch_idx)))
+                v.button_styled("${key}_more", "•••", if menu_open { st_live } else { st_ico }, StudioMsg.ToggleChannelMenu(ch_idx))
             }
             v.text("${key}_db", db_str, st_sec)
+        }
+
+        if menu_open {
+            v.row("${key}_menu", ui.Box { w: .Fill, gap: 4.0, align: .Center }) { mut v =>
+                v.button_styled("${key}_m_flt", "Filters", st_btn, StudioMsg.OpenModal(StudioModal.AudioFilters(ch_idx)))
+                v.button_styled("${key}_m_mon", monitor_label(ch.monitor), st_btn, StudioMsg.CycleMonitor(ch_idx))
+                v.button_styled("${key}_m_rst", "0 dB", st_btn, StudioMsg.ResetChannelGain(ch_idx))
+                v.button_styled("${key}_m_hid", "Hide", st_btn, StudioMsg.ToggleHideChannel(ch_idx))
+            }
         }
 
         v.col("${key}_meters", ui.Box { gap: 1.0, style: st_track }) { mut v =>
@@ -504,9 +531,19 @@ fn draw_mixer_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
         }
         v.rect("mixer_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
         v.col("mixer_body", ui.Box { h: .Fill, gap: 8.0 }.with_pad_all(8.0)) { mut v =>
-            draw_mixer_strip(mut v, "mix_sys", "Desktop Audio", 0, s.config.system_audio, s.meters.sys_peak_l_db, s.meters.sys_peak_r_db, s.sys_peak_hold_l_db, s.sys_peak_hold_r_db)
-            v.rect("mixer_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-            draw_mixer_strip(mut v, "mix_mic", "Mic/Aux", 1, s.config.mic_audio, s.meters.mic_peak_l_db, s.meters.mic_peak_r_db, s.mic_peak_hold_l_db, s.mic_peak_hold_r_db)
+            let st_btn = v.style(style_button_secondary())
+            if !s.hide_sys_channel {
+                draw_mixer_strip(mut v, "mix_sys", "Desktop Audio", 0, s.config.system_audio, s.meters.sys_peak_l_db, s.meters.sys_peak_r_db, s.sys_peak_hold_l_db, s.sys_peak_hold_r_db, s.open_channel_menu == 0)
+            }
+            if !s.hide_sys_channel && !s.hide_mic_channel {
+                v.rect("mixer_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+            }
+            if !s.hide_mic_channel {
+                draw_mixer_strip(mut v, "mix_mic", "Mic/Aux", 1, s.config.mic_audio, s.meters.mic_peak_l_db, s.meters.mic_peak_r_db, s.mic_peak_hold_l_db, s.mic_peak_hold_r_db, s.open_channel_menu == 1)
+            }
+            if s.hide_sys_channel || s.hide_mic_channel {
+                v.button_styled("mix_show_all", "Show Hidden Channels", st_btn, StudioMsg.ShowAllChannels)
+            }
         }
     }
 }

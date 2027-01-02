@@ -29,6 +29,10 @@ pub enum StudioModal {
     ConfirmStream,
     AddSource,
     SourceProperties(u64),
+    FontBrowser,
+    PhonePair,
+    Upscale,
+    UpdateCheck,
 }
 
 @derive(Copy, Eq)
@@ -88,6 +92,24 @@ pub enum StudioMsg {
     ToggleGate(u32),
     ToggleCompressor(u32),
     ToggleDucking(u32),
+    SetGateOpenDb(u32, i32),
+    SetGateCloseDb(u32, i32),
+    SetCompThresholdDb(u32, i32),
+    SetCompRatioTenths(u32, i32),
+    SetCompMakeupDb(u32, i32),
+    SetDuckingReductionDb(u32, i32),
+    ToggleChannelMenu(u32),
+    ResetChannelGain(u32),
+    ToggleHideChannel(u32),
+    ShowAllChannels,
+    PickOutputDir,
+    SetRateControl(bc_core.RateControl),
+    SetKeyframeSecs(u32),
+    SetReplaySeconds(u32),
+    ToggleChannelTrack(u32, u8),
+    DuplicateProfile(u64),
+    DeleteProfile(u64),
+    ExportProfile(u64),
     CycleMonitor(u32),
     CycleProcessLoopback,
     ToggleProcessExclude,
@@ -218,6 +240,12 @@ pub struct StudioState {
     pub ptt_state: bc_core.PttState,
     pub ptt_held_prev: bool,
     pub window_hidden: bool,
+    pub open_channel_menu: i32,
+    pub hide_sys_channel: bool,
+    pub hide_mic_channel: bool,
+    pub pending_pick_folder: bool,
+    pub pending_export_profile: i32,
+    pub bitrate_history: Vec<u32>,
 }
 
 pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count: u32) -> StudioState {
@@ -359,6 +387,12 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         ptt_state: bc_core.PttState {},
         ptt_held_prev: false,
         window_hidden: false,
+        open_channel_menu: -1,
+        hide_sys_channel: false,
+        hide_mic_channel: false,
+        pending_pick_folder: false,
+        pending_export_profile: -1,
+        bitrate_history: [],
     }
 }
 
@@ -1094,6 +1128,119 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             s.audio_dirty = true
             s.settings_dirty = true
         }
+        StudioMsg.SetGateOpenDb(ch, db) => {
+            let v = if db < -60 { -60 } else if db > 0 { 0 } else { db }
+            if ch == 0 {
+                s.config.system_audio.filters.gate.open_threshold_db = v
+            } else {
+                s.config.mic_audio.filters.gate.open_threshold_db = v
+            }
+            s.audio_dirty = true
+            s.settings_dirty = true
+        }
+        StudioMsg.SetGateCloseDb(ch, db) => {
+            let v = if db < -60 { -60 } else if db > 0 { 0 } else { db }
+            if ch == 0 {
+                s.config.system_audio.filters.gate.close_threshold_db = v
+            } else {
+                s.config.mic_audio.filters.gate.close_threshold_db = v
+            }
+            s.audio_dirty = true
+            s.settings_dirty = true
+        }
+        StudioMsg.SetCompThresholdDb(ch, db) => {
+            let v = if db < -40 { -40 } else if db > 0 { 0 } else { db }
+            if ch == 0 {
+                s.config.system_audio.filters.compressor.threshold_db = v
+            } else {
+                s.config.mic_audio.filters.compressor.threshold_db = v
+            }
+            s.audio_dirty = true
+            s.settings_dirty = true
+        }
+        StudioMsg.SetCompRatioTenths(ch, rt) => {
+            let v = if rt < 10 { 10 } else if rt > 120 { 120 } else { rt }
+            if ch == 0 {
+                s.config.system_audio.filters.compressor.ratio_tenths = v.to_u32()
+            } else {
+                s.config.mic_audio.filters.compressor.ratio_tenths = v.to_u32()
+            }
+            s.audio_dirty = true
+            s.settings_dirty = true
+        }
+        StudioMsg.SetCompMakeupDb(ch, db) => {
+            let v = if db < 0 { 0 } else if db > 18 { 18 } else { db }
+            if ch == 0 {
+                s.config.system_audio.filters.compressor.makeup_db = v
+            } else {
+                s.config.mic_audio.filters.compressor.makeup_db = v
+            }
+            s.audio_dirty = true
+            s.settings_dirty = true
+        }
+        StudioMsg.SetDuckingReductionDb(ch, db) => {
+            let v = if db < 0 { 0 } else if db > 30 { 30 } else { db }
+            if ch == 0 {
+                s.config.system_audio.filters.ducking.reduction_db = v
+            } else {
+                s.config.mic_audio.filters.ducking.reduction_db = v
+            }
+            s.audio_dirty = true
+            s.settings_dirty = true
+        }
+        StudioMsg.ToggleChannelMenu(ch) => {
+            let ci = ch.to_i32()
+            s.open_channel_menu = if s.open_channel_menu == ci { -1 } else { ci }
+        }
+        StudioMsg.ResetChannelGain(ch) => {
+            if ch == 0 {
+                s.config.system_audio.volume_tenths_db = 0
+            } else {
+                s.config.mic_audio.volume_tenths_db = 0
+            }
+            s.open_channel_menu = -1
+            s.audio_dirty = true
+            s.settings_dirty = true
+        }
+        StudioMsg.ToggleHideChannel(ch) => {
+            if ch == 0 {
+                s.hide_sys_channel = !s.hide_sys_channel
+            } else {
+                s.hide_mic_channel = !s.hide_mic_channel
+            }
+            s.open_channel_menu = -1
+        }
+        StudioMsg.ShowAllChannels => {
+            s.hide_sys_channel = false
+            s.hide_mic_channel = false
+            s.open_channel_menu = -1
+        }
+        StudioMsg.PickOutputDir => {
+            s.pending_pick_folder = true
+        }
+        StudioMsg.SetRateControl(rc) => {
+            s.config.stream.rate_control = rc
+            s.settings_dirty = true
+        }
+        StudioMsg.SetKeyframeSecs(sec) => {
+            let v = if sec < 1 { 1 } else if sec > 10 { 10 } else { sec }
+            s.config.stream.keyframe_secs = v
+            s.settings_dirty = true
+        }
+        StudioMsg.SetReplaySeconds(sec) => {
+            let v = if sec < 5 { 5 } else if sec > 300 { 300 } else { sec }
+            s.config.output.replay_seconds = v
+            s.settings_dirty = true
+        }
+        StudioMsg.ToggleChannelTrack(ch, bit) => {
+            if ch == 0 {
+                s.config.system_audio.track_mask = s.config.system_audio.track_mask ^ bit
+            } else {
+                s.config.mic_audio.track_mask = s.config.mic_audio.track_mask ^ bit
+            }
+            s.audio_dirty = true
+            s.settings_dirty = true
+        }
         StudioMsg.CycleMonitor(ch) => {
             if ch == 0 {
                 s.config.system_audio.monitor = cycle_monitor_mode(s.config.system_audio.monitor)
@@ -1281,6 +1428,41 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
             s.profiles.profiles.push(move p)
             s.settings_dirty = true
             s.status_notice = "Created profile: ${s.config.active_profile}"
+        }
+        StudioMsg.DuplicateProfile(idx) => {
+            if idx < s.profiles.profiles.len() {
+                let src = s.profiles.profiles[idx].clone()
+                let dup_name = "${src.name} Copy"
+                let dup = bc_core.Profile {
+                    name: dup_name.clone(),
+                    output: move src.output,
+                    stream: move src.stream,
+                }
+                s.config.active_profile = dup_name.clone()
+                s.profiles.profiles.push(move dup)
+                s.settings_dirty = true
+                s.status_notice = "Duplicated profile: ${dup_name}"
+            }
+        }
+        StudioMsg.DeleteProfile(idx) => {
+            if s.profiles.profiles.len() > 1 && idx < s.profiles.profiles.len() {
+                let removed_name = s.profiles.profiles[idx].name.clone()
+                try {
+                    let _ = s.profiles.profiles.remove(idx)?
+                } catch {
+                    std.NotFound { .. } => {}
+                }
+                if s.config.active_profile == removed_name && s.profiles.profiles.len() > 0 {
+                    bc_core.apply_profile(mut s.config, s.profiles.profiles[0])
+                }
+                s.settings_dirty = true
+                s.status_notice = "Deleted profile: ${removed_name}"
+            }
+        }
+        StudioMsg.ExportProfile(idx) => {
+            if idx < s.profiles.profiles.len() {
+                s.pending_export_profile = idx.to_i32()
+            }
         }
         StudioMsg.TikTokToggleAuth => {
             if s.tiktok.state == bc_proto.TikTokAuthState.SignedOut {

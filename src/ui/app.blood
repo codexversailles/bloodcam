@@ -520,6 +520,28 @@ fn load_persisted_settings(mut s: StudioState) needs { bc_ffi.BcNative, std.sys.
                 }
             }
         }
+        let ek_list: Vec<str> = []
+        for ei in 0..cfg.stream.extras.len() {
+            let ek_val = ""
+            if cfg.stream.extras[ei].key_dpapi_b64.len() > 0 {
+                let enc_e = hex_to_bytes(cfg.stream.extras[ei].key_dpapi_b64)
+                if enc_e.len() > 0 {
+                    let dec_e: Vec<u8> = []
+                    for _ in 0..512 {
+                        dec_e.push(0)
+                    }
+                    let ne = bc_ffi.BcNative.dpapi_unprotect(enc_e.view_of(), mut dec_e.items.slice_mut(0, 512))
+                    if ne > 0 {
+                        ek_val = query_utf8_buf(ne.to_u32(), dec_e)
+                    }
+                }
+            }
+            ek_list.push(move ek_val)
+        }
+        s.extra_stream_keys = move ek_list
+        if cfg.output.directory.len() > 0 {
+            s.recordings_dir = cfg.output.directory.clone()
+        }
         s.config = move cfg
         s.settings_dirty = false
     } catch {
@@ -544,6 +566,22 @@ fn save_persisted_settings(mut s: StudioState) needs { bc_ffi.BcNative } {
         }
     } else {
         s.config.stream.primary.key_dpapi_b64 = ""
+    }
+    for ei in 0..s.config.stream.extras.len() {
+        let ekey = if ei < s.extra_stream_keys.len() { s.extra_stream_keys[ei] } else { "" }
+        if ekey.len() > 0 {
+            let ekb = std.bytes.of_str(ekey)
+            let enc_e: Vec<u8> = []
+            for _ in 0..1024 {
+                enc_e.push(0)
+            }
+            let ne = bc_ffi.BcNative.dpapi_protect(ekb.view_of(), mut enc_e.items.slice_mut(0, 1024))
+            if ne > 0 {
+                s.config.stream.extras[ei].key_dpapi_b64 = bytes_to_hex(enc_e.view_of()[0..ne.to_u64()])
+            }
+        } else {
+            s.config.stream.extras[ei].key_dpapi_b64 = ""
+        }
     }
     let json = bc_core.encode_config(s.config)
     let pb = std.bytes.of_str(s.settings_path)
@@ -1241,7 +1279,49 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
             }
         }
 
+        if state.pending_pick_folder {
+            state.pending_pick_folder = false
+            let fbuf: Vec<u8> = []
+            for _ in 0..512 { fbuf.push(0) }
+            let n = bc_ffi.BcNative.os_pick_folder(mut fbuf.items.slice_mut(0, 512))
+            if n > 0 {
+                let dir = query_utf8_buf(n, fbuf)
+                if dir.len() > 0 {
+                    state.config.output.directory = dir.clone()
+                    state.recordings_dir = dir.clone()
+                    state.settings_dirty = true
+                    state.status_notice = "Output folder: ${dir}"
+                }
+            }
+        }
+
+        if state.pending_export_profile >= 0 {
+            let pidx = state.pending_export_profile.to_u64()
+            state.pending_export_profile = -1
+            if pidx < state.profiles.profiles.len() {
+                let p = state.profiles.profiles[pidx]
+                let pjson = bc_core.export_profile_json(p)
+                let pfile = "${state.recordings_dir}\\profile-${bc_core.sanitize_profile_name(p.name)}.json"
+                let pfb = std.bytes.of_str(pfile)
+                let pjb = std.bytes.of_str(pjson)
+                if bc_ffi.BcNative.os_write_atomic(pfb.view_of(), pjb.view_of()) {
+                    state.status_notice = "Exported profile: ${pfile}"
+                    maybe_notify(state, "Profile Exported", pfile, false)
+                }
+            }
+        }
+
         if state.tick_count % 60 == 0 {
+            if state.is_streaming {
+                state.bitrate_history.push(state.stream_kbps)
+                if state.bitrate_history.len() > 20 {
+                    try {
+                        let _ = state.bitrate_history.remove(0)?
+                    } catch {
+                        std.NotFound { .. } => {}
+                    }
+                }
+            }
             let _ = bc_ffi.BcNative.query_telemetry(mut state.telemetry)
             let wx: i32 = 0
             let wy: i32 = 0
