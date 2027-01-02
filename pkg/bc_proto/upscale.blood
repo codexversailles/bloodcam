@@ -1,0 +1,52 @@
+namespace bc_proto;
+
+@derive(Copy, Eq)
+pub enum UpscaleTarget {
+    P1440,
+    P4K,
+}
+
+@derive(Eq)
+pub struct UpscaleJob {
+    pub input_path: str,
+    pub target: UpscaleTarget,
+    pub sharpen_tenths: u32,
+}
+
+pub fn upscale_dimensions(target: UpscaleTarget) -> (u32, u32) {
+    match target {
+        UpscaleTarget.P1440 => (2560, 1440),
+        UpscaleTarget.P4K => (3840, 2160),
+    }
+}
+
+pub fn upscale_label(target: UpscaleTarget) -> str {
+    match target {
+        UpscaleTarget.P1440 => "1440p (2560x1440)",
+        UpscaleTarget.P4K => "4K (3840x2160)",
+    }
+}
+
+pub fn upscale_output_path(input_path: str, target: UpscaleTarget) -> str {
+    let tag = match target {
+        UpscaleTarget.P1440 => "1440p",
+        UpscaleTarget.P4K => "4k",
+    }
+    if input_path.len() > 4 {
+        let tail = input_path[(input_path.len() - 4)..input_path.len()]
+        if tail == ".mp4" || tail == ".MP4" {
+            let stem = input_path[0..(input_path.len() - 4)]
+            return "${stem}-${tag}.mp4"
+        }
+    }
+    "${input_path}-${tag}.mp4"
+}
+
+pub fn build_upscale_command(job: UpscaleJob) -> str {
+    let (w, h) = upscale_dimensions(job.target)
+    let sh = if job.sharpen_tenths > 10 { 10 } else { job.sharpen_tenths }
+    let sh_whole = sh / 10
+    let sh_frac = sh % 10
+    let out_path = upscale_output_path(job.input_path, job.target)
+    "ffmpeg -y -i \"${job.input_path}\" -vf \"scale=${w}:${h}:flags=lanczos,cas=${sh_whole}.${sh_frac}\" -c:v libx264 -preset medium -crf 18 -c:a copy -movflags +faststart \"${out_path}\""
+}

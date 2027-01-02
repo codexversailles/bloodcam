@@ -1,0 +1,26 @@
+namespace bc_proto;
+
+@derive(Eq)
+pub struct PhonePairingInfo {
+    pub host: str,
+    pub port: u16,
+    pub token: str,
+    pub codec: str,
+}
+
+pub fn default_phone_pairing() -> PhonePairingInfo {
+    PhonePairingInfo {
+        host: "127.0.0.1",
+        port: 9443,
+        token: "vein-pair-01",
+        codec: "h264",
+    }
+}
+
+pub fn build_pairing_url(info: PhonePairingInfo) -> str {
+    "vein://pair?h=${info.host}&p=${info.port}&t=${info.token}&c=${info.codec}"
+}
+
+pub fn build_pairing_qr(info: PhonePairingInfo) -> Option<bc_core.QrMatrix> {
+    bc_core.qr_encode(build_pairing_url(info))
+}

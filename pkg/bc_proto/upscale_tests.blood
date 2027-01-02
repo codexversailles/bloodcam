@@ -1,0 +1,16 @@
+namespace bc_proto;
+
+test "upscale builds expected 1440p and 4K output paths and ffmpeg command" {
+    let out1440 = upscale_output_path("recordings\\clip.mp4", UpscaleTarget.P1440)
+    assert(out1440 == "recordings\\clip-1440p.mp4")
+    let out4k = upscale_output_path("recordings\\clip.mp4", UpscaleTarget.P4K)
+    assert(out4k == "recordings\\clip-4k.mp4")
+    let cmd = build_upscale_command(UpscaleJob {
+        input_path: "recordings\\clip.mp4",
+        target: UpscaleTarget.P4K,
+        sharpen_tenths: 4,
+    })
+    assert(cmd.contains("3840:2160"))
+    assert(cmd.contains("cas=0.4"))
+    assert(cmd.contains("clip-4k.mp4"))
+}

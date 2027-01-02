@@ -1,0 +1,93 @@
+namespace bc_proto;
+
+@derive(Eq)
+pub struct FontEntry {
+    pub family: str,
+    pub style: str,
+    pub file_name: str,
+    pub source_url: str,
+}
+
+pub fn default_font_catalog() -> Vec<FontEntry> {
+    [
+        FontEntry {
+            family: "Inter",
+            style: "Regular",
+            file_name: "Inter-Regular.ttf",
+            source_url: "https://github.com/rsms/inter/raw/master/docs/font-files/Inter-Regular.ttf",
+        },
+        FontEntry {
+            family: "Inter",
+            style: "Bold",
+            file_name: "Inter-Bold.ttf",
+            source_url: "https://github.com/rsms/inter/raw/master/docs/font-files/Inter-Bold.ttf",
+        },
+        FontEntry {
+            family: "JetBrains Mono",
+            style: "Regular",
+            file_name: "JetBrainsMono-Regular.ttf",
+            source_url: "https://github.com/JetBrains/JetBrainsMono/raw/master/fonts/ttf/JetBrainsMono-Regular.ttf",
+        },
+        FontEntry {
+            family: "Outfit",
+            style: "SemiBold",
+            file_name: "Outfit-SemiBold.ttf",
+            source_url: "https://github.com/Outfitio/Outfit-Fonts/raw/main/fonts/ttf/Outfit-SemiBold.ttf",
+        },
+        FontEntry {
+            family: "Bebas Neue",
+            style: "Regular",
+            file_name: "BebasNeue-Regular.ttf",
+            source_url: "https://github.com/dharmatype/Bebas-Neue/raw/master/fonts/BebasNeue(2018)ByDhamraType/ttf/BebasNeue-Regular.ttf",
+        },
+        FontEntry {
+            family: "Poppins",
+            style: "Bold",
+            file_name: "Poppins-Bold.ttf",
+            source_url: "https://github.com/itfoundry/Poppins/raw/master/products/Poppins-Bold.ttf",
+        },
+    ]
+}
+
+fn font_byte_lower(b: u8) -> u8 {
+    if b >= 65 && b <= 90 { b + 32 } else { b }
+}
+
+fn contains_ci(hay: str, needle: str) -> bool {
+    if needle.len() == 0 {
+        return true
+    }
+    if needle.len() > hay.len() {
+        return false
+    }
+    let limit = hay.len() - needle.len() + 1
+    for i in 0..limit {
+        let matched = true
+        for j in 0..needle.len() {
+            if font_byte_lower(hay.byte(i + j)) != font_byte_lower(needle.byte(j)) {
+                matched = false
+                break
+            }
+        }
+        if matched {
+            return true
+        }
+    }
+    false
+}
+
+pub fn search_fonts(catalog: Vec<FontEntry>, query: str) -> Vec<FontEntry> {
+    let q = query.trim()
+    let out: Vec<FontEntry> = []
+    for i in 0..catalog.len() {
+        let f = catalog[i]
+        if q.len() == 0 || contains_ci(f.family, q) || contains_ci(f.style, q) {
+            out.push(f.clone())
+        }
+    }
+    out
+}
+
+pub fn font_cache_path(appdata_dir: str, file_name: str) -> str {
+    "${appdata_dir}\\vein\\fonts\\${file_name}"
+}

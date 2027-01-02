@@ -1,0 +1,20 @@
+namespace bc_proto;
+
+test "update semver comparison and sha256 verification" {
+    let cur = parse_semver("v0.1.0")
+    let next = parse_semver("0.2.0")
+    assert(cur.is_some())
+    assert(next.is_some())
+    match (cur, next) {
+        (.Some(c), .Some(n)) => {
+            assert(is_newer_version(c, n))
+            assert(!is_newer_version(n, c))
+            assert(!is_newer_version(c, c))
+        }
+        _ => assert(false),
+    }
+    let h1 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    let h2 = "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789ABCDEF"
+    assert(verify_sha256_hex(h1, h2))
+    assert(!verify_sha256_hex(h1, "short"))
+}

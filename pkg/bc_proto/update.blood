@@ -1,0 +1,75 @@
+namespace bc_proto;
+
+pub const VEIN_CURRENT_VERSION: str = "0.1.0";
+pub const GITHUB_RELEASES_API: str = "https://api.github.com/repos/codexversailles/vein/releases/latest";
+
+@derive(Copy, Eq)
+pub struct SemVer {
+    pub major: u32,
+    pub minor: u32,
+    pub patch: u32,
+}
+
+@derive(Eq)
+pub struct ReleaseInfo {
+    pub tag: str,
+    pub asset_url: str,
+    pub sha256_hex: str,
+    pub notes: str,
+}
+
+pub fn parse_semver(raw: str) -> Option<SemVer> {
+    let s = raw.trim()
+    let start: u64 = if s.len() > 0 && (s.byte(0) == 118 || s.byte(0) == 86) { 1 } else { 0 }
+    let parts: [u32; 3] = [0, 0, 0]
+    let part: u64 = 0
+    let saw_digit = false
+    for i in start..s.len() {
+        let b = s.byte(i)
+        if b >= 48 && b <= 57 {
+            parts[part] = parts[part] * 10 + (b - 48).to_u32()
+            saw_digit = true
+        } else if b == 46 {
+            if !saw_digit || part >= 2 {
+                return .None
+            }
+            part += 1
+            saw_digit = false
+        } else if b == 45 || b == 43 {
+            break
+        } else {
+            return .None
+        }
+    }
+    if !saw_digit {
+        return .None
+    }
+    .Some(SemVer { major: parts[0], minor: parts[1], patch: parts[2] })
+}
+
+pub fn is_newer_version(current: SemVer, candidate: SemVer) -> bool {
+    if candidate.major != current.major {
+        return candidate.major > current.major
+    }
+    if candidate.minor != current.minor {
+        return candidate.minor > current.minor
+    }
+    candidate.patch > current.patch
+}
+
+fn hex_lower(b: u8) -> u8 {
+    if b >= 65 && b <= 70 { b + 32 } else { b }
+}
+
+pub fn verify_sha256_hex(expected: str, actual: str) -> bool {
+    let e = expected.trim()
+    let a = actual.trim()
+    if e.len() != 64 || a.len() != 64 {
+        return false
+    }
+    let diff: u8 = 0
+    for i in 0..64 {
+        diff = diff | (hex_lower(e.byte(i)) ^ hex_lower(a.byte(i)))
+    }
+    diff == 0
+}

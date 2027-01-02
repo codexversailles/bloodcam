@@ -1,0 +1,13 @@
+namespace bc_proto;
+
+test "search_fonts filters case-insensitively and preserves full catalog on empty query" {
+    let cat = default_font_catalog()
+    assert(cat.len() >= 6)
+    let all = search_fonts(cat.clone(), "")
+    assert(all.len() == cat.len())
+    let mono = search_fonts(cat.clone(), "jetbrains")
+    assert(mono.len() == 1)
+    assert(mono[0].family == "JetBrains Mono")
+    let path = font_cache_path("C:\\Users\\demo\\AppData\\Roaming", "Inter-Regular.ttf")
+    assert(path == "C:\\Users\\demo\\AppData\\Roaming\\vein\\fonts\\Inter-Regular.ttf")
+}

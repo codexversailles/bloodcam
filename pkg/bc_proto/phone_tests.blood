@@ -1,0 +1,13 @@
+namespace bc_proto;
+
+test "phone pairing builds url and valid qr matrix" {
+    let info = default_phone_pairing()
+    let url = build_pairing_url(info.clone())
+    assert(url.starts_with("vein://pair?"))
+    let qr = build_pairing_qr(info)
+    assert(qr.is_some())
+    match qr {
+        .Some(m) => assert(m.size >= 21),
+        .None => assert(false),
+    }
+}
