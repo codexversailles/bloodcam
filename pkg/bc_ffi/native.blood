@@ -173,6 +173,7 @@ pub shareable extern service BcNative {
     fn camera_name(index: u32, mut out: [u8]) -> u32 = "bc_camera_name";
     fn os_alt_down() -> bool = "bc_os_alt_down";
     fn os_pick_image_file(mut out: [u8]) -> u32 = "bc_os_pick_image_file";
+    fn os_pick_folder(mut out: [u8]) -> u32 = "bc_os_pick_folder";
     fn dpapi_protect(input: [u8], mut out: [u8]) -> i32 = "bc_dpapi_protect";
     fn dpapi_unprotect(input: [u8], mut out: [u8]) -> i32 = "bc_dpapi_unprotect";
     fn shell_single_instance(name: [u8]) -> bool = "bc_shell_single_instance";

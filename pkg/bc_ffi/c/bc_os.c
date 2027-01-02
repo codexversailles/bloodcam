@@ -580,6 +580,39 @@ uint32_t bc_os_pick_image_file(uint8_t *out_ptr, size_t out_cap) {
     return (uint32_t)(n - 1);
 }
 
+#include <shlobj.h>
+
+uint32_t bc_os_pick_folder(uint8_t *out_ptr, size_t out_cap) {
+    if (!out_ptr || out_cap == 0) return 0;
+    HRESULT hr_co = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    static const GUID k_clsid_fod = { 0xDC1C5A9C, 0xE88A, 0x4DDE, { 0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7 } };
+    static const GUID k_iid_fod = { 0x42F85136, 0xDB7E, 0x439C, { 0x85, 0xF1, 0xE4, 0x07, 0x5D, 0x13, 0x5F, 0xC8 } };
+    IFileDialog *dlg = NULL;
+    uint32_t ret = 0;
+    if (SUCCEEDED(CoCreateInstance(&k_clsid_fod, NULL, CLSCTX_INPROC_SERVER, &k_iid_fod, (void **)&dlg)) && dlg) {
+        DWORD opts = 0;
+        if (SUCCEEDED(dlg->lpVtbl->GetOptions(dlg, &opts))) {
+            dlg->lpVtbl->SetOptions(dlg, opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR);
+        }
+        dlg->lpVtbl->SetTitle(dlg, L"Select Recording Folder");
+        if (SUCCEEDED(dlg->lpVtbl->Show(dlg, GetForegroundWindow()))) {
+            IShellItem *item = NULL;
+            if (SUCCEEDED(dlg->lpVtbl->GetResult(dlg, &item)) && item) {
+                PWSTR path = NULL;
+                if (SUCCEEDED(item->lpVtbl->GetDisplayName(item, SIGDN_FILESYSPATH, &path)) && path) {
+                    int n = WideCharToMultiByte(CP_UTF8, 0, path, -1, (char *)out_ptr, (int)out_cap, NULL, NULL);
+                    if (n > 1) ret = (uint32_t)(n - 1);
+                    CoTaskMemFree(path);
+                }
+                item->lpVtbl->Release(item);
+            }
+        }
+        dlg->lpVtbl->Release(dlg);
+    }
+    if (SUCCEEDED(hr_co)) CoUninitialize();
+    return ret;
+}
+
 static uint64_t ft_to_u64(FILETIME ft) {
     return ((uint64_t)ft.dwHighDateTime << 32) | (uint64_t)ft.dwLowDateTime;
 }

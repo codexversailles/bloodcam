@@ -262,4 +262,6 @@ void bc_mf_aac_close(BcAacEncoder *enc);
 bool bc_mf_aac_encode_i16(BcAacEncoder *enc, uint32_t track_id, const int16_t *pcm_2048, BcPacketEmitFn emit, void *ctx);
 bool bc_mf_aac_flush(BcAacEncoder *enc, uint32_t track_id, BcPacketEmitFn emit, void *ctx);
 
+uint32_t bc_os_pick_folder(uint8_t *out_ptr, size_t out_cap);
+
 #endif
