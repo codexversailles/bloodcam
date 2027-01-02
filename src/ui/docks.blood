@@ -186,6 +186,7 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
                         let (cnode, cfrom) = ui.canvas_begin(mut v, "preview_gizmo", ui.Size { w: pv_w, h: pv_h })
                         let ctx = ui.canvas.Ctx.new(ui.Rect { x: 0.0, y: 0.0, w: pv_w, h: pv_h }, 0)
                         ctx.begin()
+                        ctx.clear_clip()
                         if s.active_scene < s.scenes.len() && s.selected_source < s.scenes[s.active_scene].items.len() {
                             let it = s.scenes[s.active_scene].items[s.selected_source]
                             if it.visible {
@@ -197,7 +198,8 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
                                 let y1 = (it.transform.y + it.transform.height) * sy
                                 let is_oob = x0 < -0.5 || y0 < -0.5 || x1 > pv_w + 0.5 || y1 > pv_h + 0.5
                                 if is_oob {
-                                    let dim = ui.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.62 }
+                                    let dim = ui.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.68 }
+                                    let ghost_edge = ui.canvas.StrokeStyle.plain(ui.Color { r: 0.70, g: 0.16, b: 0.22, a: 0.55 })
                                     ctx.set_overlay(true)
                                     if x0 < 0.0 {
                                         let a = ui.canvas.Pt.new(x0, y0)
@@ -206,6 +208,8 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
                                         let d = ui.canvas.Pt.new(x0, y1)
                                         ctx.tri_solid(a, b, c, dim, 0)
                                         ctx.tri_solid(a, c, d, dim, 0)
+                                        ctx.line(a, c, ghost_edge)
+                                        ctx.line(b, d, ghost_edge)
                                     }
                                     if x1 > pv_w {
                                         let a = ui.canvas.Pt.new(pv_w, y0)
@@ -214,6 +218,8 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
                                         let d = ui.canvas.Pt.new(pv_w, y1)
                                         ctx.tri_solid(a, b, c, dim, 0)
                                         ctx.tri_solid(a, c, d, dim, 0)
+                                        ctx.line(a, c, ghost_edge)
+                                        ctx.line(b, d, ghost_edge)
                                     }
                                     if y0 < 0.0 {
                                         let lx = if x0 < 0.0 { 0.0 } else { x0 }
@@ -225,6 +231,8 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
                                             let d = ui.canvas.Pt.new(lx, 0.0)
                                             ctx.tri_solid(a, b, c, dim, 0)
                                             ctx.tri_solid(a, c, d, dim, 0)
+                                            ctx.line(a, c, ghost_edge)
+                                            ctx.line(b, d, ghost_edge)
                                         }
                                     }
                                     if y1 > pv_h {
@@ -237,6 +245,8 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
                                             let d = ui.canvas.Pt.new(lx, y1)
                                             ctx.tri_solid(a, b, c, dim, 0)
                                             ctx.tri_solid(a, c, d, dim, 0)
+                                            ctx.line(a, c, ghost_edge)
+                                            ctx.line(b, d, ghost_edge)
                                         }
                                     }
                                 }
