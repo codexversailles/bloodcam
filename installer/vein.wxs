@@ -1,0 +1,36 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="vein" Manufacturer="codexversailles" Version="0.1.0" UpgradeCode="6F1E3A5B-8D9C-4E12-9B3A-1D2C3E4F5A6B" Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of vein is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="VeinIcon" SourceFile="..\assets\vein.ico" />
+    <Property Id="ARPPRODUCTICON" Value="VeinIcon" />
+    <Feature Id="MainFeature" Title="vein" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="vein" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="vein" />
+    </StandardDirectory>
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Component Id="VeinExe" Guid="9C2F1E4D-7B6A-4C23-8F1E-2B3C4D5E6F70">
+        <File Id="VeinExeFile" Source="..\dist\vein.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="VeinDocs" Guid="1D2E3F4A-5B6C-47D8-9E0F-1A2B3C4D5E6F">
+        <File Id="ReadmeFile" Source="..\README.md" />
+        <File Id="LicenseFile" Source="..\LICENSE" />
+      </Component>
+    </ComponentGroup>
+    <DirectoryRef Id="AppMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="A1B2C3D4-E5F6-4789-8012-3456789ABCDE">
+        <Shortcut Id="VeinMenuShortcut" Name="vein" Target="[INSTALLFOLDER]vein.exe" WorkingDirectory="INSTALLFOLDER" Icon="VeinIcon" />
+        <RemoveFolder Id="CleanAppMenuFolder" Directory="AppMenuFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\codexversailles\vein" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+  </Package>
+</Wix>
