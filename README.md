@@ -24,14 +24,14 @@
 
 ## Performance
 
-Measured with the built-in 10-second hardware self-test on the reference Windows test machine (live capture, GPU encoding, preview, and multi-track audio written straight to MP4). High-resolution presets dip below a locked 60 fps depending on GPU and encoder load:
+Measured with the built-in 10-second hardware self-test (`--selftest 10 ... preview=30`) on the reference Windows test machine (live capture, GPU encoding, preview, and multi-track audio written straight to MP4):
 
-| Preset | Codec & Bitrate | Audio Tracks | Sustained Speed |
-|---|---|---|---|
-| Native / 1080p60 | H.264 @ 12 Mbps | 2 | ~60 fps |
-| 1440p60 | H.264 @ 20 Mbps | 2 | ~56 fps |
-| 1440p60 | HEVC @ 16 Mbps | 2 | ~53 fps |
-| 4K60 | H.264 @ 35 Mbps | 1 | ~51 fps |
+| Preset | Codec & Bitrate | Audio Tracks | 10s Output | Sustained Speed |
+|---|---|---|---|---|
+| 1080p60 | H.264 @ 12 Mbps | 2 | 12.6 MB | ~54 fps (539 frames) |
+| 1440p60 | H.264 @ 20 Mbps | 2 | 21.0 MB | ~54 fps (535 frames) |
+| 1440p60 | HEVC @ 16 Mbps | 2 | 14.7 MB | ~51 fps (509 frames) |
+| 4K60 | H.264 @ 35 Mbps | 1 | 30.1 MB | ~50 fps (502 frames) |
 
 ## Known Limitations / Still In Progress
 
