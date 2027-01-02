@@ -184,6 +184,17 @@ pub shareable extern service BcNative {
     fn shell_apply_window_icon() -> bool = "bc_shell_apply_window_icon";
     fn shell_get_window_rect(mut out_x: i32, mut out_y: i32, mut out_w: u32, mut out_h: u32, mut out_max: bool) -> bool = "bc_shell_get_window_rect";
     fn shell_set_window_rect(x: i32, y: i32, w: u32, h: u32, maximized: bool) -> bool = "bc_shell_set_window_rect";
+    fn hotkeys_register(id: u32, vk: u32, mods: u32) -> bool = "bc_hotkeys_register";
+    fn hotkeys_unregister_all() = "bc_hotkeys_unregister_all";
+    fn hotkeys_poll() -> u32 = "bc_hotkeys_poll";
+    fn hotkeys_shutdown() = "bc_hotkeys_shutdown";
+    fn hotkeys_key_down(vk: u32) -> bool = "bc_hotkeys_key_down";
+    fn hotkeys_capture_poll(mut out_vk: u32, mut out_mods: u32) -> bool = "bc_hotkeys_capture_poll";
+    fn tray_init() -> bool = "bc_tray_init";
+    fn tray_poll() -> u32 = "bc_tray_poll";
+    fn tray_notify(title: [u8], body: [u8], is_error: bool) -> bool = "bc_tray_notify";
+    fn tray_set_window_visible(visible: bool) -> bool = "bc_tray_set_window_visible";
+    fn tray_shutdown() = "bc_tray_shutdown";
     fn file_open(path: [u8]) -> u64 = "bc_file_open";
     fn file_write(handle: u64, data: [u8]) -> bool = "bc_file_write";
     fn file_close(handle: u64) = "bc_file_close";

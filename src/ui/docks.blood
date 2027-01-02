@@ -99,6 +99,13 @@ pub fn draw_menu_popup(s: StudioState, mut v: ui.View<StudioMsg>) {
                         v.on_click(StudioMsg.OpenModal(StudioModal.TikTok))
                         v.text("mv_tt_t", "TikTok LIVE...", st_txt)
                     }
+                    if s.hotkeys.minimize_to_tray {
+                        v.rect("mv_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+                        v.row("mv_tray", ui.Box { w: .Fill, style: st_row }) { mut v =>
+                            v.on_click(StudioMsg.ToggleWindowVisibility)
+                            v.text("mv_tray_t", "Minimize to Tray", st_txt)
+                        }
+                    }
                 }
                 TopMenu.Profile => {
                     for i in 0..s.profiles.profiles.len() {

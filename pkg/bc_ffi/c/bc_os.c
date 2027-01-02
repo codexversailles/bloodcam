@@ -316,6 +316,218 @@ bool bc_shell_set_window_rect(int32_t x, int32_t y, uint32_t w, uint32_t h, bool
     return true;
 }
 
+#define BC_TRAY_CB_MSG (WM_APP + 20)
+#define BC_TRAY_MSG_NOTIFY (WM_APP + 21)
+#define BC_TRAY_MSG_QUIT (WM_APP + 22)
+#define BC_TRAY_ID 1u
+#define BC_TRAY_CMD_SHOW 1001u
+#define BC_TRAY_CMD_REC 1002u
+#define BC_TRAY_CMD_REPLAY 1003u
+#define BC_TRAY_CMD_EXIT 1004u
+#define BC_TRAY_Q_CAP 32
+
+static SRWLOCK g_tray_lock = SRWLOCK_INIT;
+static HANDLE g_tray_thread = NULL;
+static HWND g_tray_hwnd = NULL;
+static HANDLE g_tray_ready = NULL;
+static NOTIFYICONDATAW g_tray_nid = {0};
+static bool g_tray_added = false;
+static uint32_t g_tray_q[BC_TRAY_Q_CAP];
+static uint32_t g_tray_qh = 0;
+static uint32_t g_tray_qt = 0;
+static wchar_t g_tray_title[64] = L"vein";
+static wchar_t g_tray_body[256] = {0};
+static bool g_tray_err = false;
+
+static void tray_push(uint32_t code) {
+    AcquireSRWLockExclusive(&g_tray_lock);
+    uint32_t next = (g_tray_qt + 1) % BC_TRAY_Q_CAP;
+    if (next != g_tray_qh) {
+        g_tray_q[g_tray_qt] = code;
+        g_tray_qt = next;
+    }
+    ReleaseSRWLockExclusive(&g_tray_lock);
+}
+
+static void tray_show_menu(HWND hwnd) {
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+    AppendMenuW(menu, MF_STRING, BC_TRAY_CMD_SHOW, L"Show / Hide vein");
+    AppendMenuW(menu, MF_STRING, BC_TRAY_CMD_REC, L"Start / Stop Recording");
+    AppendMenuW(menu, MF_STRING, BC_TRAY_CMD_REPLAY, L"Save Replay");
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, BC_TRAY_CMD_EXIT, L"Exit");
+    POINT pt;
+    GetCursorPos(&pt);
+    SetForegroundWindow(hwnd);
+    UINT cmd = (UINT)TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, 0, hwnd, NULL);
+    PostMessageW(hwnd, WM_NULL, 0, 0);
+    DestroyMenu(menu);
+    if (cmd == BC_TRAY_CMD_SHOW) tray_push(1u);
+    else if (cmd == BC_TRAY_CMD_REC) tray_push(2u);
+    else if (cmd == BC_TRAY_CMD_REPLAY) tray_push(3u);
+    else if (cmd == BC_TRAY_CMD_EXIT) tray_push(4u);
+}
+
+static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == BC_TRAY_CB_MSG) {
+        if (lp == WM_RBUTTONUP || lp == WM_CONTEXTMENU) {
+            tray_show_menu(hwnd);
+        } else if (lp == WM_LBUTTONDBLCLK || lp == WM_LBUTTONUP) {
+            tray_push(1u);
+        }
+        return 0;
+    }
+    if (msg == BC_TRAY_MSG_NOTIFY) {
+        if (g_tray_added) {
+            AcquireSRWLockShared(&g_tray_lock);
+            g_tray_nid.uFlags = NIF_INFO;
+            wcsncpy(g_tray_nid.szInfoTitle, g_tray_title, 63);
+            g_tray_nid.szInfoTitle[63] = L'\0';
+            wcsncpy(g_tray_nid.szInfo, g_tray_body, 255);
+            g_tray_nid.szInfo[255] = L'\0';
+            g_tray_nid.dwInfoFlags = g_tray_err ? NIIF_ERROR : NIIF_INFO;
+            ReleaseSRWLockShared(&g_tray_lock);
+            Shell_NotifyIconW(NIM_MODIFY, &g_tray_nid);
+        }
+        return 0;
+    }
+    if (msg == BC_TRAY_MSG_QUIT) {
+        if (g_tray_added) {
+            Shell_NotifyIconW(NIM_DELETE, &g_tray_nid);
+            g_tray_added = false;
+        }
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+static DWORD WINAPI tray_thread_main(LPVOID param) {
+    (void)param;
+    HINSTANCE inst = GetModuleHandleW(NULL);
+    WNDCLASSEXW wc = {0};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = tray_wnd_proc;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"VeinTrayMsgWnd";
+    RegisterClassExW(&wc);
+    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, inst, NULL);
+    g_tray_hwnd = hwnd;
+    if (hwnd) {
+        memset(&g_tray_nid, 0, sizeof(g_tray_nid));
+        g_tray_nid.cbSize = sizeof(g_tray_nid);
+        g_tray_nid.hWnd = hwnd;
+        g_tray_nid.uID = BC_TRAY_ID;
+        g_tray_nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+        g_tray_nid.uCallbackMessage = BC_TRAY_CB_MSG;
+        HICON hicon = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
+        g_tray_nid.hIcon = hicon ? hicon : LoadIconW(NULL, IDI_APPLICATION);
+        wcsncpy(g_tray_nid.szTip, L"vein", 127);
+        g_tray_added = Shell_NotifyIconW(NIM_ADD, &g_tray_nid) != FALSE;
+    }
+    if (g_tray_ready) SetEvent(g_tray_ready);
+    if (!hwnd) return 0;
+    MSG msg;
+    while (GetMessageW(&msg, NULL, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    DestroyWindow(hwnd);
+    g_tray_hwnd = NULL;
+    return 0;
+}
+
+bool bc_tray_init(void) {
+    AcquireSRWLockExclusive(&g_tray_lock);
+    if (g_tray_thread && g_tray_hwnd) {
+        ReleaseSRWLockExclusive(&g_tray_lock);
+        return true;
+    }
+    if (!g_tray_ready) g_tray_ready = CreateEventW(NULL, TRUE, FALSE, NULL);
+    ResetEvent(g_tray_ready);
+    g_tray_thread = CreateThread(NULL, 0, tray_thread_main, NULL, 0, NULL);
+    HANDLE ev = g_tray_ready;
+    ReleaseSRWLockExclusive(&g_tray_lock);
+    if (!g_tray_thread) return false;
+    WaitForSingleObject(ev, 2000);
+    return g_tray_added;
+}
+
+uint32_t bc_tray_poll(void) {
+    AcquireSRWLockExclusive(&g_tray_lock);
+    uint32_t out = 0;
+    if (g_tray_qh != g_tray_qt) {
+        out = g_tray_q[g_tray_qh];
+        g_tray_qh = (g_tray_qh + 1) % BC_TRAY_Q_CAP;
+    }
+    ReleaseSRWLockExclusive(&g_tray_lock);
+    return out;
+}
+
+bool bc_tray_notify(const uint8_t *title_ptr, size_t title_len, const uint8_t *body_ptr, size_t body_len, bool is_error) {
+    if (!g_tray_hwnd || !g_tray_added) return false;
+    AcquireSRWLockExclusive(&g_tray_lock);
+    if (title_ptr && title_len > 0) {
+        int n = MultiByteToWideChar(CP_UTF8, 0, (const char *)title_ptr, (int)title_len, g_tray_title, 63);
+        g_tray_title[n > 0 ? n : 0] = L'\0';
+    } else {
+        wcscpy(g_tray_title, L"vein");
+    }
+    if (body_ptr && body_len > 0) {
+        int n = MultiByteToWideChar(CP_UTF8, 0, (const char *)body_ptr, (int)body_len, g_tray_body, 255);
+        g_tray_body[n > 0 ? n : 0] = L'\0';
+    } else {
+        g_tray_body[0] = L'\0';
+    }
+    g_tray_err = is_error;
+    ReleaseSRWLockExclusive(&g_tray_lock);
+    return PostMessageW(g_tray_hwnd, BC_TRAY_MSG_NOTIFY, 0, 0) != FALSE;
+}
+
+bool bc_tray_set_window_visible(bool visible) {
+    HWND hwnd = find_process_main_window();
+    if (!hwnd && visible) {
+        DWORD my_pid = GetCurrentProcessId();
+        HWND cur = FindWindowExW(NULL, NULL, NULL, NULL);
+        while (cur) {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(cur, &pid);
+            if (pid == my_pid && GetWindow(cur, GW_OWNER) == NULL && GetWindowTextLengthW(cur) > 0) {
+                hwnd = cur;
+                break;
+            }
+            cur = FindWindowExW(NULL, cur, NULL, NULL);
+        }
+    }
+    if (!hwnd) return false;
+    if (visible) {
+        ShowWindow(hwnd, SW_SHOW);
+        ShowWindow(hwnd, SW_RESTORE);
+        SetForegroundWindow(hwnd);
+    } else {
+        ShowWindow(hwnd, SW_HIDE);
+    }
+    return true;
+}
+
+void bc_tray_shutdown(void) {
+    HANDLE th = NULL;
+    AcquireSRWLockExclusive(&g_tray_lock);
+    if (g_tray_hwnd) {
+        PostMessageW(g_tray_hwnd, BC_TRAY_MSG_QUIT, 0, 0);
+    }
+    th = g_tray_thread;
+    g_tray_thread = NULL;
+    g_tray_qh = 0;
+    g_tray_qt = 0;
+    ReleaseSRWLockExclusive(&g_tray_lock);
+    if (th) {
+        WaitForSingleObject(th, 1500);
+        CloseHandle(th);
+    }
+}
+
 uint64_t bc_file_open(const uint8_t *path_ptr, size_t path_len) {
     if (!path_ptr || path_len == 0) return 0;
     wchar_t wpath[512];

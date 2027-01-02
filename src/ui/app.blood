@@ -411,6 +411,38 @@ fn parse_lang_code(code: str) -> bc_core.Language {
     else { bc_core.Language.En }
 }
 
+fn hotkeys_path_for(settings_path: str) -> str {
+    if settings_path.ends_with("settings.json") && settings_path.len() > 13 {
+        let base = settings_path[0..(settings_path.len() - 13)]
+        return "${base}hotkeys.json"
+    }
+    "${settings_path}.hotkeys.json"
+}
+
+fn sync_global_hotkeys(h: bc_core.HotkeySettings) needs { bc_ffi.BcNative } {
+    bc_ffi.BcNative.hotkeys_unregister_all()
+    for slot in 0..14 {
+        let b = get_hotkey_slot(h, slot.to_i32())
+        match b {
+            .Some(hb) => {
+                if bc_core.is_valid_hotkey(hb) {
+                    let _ = bc_ffi.BcNative.hotkeys_register((slot + 1).to_u32(), hb.key_code, bc_core.mods_to_mask(hb.mods))
+                }
+            }
+            .None => {}
+        }
+    }
+}
+
+fn maybe_notify(s: StudioState, title: str, body: str, is_error: bool) needs { bc_ffi.BcNative } {
+    if !s.hotkeys.notifications_enabled {
+        return
+    }
+    let tb = std.bytes.of_str(title)
+    let bb = std.bytes.of_str(body)
+    let _ = bc_ffi.BcNative.tray_notify(tb.view_of(), bb.view_of(), is_error)
+}
+
 fn profiles_path_for(settings_path: str) -> str {
     if settings_path.ends_with("settings.json") && settings_path.len() > 13 {
         let base = settings_path[0..(settings_path.len() - 13)]
@@ -445,6 +477,20 @@ fn load_persisted_settings(mut s: StudioState) needs { bc_ffi.BcNative, std.sys.
             if store.profiles.len() > 0 {
                 s.profiles = move store
             }
+        } catch {
+            std.sys.IoError { .. } => {}
+            std.json.Bad { .. } => {}
+        }
+    }
+
+    let hk_path = hotkeys_path_for(spath)
+    let hk_b = std.bytes.of_str(hk_path)
+    if bc_ffi.BcNative.os_file_exists(hk_b.view_of()) {
+        try {
+            let hraw = std.sys.Fs.read(hk_path)?
+            let htext = std.text.from_utf8(hraw) ?? ""
+            let hs = bc_core.decode_hotkey_settings(htext)?
+            s.hotkeys = hs
         } catch {
             std.sys.IoError { .. } => {}
             std.json.Bad { .. } => {}
@@ -506,6 +552,10 @@ fn save_persisted_settings(mut s: StudioState) needs { bc_ffi.BcNative } {
     let ppb = std.bytes.of_str(profiles_path_for(s.settings_path))
     let pjb = std.bytes.of_str(pjson)
     let _ = bc_ffi.BcNative.os_write_atomic(ppb.view_of(), pjb.view_of())
+    let hjson = bc_core.encode_hotkey_settings(s.hotkeys)
+    let hpb = std.bytes.of_str(hotkeys_path_for(s.settings_path))
+    let hjb = std.bytes.of_str(hjson)
+    let _ = bc_ffi.BcNative.os_write_atomic(hpb.view_of(), hjb.view_of())
     s.settings_dirty = false
 }
 
@@ -586,7 +636,12 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
     repair_recordings_on_startup(mut state)
 
     start_preview_session(mut state)
+    let _ = bc_ffi.BcNative.tray_init()
+    sync_global_hotkeys(state.hotkeys)
+    state.hotkeys_dirty = false
     defer {
+        bc_ffi.BcNative.hotkeys_shutdown()
+        bc_ffi.BcNative.tray_shutdown()
         let wx: i32 = 0
         let wy: i32 = 0
         let ww: u32 = 0
@@ -632,6 +687,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
     let win_init_done = false
     let rec_file_h: u64 = 0
     let rec_bytes_written: u64 = 0
+    let quit_from_tray = false
 
     let r = ui.app.Runner.open<ui.app.Main, StudioMsg>()
     defer r.close()
@@ -646,10 +702,14 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
         { _id, s, mut v => draw_studio(s, mut v) },
         { mut s, move msg, mut cmds =>
             let open_dir = msg == StudioMsg.OpenRecordingsFolder
+            let toggle_vis = msg == StudioMsg.ToggleWindowVisibility
             on_studio(mut s, move msg, mut cmds)
             if open_dir {
                 let p = std.bytes.of_str(s.recordings_dir)
                 let _ = bc_ffi.BcNative.shell_open_folder(p.view_of())
+            }
+            if toggle_vis {
+                let _ = bc_ffi.BcNative.tray_set_window_visible(!s.window_hidden)
             }
         },
     ) {
@@ -665,6 +725,91 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
         }
         if state.settings_dirty {
             save_persisted_settings(mut state)
+        }
+        if state.hotkeys_dirty {
+            sync_global_hotkeys(state.hotkeys)
+            state.hotkeys_dirty = false
+        }
+        if state.hotkey_capture_slot >= 0 {
+            let cap_vk: u32 = 0
+            let cap_mods: u32 = 0
+            if bc_ffi.BcNative.hotkeys_capture_poll(mut cap_vk, mut cap_mods) {
+                if cap_vk == 0x1B {
+                    state.hotkey_capture_slot = -1
+                } else {
+                    let hb = bc_core.HotkeyBinding {
+                        key_code: cap_vk,
+                        mods: bc_core.mods_from_mask(cap_mods),
+                    }
+                    if bc_core.is_valid_hotkey(hb) {
+                        apply_hotkey_slot(mut state.hotkeys, state.hotkey_capture_slot, .Some(hb))
+                        state.hotkeys_dirty = true
+                        state.settings_dirty = true
+                        state.status_notice = "Bound ${bc_core.format_binding(hb)}"
+                        state.hotkey_capture_slot = -1
+                    }
+                }
+                r.invalidate(ui.app.MAIN)
+            }
+        }
+        let ptt_down = match state.hotkeys.ptt_mic.primary {
+            .Some(hb) => bc_ffi.BcNative.hotkeys_key_down(hb.key_code),
+            .None => false,
+        } || match state.hotkeys.ptt_mic.secondary {
+            .Some(hb) => bc_ffi.BcNative.hotkeys_key_down(hb.key_code),
+            .None => false,
+        }
+        let has_ptt = match state.hotkeys.ptt_mic.primary { .Some(_) => true, .None => false }
+            || match state.hotkeys.ptt_mic.secondary { .Some(_) => true, .None => false }
+        if has_ptt && ptt_down != state.ptt_held_prev {
+            state.ptt_held_prev = ptt_down
+            if ptt_down {
+                state.ptt_state = bc_core.ptt_on_press(state.ptt_state)
+            } else {
+                state.ptt_state = bc_core.ptt_on_release(state.ptt_state)
+            }
+            state.config.mic_audio.muted = !state.ptt_state.active
+            state.audio_dirty = true
+            r.invalidate(ui.app.MAIN)
+        }
+        for _ in 0..8 {
+            let hkid = bc_ffi.BcNative.hotkeys_poll()
+            if hkid == 0 {
+                break
+            }
+            let action_ix = (hkid - 1) / 2
+            match action_ix {
+                0 => studio_reduce(mut state, StudioMsg.ToggleRecord),
+                1 => studio_reduce(mut state, StudioMsg.TogglePause),
+                2 => studio_reduce(mut state, StudioMsg.ToggleStream),
+                3 => studio_reduce(mut state, StudioMsg.SaveReplay),
+                4 => studio_reduce(mut state, StudioMsg.TakeScreenshot),
+                5 => studio_reduce(mut state, StudioMsg.ToggleMute(0)),
+                6 => studio_reduce(mut state, StudioMsg.ToggleMute(1)),
+                _ => {}
+            }
+            r.invalidate(ui.app.MAIN)
+        }
+        for _ in 0..4 {
+            let tray_ev = bc_ffi.BcNative.tray_poll()
+            if tray_ev == 0 {
+                break
+            }
+            if tray_ev == 1 {
+                state.window_hidden = !state.window_hidden
+                let _ = bc_ffi.BcNative.tray_set_window_visible(!state.window_hidden)
+            } else if tray_ev == 2 {
+                studio_reduce(mut state, StudioMsg.ToggleRecord)
+            } else if tray_ev == 3 {
+                studio_reduce(mut state, StudioMsg.SaveReplay)
+            } else if tray_ev == 4 {
+                quit_from_tray = true
+                break
+            }
+            r.invalidate(ui.app.MAIN)
+        }
+        if quit_from_tray {
+            break
         }
         if state.pending_rec_toggle {
             state.pending_rec_toggle = false
@@ -858,6 +1003,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                 if ok {
                     state.last_saved_file = rpath.clone()
                     state.status_notice = "Saved replay -> ${rpath}"
+                    maybe_notify(state, "Replay Saved", rpath, false)
                 } else {
                     state.status_notice = "Replay buffer is empty"
                 }
@@ -951,7 +1097,9 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                     if st.state == 2 {
                         state.status_notice = "LIVE · ${service_label(state.config.stream.primary.service)}"
                     } else if st.state == 3 {
-                        state.status_notice = "Stream error: ${query_last_error()}"
+                        let err = query_last_error()
+                        state.status_notice = "Stream error: ${err}"
+                        maybe_notify(state, "Stream Error", err, true)
                         let _ = bc_ffi.BcNative.rtmp_stop(state.rtmp_handle)
                         state.rtmp_handle = 0
                         state.is_streaming = false
@@ -976,6 +1124,7 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                 try {
                     bc_proto.write_screenshot_png(shot_path, info.width, info.height, preview_buf.view_of()[0..blen])?
                     state.status_notice = "Saved ${shot_path}"
+                    maybe_notify(state, "Screenshot Saved", shot_path, false)
                 } catch {
                     std.sys.IoError { .. } => state.status_notice = "Screenshot write failed",
                     image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => state.status_notice = "Screenshot encode failed",

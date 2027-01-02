@@ -164,6 +164,19 @@ typedef void (*BcPacketEmitFn)(void *ctx, const BcEncodedPacket *pkt);
 
 void bc_set_last_error(const char *msg);
 
+bool bc_hotkeys_register(uint32_t id, uint32_t vk, uint32_t mods);
+void bc_hotkeys_unregister_all(void);
+uint32_t bc_hotkeys_poll(void);
+void bc_hotkeys_shutdown(void);
+bool bc_hotkeys_key_down(uint32_t vk);
+bool bc_hotkeys_capture_poll(uint32_t *out_vk, uint32_t *out_mods);
+
+bool bc_tray_init(void);
+uint32_t bc_tray_poll(void);
+bool bc_tray_notify(const uint8_t *title_ptr, size_t title_len, const uint8_t *body_ptr, size_t body_len, bool is_error);
+bool bc_tray_set_window_visible(bool visible);
+void bc_tray_shutdown(void);
+
 int32_t bc_tls_connect_raw(const char *host, uint16_t port, uint64_t *out_handle);
 int32_t bc_tls_write_all(uint64_t handle, const uint8_t *data, size_t len);
 int32_t bc_tls_read_exact(uint64_t handle, uint8_t *out, size_t len);

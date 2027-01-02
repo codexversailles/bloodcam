@@ -112,3 +112,75 @@ pub fn ptt_on_release(s: PttState) -> PttState {
         PttState { held_count: s.held_count - 1, active: true }
     }
 }
+
+pub fn mods_to_mask(m: KeyMods) -> u32 {
+    let out: u32 = 0
+    if m.alt { out |= 1 }
+    if m.ctrl { out |= 2 }
+    if m.shift { out |= 4 }
+    if m.win { out |= 8 }
+    out
+}
+
+pub fn mods_from_mask(mask: u32) -> KeyMods {
+    KeyMods {
+        alt: (mask & 1) != 0,
+        ctrl: (mask & 2) != 0,
+        shift: (mask & 4) != 0,
+        win: (mask & 8) != 0,
+    }
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct HotkeySettings {
+    pub record: DualBinding = DualBinding {
+        primary: .Some(HotkeyBinding { key_code: 0x52, mods: KeyMods { ctrl: true, shift: true } }),
+        secondary: .None,
+    },
+    pub pause: DualBinding = DualBinding {
+        primary: .Some(HotkeyBinding { key_code: 0x50, mods: KeyMods { ctrl: true, shift: true } }),
+        secondary: .None,
+    },
+    pub stream: DualBinding = DualBinding {
+        primary: .Some(HotkeyBinding { key_code: 0x53, mods: KeyMods { ctrl: true, shift: true } }),
+        secondary: .None,
+    },
+    pub save_replay: DualBinding = DualBinding {
+        primary: .Some(HotkeyBinding { key_code: 0x42, mods: KeyMods { ctrl: true, shift: true } }),
+        secondary: .None,
+    },
+    pub screenshot: DualBinding = DualBinding {
+        primary: .Some(HotkeyBinding { key_code: 0x7B, mods: KeyMods { ctrl: true, shift: true } }),
+        secondary: .None,
+    },
+    pub mute_system: DualBinding = DualBinding {
+        primary: .Some(HotkeyBinding { key_code: 0x4D, mods: KeyMods { ctrl: true, shift: true } }),
+        secondary: .None,
+    },
+    pub mute_mic: DualBinding = DualBinding {
+        primary: .Some(HotkeyBinding { key_code: 0x4B, mods: KeyMods { ctrl: true, shift: true } }),
+        secondary: .None,
+    },
+    pub ptt_mic: DualBinding = DualBinding {},
+    pub minimize_to_tray: bool = false,
+    pub notifications_enabled: bool = true,
+}
+
+pub fn default_hotkey_settings() -> HotkeySettings {
+    HotkeySettings {}
+}
+
+pub fn encode_hotkey_settings(h: HotkeySettings) -> str {
+    std.json.encode_pretty(h)
+}
+
+pub fn decode_hotkey_settings(text: str) -> HotkeySettings fails { std.json.Bad } {
+    std.json.decode<HotkeySettings>(text)?
+}
+
+pub fn format_dual_slot(b: Option<HotkeyBinding>) -> str {
+    match b {
+        .Some(hb) => format_binding(hb),
+        .None => "None",
+    }
+}

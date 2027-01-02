@@ -77,6 +77,37 @@ fn draw_dropdown_row(mut v: ui.View<StudioMsg>, key: str, row_label: str, value:
     }
 }
 
+fn draw_hotkey_row(s: StudioState, mut v: ui.View<StudioMsg>, key: str, label: str, base_slot: i32, b: bc_core.DualBinding) {
+    let st_sec = v.style(style_text_secondary())
+    let st_txt = v.style(style_text_primary())
+    let st_kbd = v.style(style_kbd())
+    let st_pri = v.style(style_button_primary())
+    let st_btn = v.style(style_button_secondary())
+    let st_on = v.style(style_text_on_fill())
+    let cap1 = s.hotkey_capture_slot == base_slot
+    let cap2 = s.hotkey_capture_slot == base_slot + 1
+    let lbl1 = if cap1 { "Press key..." } else { bc_core.format_dual_slot(b.primary) }
+    let lbl2 = if cap2 { "Press key..." } else { bc_core.format_dual_slot(b.secondary) }
+
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(26.0), justify: .SpaceBetween, align: .Center, gap: 6.0 }) { mut v =>
+        v.col("${key}_lc", ui.Box { w: .Fixed(190.0) }) { mut v =>
+            v.text("${key}_l", label, st_sec)
+        }
+        v.row("${key}_btns", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+            v.row("${key}_b1", ui.Box { w: .Fixed(128.0), h: .Fixed(24.0), justify: .Center, align: .Center, style: if cap1 { st_pri } else { st_kbd } }) { mut v =>
+                v.on_click(StudioMsg.BeginCaptureHotkey(base_slot))
+                v.text("${key}_v1", lbl1, if cap1 { st_on } else { st_txt })
+            }
+            v.button_styled("${key}_x1", "×", st_btn, StudioMsg.ClearHotkey(base_slot))
+            v.row("${key}_b2", ui.Box { w: .Fixed(128.0), h: .Fixed(24.0), justify: .Center, align: .Center, style: if cap2 { st_pri } else { st_kbd } }) { mut v =>
+                v.on_click(StudioMsg.BeginCaptureHotkey(base_slot + 1))
+                v.text("${key}_v2", lbl2, if cap2 { st_on } else { st_txt })
+            }
+            v.button_styled("${key}_x2", "×", st_btn, StudioMsg.ClearHotkey(base_slot + 1))
+        }
+    }
+}
+
 fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMsg>) {
     let st_card = v.style(style_modal_card())
     let st_side = v.style(style_modal_sidebar())
@@ -89,7 +120,6 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
     let st_btn = v.style(style_button_secondary())
     let st_in = v.style(style_input_box())
     let st_grp = v.style(style_setting_card())
-    let st_kbd = v.style(style_kbd())
 
     v.col("modal_settings", ui.Box { w: .Fixed(780.0), h: .Fixed(500.0), gap: 0.0, style: st_card }) { mut v =>
         v.row("set_hdr", ui.Box { w: .Fill, h: .Fixed(40.0), align: .Center }.with_pad_xy(16.0, 0.0)) { mut v =>
@@ -121,6 +151,8 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                                 v.button_styled("gen_dir_open", "Open", st_btn, StudioMsg.OpenRecordingsFolder)
                             }
                         }
+                        draw_check_row(mut v, "gen_tray", "System Tray", "Minimize to the system tray", s.hotkeys.minimize_to_tray, StudioMsg.ToggleMinimizeToTray)
+                        draw_check_row(mut v, "gen_notif", "Notifications", "Show notifications", s.hotkeys.notifications_enabled, StudioMsg.ToggleNotifications)
                         draw_check_row(mut v, "gen_ask_str", "Stream", "Ask before starting the stream", s.config.stream.confirm_stream, StudioMsg.ToggleConfirmStream)
                         draw_check_row(mut v, "gen_rep_boot", "Output", "Enable replay buffer", s.replay_active, StudioMsg.ToggleReplay)
                         draw_check_row(mut v, "gen_prev_on", "Preview", "Enable live studio preview", s.preview_enabled, StudioMsg.TogglePreviewEnabled)
@@ -282,32 +314,26 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                         }
                     }
                     SettingsTab.Hotkeys => {
-                        draw_section_title(mut v, "sec_hk", "Global Shortcuts")
-                        v.col("hk_card", ui.Box { w: .Fill, gap: 8.0, style: st_grp }) { mut v =>
-                            v.row("hk_r1", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                                v.text("hk_1l", "Start / Stop Recording", st_sec)
-                                v.row("hk_1b", ui.Box { w: .Hug, style: st_kbd }) { mut v => v.text("hk_1v", "Ctrl + Shift + R", st_txt) }
-                            }
+                        v.row("hk_hdr", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                            v.text("hk_ht", "Global Shortcuts (click to rebind)", st_sec)
+                            v.button_styled("hk_rst", "Reset Defaults", st_btn, StudioMsg.ResetHotkeys)
+                        }
+                        v.col("hk_card", ui.Box { w: .Fill, gap: 6.0, style: st_grp }) { mut v =>
+                            draw_hotkey_row(s, mut v, "hk_rec", "Start / Stop Recording", 0, s.hotkeys.record)
                             v.rect("hk_s1", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-                            v.row("hk_r2", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                                v.text("hk_2l", "Pause / Resume Recording", st_sec)
-                                v.row("hk_2b", ui.Box { w: .Hug, style: st_kbd }) { mut v => v.text("hk_2v", "Ctrl + Shift + P", st_txt) }
-                            }
+                            draw_hotkey_row(s, mut v, "hk_pau", "Pause / Resume Recording", 2, s.hotkeys.pause)
                             v.rect("hk_s2", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-                            v.row("hk_r3", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                                v.text("hk_3l", "Start / Stop Streaming", st_sec)
-                                v.row("hk_3b", ui.Box { w: .Hug, style: st_kbd }) { mut v => v.text("hk_3v", "Ctrl + Shift + S", st_txt) }
-                            }
+                            draw_hotkey_row(s, mut v, "hk_str", "Start / Stop Streaming", 4, s.hotkeys.stream)
                             v.rect("hk_s3", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-                            v.row("hk_r4", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                                v.text("hk_4l", "Save Replay Clip", st_sec)
-                                v.row("hk_4b", ui.Box { w: .Hug, style: st_kbd }) { mut v => v.text("hk_4v", "Ctrl + Shift + B", st_txt) }
-                            }
+                            draw_hotkey_row(s, mut v, "hk_rep", "Save Replay Clip", 6, s.hotkeys.save_replay)
                             v.rect("hk_s4", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-                            v.row("hk_r5", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                                v.text("hk_5l", "Take Screenshot (PNG)", st_sec)
-                                v.row("hk_5b", ui.Box { w: .Hug, style: st_kbd }) { mut v => v.text("hk_5v", "Ctrl + Shift + F12", st_txt) }
-                            }
+                            draw_hotkey_row(s, mut v, "hk_sho", "Take Screenshot (PNG)", 8, s.hotkeys.screenshot)
+                            v.rect("hk_s5", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+                            draw_hotkey_row(s, mut v, "hk_msy", "Mute Desktop Audio", 10, s.hotkeys.mute_system)
+                            v.rect("hk_s6", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+                            draw_hotkey_row(s, mut v, "hk_mmc", "Mute Mic/Aux", 12, s.hotkeys.mute_mic)
+                            v.rect("hk_s7", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+                            draw_hotkey_row(s, mut v, "hk_ptt", "Push-to-Talk (Mic)", 14, s.hotkeys.ptt_mic)
                         }
                     }
                 }

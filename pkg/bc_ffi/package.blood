@@ -8,6 +8,7 @@ Package {
         windows: Link {
             c_sources: [
                 "c/bc_os.c",
+                "c/bc_hotkeys.c",
                 "c/bc_capture.c",
                 "c/bc_camera.c",
                 "c/bc_compositor.c",

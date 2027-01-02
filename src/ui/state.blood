@@ -110,6 +110,12 @@ pub enum StudioMsg {
     TikTokToggleAuth,
     TikTokToggleRoom,
     TikTokSelectCategory(u64),
+    BeginCaptureHotkey(i32),
+    ClearHotkey(i32),
+    ResetHotkeys,
+    ToggleMinimizeToTray,
+    ToggleNotifications,
+    ToggleWindowVisibility,
     QuitApp,
 }
 
@@ -196,6 +202,12 @@ pub struct StudioState {
     pub drag_start_crop: bc_core.Crop,
     pub snap_guide_x: bool,
     pub snap_guide_y: bool,
+    pub hotkeys: bc_core.HotkeySettings,
+    pub hotkey_capture_slot: i32,
+    pub hotkeys_dirty: bool,
+    pub ptt_state: bc_core.PttState,
+    pub ptt_held_prev: bool,
+    pub window_hidden: bool,
 }
 
 pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count: u32) -> StudioState {
@@ -329,6 +341,12 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         drag_start_crop: bc_core.Crop {},
         snap_guide_x: false,
         snap_guide_y: false,
+        hotkeys: bc_core.default_hotkey_settings(),
+        hotkey_capture_slot: -1,
+        hotkeys_dirty: true,
+        ptt_state: bc_core.PttState {},
+        ptt_held_prev: false,
+        window_hidden: false,
     }
 }
 
@@ -1093,6 +1111,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         }
         StudioMsg.OpenModal(m) => {
             s.open_menu = TopMenu.None
+            s.hotkey_capture_slot = -1
             if m == StudioModal.AddSource {
                 s.pending_sources_refresh = true
             }
@@ -1100,6 +1119,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         }
         StudioMsg.CloseModal => {
             s.open_menu = TopMenu.None
+            s.hotkey_capture_slot = -1
             s.modal = StudioModal.None
             s.settings_dirty = true
         }
@@ -1214,6 +1234,85 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 s.tiktok_selected_cat = idx
             }
         }
+        StudioMsg.BeginCaptureHotkey(slot) => {
+            if s.hotkey_capture_slot == slot {
+                s.hotkey_capture_slot = -1
+            } else {
+                s.hotkey_capture_slot = slot
+            }
+        }
+        StudioMsg.ClearHotkey(slot) => {
+            apply_hotkey_slot(mut s.hotkeys, slot, .None)
+            s.hotkey_capture_slot = -1
+            s.hotkeys_dirty = true
+            s.settings_dirty = true
+        }
+        StudioMsg.ResetHotkeys => {
+            let min_tray = s.hotkeys.minimize_to_tray
+            let notif = s.hotkeys.notifications_enabled
+            s.hotkeys = bc_core.default_hotkey_settings()
+            s.hotkeys.minimize_to_tray = min_tray
+            s.hotkeys.notifications_enabled = notif
+            s.hotkey_capture_slot = -1
+            s.hotkeys_dirty = true
+            s.settings_dirty = true
+            s.status_notice = "Hotkeys reset to defaults"
+        }
+        StudioMsg.ToggleMinimizeToTray => {
+            s.hotkeys.minimize_to_tray = !s.hotkeys.minimize_to_tray
+            s.settings_dirty = true
+        }
+        StudioMsg.ToggleNotifications => {
+            s.hotkeys.notifications_enabled = !s.hotkeys.notifications_enabled
+            s.settings_dirty = true
+        }
+        StudioMsg.ToggleWindowVisibility => {
+            s.window_hidden = !s.window_hidden
+        }
         StudioMsg.QuitApp => {}
+    }
+}
+
+pub fn apply_hotkey_slot(mut h: bc_core.HotkeySettings, slot: i32, val: Option<bc_core.HotkeyBinding>) {
+    match slot {
+        0 => h.record.primary = val,
+        1 => h.record.secondary = val,
+        2 => h.pause.primary = val,
+        3 => h.pause.secondary = val,
+        4 => h.stream.primary = val,
+        5 => h.stream.secondary = val,
+        6 => h.save_replay.primary = val,
+        7 => h.save_replay.secondary = val,
+        8 => h.screenshot.primary = val,
+        9 => h.screenshot.secondary = val,
+        10 => h.mute_system.primary = val,
+        11 => h.mute_system.secondary = val,
+        12 => h.mute_mic.primary = val,
+        13 => h.mute_mic.secondary = val,
+        14 => h.ptt_mic.primary = val,
+        15 => h.ptt_mic.secondary = val,
+        _ => {}
+    }
+}
+
+pub fn get_hotkey_slot(h: bc_core.HotkeySettings, slot: i32) -> Option<bc_core.HotkeyBinding> {
+    match slot {
+        0 => h.record.primary,
+        1 => h.record.secondary,
+        2 => h.pause.primary,
+        3 => h.pause.secondary,
+        4 => h.stream.primary,
+        5 => h.stream.secondary,
+        6 => h.save_replay.primary,
+        7 => h.save_replay.secondary,
+        8 => h.screenshot.primary,
+        9 => h.screenshot.secondary,
+        10 => h.mute_system.primary,
+        11 => h.mute_system.secondary,
+        12 => h.mute_mic.primary,
+        13 => h.mute_mic.secondary,
+        14 => h.ptt_mic.primary,
+        15 => h.ptt_mic.secondary,
+        _ => .None,
     }
 }
