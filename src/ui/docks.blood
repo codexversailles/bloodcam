@@ -134,13 +134,19 @@ fn fit_preview_16_9(win_w: f32, win_h: f32) -> (f32, f32) {
 
 pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
     let st_stage = v.style(style_stage())
-    let st_frame = v.style(if s.is_streaming || s.is_recording { style_stage_canvas_live() } else { style_stage_canvas() })
+    let is_truly_live = s.is_streaming && s.rtmp_state == 2
+    let is_connecting = s.is_streaming && (s.rtmp_state == 0 || s.rtmp_state == 1)
+    let is_stream_failed = !s.is_streaming && s.rtmp_state == 3
+    let st_frame = v.style(if is_truly_live || (s.is_recording && !s.is_paused) { style_stage_canvas_live() } else { style_stage_canvas() })
     let st_sec = v.style(style_text_secondary())
     let st_faint = v.style(style_text_faint())
     let st_on_fill = v.style(style_text_on_fill())
     let st_amber = v.style(style_text_amber())
-    let st_tally_box = v.style(if s.is_streaming || s.is_recording {
-        if s.is_paused { style_badge_amber() } else { style_tally_live() }
+    let st_red = v.style(style_text_red())
+    let st_tally_box = v.style(if is_truly_live || (s.is_recording && !s.is_paused) {
+        style_tally_live()
+    } else if is_connecting || s.is_paused || is_stream_failed {
+        style_badge_amber()
     } else {
         style_tally_standby()
     })
@@ -148,20 +154,36 @@ pub fn draw_preview_stage(s: StudioState, mut v: ui.View<StudioMsg>) {
     let (pv_w, pv_h) = fit_preview_16_9(s.win_w, s.win_h)
     let zoom_pct = ((pv_w / 1920.0) * 100.0).to_u32()
 
-    let tally_text = if s.is_streaming {
-        "● ${bc_core.tr(s.lang, bc_core.UiKey.StatusLive)}"
+    let tally_text = if is_truly_live {
+        if s.is_recording {
+            if s.is_paused {
+                "● ${bc_core.tr(s.lang, bc_core.UiKey.StatusLive)}  |  ⏸ ${bc_core.tr(s.lang, bc_core.UiKey.StatusPaused)}"
+            } else {
+                "● ${bc_core.tr(s.lang, bc_core.UiKey.StatusLive)}  |  ● ${bc_core.tr(s.lang, bc_core.UiKey.StatusRec)}"
+            }
+        } else {
+            "● ${bc_core.tr(s.lang, bc_core.UiKey.StatusLive)}"
+        }
+    } else if is_connecting {
+        "◐ Connecting..."
+    } else if is_stream_failed {
+        "✕ Stream Failed"
     } else if s.is_recording {
         if s.is_paused {
             "⏸ ${bc_core.tr(s.lang, bc_core.UiKey.StatusPaused)}"
         } else {
             "● ${bc_core.tr(s.lang, bc_core.UiKey.StatusRec)}"
         }
+    } else if s.replay_active {
+        "◉ Replay Armed"
     } else {
         "○ ${bc_core.tr(s.lang, bc_core.UiKey.StatusStandby)}"
     }
-    let tally_txt_st = if s.is_streaming || (s.is_recording && !s.is_paused) {
+    let tally_txt_st = if is_truly_live || (s.is_recording && !s.is_paused) {
         st_on_fill
-    } else if s.is_paused {
+    } else if is_stream_failed {
+        st_red
+    } else if is_connecting || s.is_paused {
         st_amber
     } else {
         st_sec
@@ -493,7 +515,11 @@ fn draw_controls_dock(s: StudioState, mut v: ui.View<StudioMsg>) {
     let st_sec = v.style(style_text_secondary())
 
     let stream_lbl = if s.is_streaming {
-        bc_core.tr(s.lang, bc_core.UiKey.BtnStopStreaming)
+        if s.rtmp_state == 2 {
+            bc_core.tr(s.lang, bc_core.UiKey.BtnStopStreaming)
+        } else {
+            "Cancel Stream"
+        }
     } else {
         bc_core.tr(s.lang, bc_core.UiKey.BtnStartStreaming)
     }

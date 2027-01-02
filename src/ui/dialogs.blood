@@ -378,11 +378,13 @@ fn draw_stats_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
     }
     let stream_status = if s.is_streaming {
         match s.rtmp_state {
-            1 => "Connecting",
+            0 | 1 => "Connecting...",
             2 => "Live",
-            3 => "Error",
-            _ => "Starting",
+            3 => "Failed",
+            _ => "Starting...",
         }
+    } else if s.rtmp_state == 3 {
+        "Failed"
     } else {
         "Offline"
     }
